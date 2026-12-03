@@ -112,3 +112,12 @@ Triage of the rest of the recommended list (not done this round, with reasons):
 | F: double EOI on the SB IRQ | FIXED-BY-READING + EMULATOR | `DOS_HookInterruptNoChain` (iret wrapper, previous handler not chained; kbd/timer unchanged); SB16/Pro/SB2 interrupts arrive. Consequence: an MPU-401 driver sharing the SB16 IRQ no longer sees its interrupt (ScummVM polls the MPU) |
 | F: `handlers[]` coverage, lock short-circuit, `extern "C"`, `DOS_SBGetStats` NULL checks | FIXED-BY-READING | irqcheck sb range 468 -> 724 bytes, 0 indirect exits |
 | F: DMA probe DREQ bits, 0xAA stale byte drain, CPUID red zone, LTO pointer arithmetic, SB Pro stereo phase, 8237 count tearing | DEFERRED | hardware-only or no way to check here |
+
+# Round 5 (SDL3 patch 0023)
+
+| Finding | Status | Evidence |
+|---|---|---|
+| `DOS_HookInterrupt` left `no_chain` uninitialised | FIXED | both hook functions clear the hook first (SDL3 2f020137c); they are the only init paths (kbd, timer, SB all use them); smoke x4, SB16/SB Pro open, KQ1 frame hashes equal Linux |
+| `.\PLAY.EXE` from the home folder | VERIFIED-HOST | `.`/`..` segments normalised in `absolutePath`/`samePath`; model test: 5,000 random paths (inserting `Z/..` changes nothing, idempotent) |
+| `--language` without --path/GAMES\ID | VERIFIED-HOST | `languageSearchPath()` falls back to the target's `path=` of the pack INI |
+| `DOS_AllocatePageBlock` nearptr failure | FIXED-BY-READING | unlock, free, NULL |
