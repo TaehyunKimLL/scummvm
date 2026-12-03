@@ -354,4 +354,16 @@ public:
 		TS_ASSERT_EQUALS(Play::engineArgs(words("kq1")).size(), 1u);
 		TS_ASSERT_EQUALS(Play::bareWords(a).size(), 1u);
 	}
+
+	void test_language_search_path_falls_back_to_the_ini_path() {
+		std::vector<std::string> none, withPath;
+		withPath.push_back("--path=E:\\KQ1");
+		const std::string ini = "GAMES\\KQ1";
+		TS_ASSERT_EQUALS(Play::languageSearchPath("D:/P/GAMES/KQ1", none, &ini, "D:/P"), "D:/P/GAMES/KQ1");
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, &ini, "D:/P"), "D:/P/GAMES/KQ1");
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", withPath, &ini, "D:/P"), "E:\\KQ1");	// the argument wins
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, nullptr, "D:/P"), "");
+		const std::string abs = "E:\\ELSE\\.\\X";
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, &abs, "D:/P"), "E:/ELSE/X");
+	}
 };
