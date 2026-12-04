@@ -54,8 +54,8 @@ struct HaltState {
 		labels.clear();
 	}
 
-	/** Stops with @p text as the reason; false (nothing changed) when already stopped. */
-	bool halt(const char *text) {
+	/** Stops with @p why as the reason; false (nothing changed) when already stopped. */
+	bool halt(const char *why) {
 		if (halted)
 			return false;
 		Common::strlcpy(reason, text, kReasonSize);
