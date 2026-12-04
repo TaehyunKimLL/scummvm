@@ -143,7 +143,7 @@ Each finding was checked against the tip before any change.
 | Finding | Verdict | Commit / evidence |
 |---|---|---|
 | #1 SB16 8-bit fallback (DSP >= 4, no H): stereo bit in mixer 0x0E, stereo U8, `isr_mixer_base` only for 16-bit | REAL | SDL3 a82d48797 (patch 0024). The 0x0E stereo bit is written and cleared for DSP 3.x only; the fallback plays U8 mono; `isr_mixer_base` is set for every DSP >= 4. DOSBox-X and DOSBox Staging: SB16 without H opens `(U8,1,22222)`, SB16 with H `(S16LE,2,22050)`, SB Pro `(U8,2,21739)`, SB2 `(U8,1,22222)`. Mutation (`>= 3` back) gives `(U8,2,21739)` on the SB16 fallback. Not changed: `0x90` high speed stays for DSP >= 3 (documented on the SB16; hardware-unverified) |
-| #2 save index not reloaded when the save path changes | REAL | de/0f82d5f: `loadIndex()` remembers its directory and reloads. Test `test_oneManagerTwoSavePaths` (one manager, two save dirs, each index holds only its own entries). Mutation (directory ignored) red, 2 assertions |
+| #2 save index not reloaded when the save path changes | REAL | 0f82d5f8: `loadIndex()` remembers its directory and reloads. Test `test_oneManagerTwoSavePaths` (one manager, two save dirs, each index holds only its own entries). Mutation (directory ignored) red, 2 assertions |
 | #3 | ALREADY FIXED | round 7 |
 | #4 sbrk tail unlocked | NOT REAL (by reading) | the tail is never unlocked by `lockAll` |
 | #4 `lockAll` fallback accounting; free of a locked large block | REAL | 785220de: `failedBytes` set when no page locked; `largeFree`/`releasePending` unlock before `__dpmi_free_memory`. Not run: needs a DPMI host that refuses locks |
