@@ -273,15 +273,22 @@ private:
 			size_t nl = pos;
 			while (text[nl] != '\n')
 				++nl;
-			const Common::String line(text.c_str() + pos, nl - pos);
+			Common::String line(text.c_str() + pos, nl - pos);
 			pos = nl + 1;
+			// A CRLF index (DOS EDIT, a text-mode copy): the '\r' is no part of the name (dosPattern would cut a 3-character
+			// extension past it and validate a wrong owner).
+			while (!line.empty() && (line[line.size() - 1] == '\r'))
+				line.deleteLastChar();
 			if (line.empty() || line[0] == '#')
 				continue;	// "#end" of older indexes
 			const size_t tab = line.findFirstOf('\t');
 			if (tab == Common::String::npos || tab == 0 || tab + 1 >= line.size())
 				continue;	// a corrupt line is dropped
 			const Common::String dos(line.c_str(), tab), engine(line.c_str() + tab + 1);
-			if (dosPattern(engine).equalsIgnoreCase(dos))
+			bool clean = true;	// no control character in a name
+			for (uint k = 0; clean && k < line.size(); ++k)
+				clean = (byte)line[k] >= 0x20 || line[k] == '\t';
+			if (clean && dosPattern(engine).equalsIgnoreCase(dos))
 				_index[dos] = engine;
 		}
 		delete in;

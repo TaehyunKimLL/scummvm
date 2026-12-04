@@ -822,6 +822,60 @@ public:
 #endif
 	}
 
+	static Common::String crlf(const Common::String &t) {
+		Common::String r;
+		for (uint i = 0; i < t.size(); ++i) {
+			if (t[i] == '\n')
+				r += '\r';
+			r += t[i];
+		}
+		return r;
+	}
+
+	// An index with CRLF line ends (DOS EDIT, a text-mode copy), with an old #end line and a plain dosname=dosname entry: every
+	// owner still loads, finds and resaves; also with a torn last line, and cut at every byte.
+	void test_crlfIndexLocksNoOwnerOut() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		const char *names[] = { "kq1-rgb565.001", "lsl1sci-ko.001", "short.save2", "qfg1.export1", "kq1sv.001" };	// kq1sv: plain
+		wipe(dir);
+		{
+			DOS::SaveFileManager m(dir);
+			for (uint i = 0; i < ARRAYSIZE(names); ++i)
+				TS_ASSERT(put(m, names[i], Common::String(names[i]) + "|v1"));
+		}
+		const Common::String lf = rawGet(dir, "saveidx.txt");
+		const Common::String full = crlf(lf + "#end\n");
+		uint lockouts = 0, cases = 0;
+		for (uint cut = 0; cut <= full.size() + 1; ++cut) {
+			// cut == size+1: the CRLF index with a torn extra line appended
+			const Common::String text = cut <= full.size() ? Common::String(full.c_str(), cut) : full + "kq1-rgb565.sav\tkq1-rgb565.sav";
+			rawRemove(dir, "saveidx.txt");
+			if (!text.empty())
+				rawPut(dir, "saveidx.txt", text);
+			DOS::SaveFileManager m(dir);
+			++cases;
+			for (uint i = 0; i < ARRAYSIZE(names); ++i) {
+				if (!m.exists(names[i]) || get(m, names[i]) != Common::String(names[i]) + "|v1")
+					++lockouts;
+				Common::OutSaveFile *out = m.openForSaving(names[i], false);
+				if (!out) {
+					++lockouts;
+				} else {
+					out->writeString(Common::String(names[i]) + "|v1");
+					out->finalize();
+					delete out;
+				}
+			}
+		}
+		TS_ASSERT_EQUALS(lockouts, 0u);
+		TS_WARN(Common::String::format("savenames crlf index: %u variants x 5 names, lockouts=%u", cases, lockouts).c_str());
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
 	// Randomized model, 3000 operations a seed, 24 seeds: a real colliding pair, a plain short save on its DOS name, a long
 	// extension, copied-in saves (file without an index entry), lost index rewrites and a deleted index. The oracle is the
 	// evidence rule (an entry naming another owner whose file exists refuses; anything else is allowed). Counted: lockouts (an
