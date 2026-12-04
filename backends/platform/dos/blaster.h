@@ -40,7 +40,26 @@ struct BlasterConfig {
 	uint16 mpu = 0x330;
 	int type = 0;
 	bool present = false;
+	bool portSet = false;	///< a valid A token was read (port is the card's, not the default)
+	bool irqSet = false;	///< a valid I token was read (irq is the card's, not the default)
+
+	/**
+	 * Whether SDL3's Sound Blaster driver finds a card in this variable: it has no defaults, so it needs a valid A and a
+	 * valid I and a D or an H (SDL_dosaudio_sb.c, IsSoundBlasterPresent()). Code that hooks the card's interrupt on its
+	 * own (the selftests) hooks nothing when SDL3 would not open the card.
+	 */
+	bool sdlWouldOpen() const {
+		return portSet && irqSet && (dmaSet || hdma >= 0);
+	}
 };
+
+/**
+ * The IRQ numbers SDL3 takes from BLASTER (SDL_dosaudio_sb.c): 0-15 except the lines the PC uses itself (0 timer, 1 keyboard,
+ * 4 COM1, 6 floppy, 8 RTC, 13 FPU). I2 is allowed (the cascade: the card's line arrives as 9, see blasterIrqLine()).
+ */
+inline bool blasterIrqAllowed(int irq) {
+	return irq >= 0 && irq <= 15 && irq != 0 && irq != 1 && irq != 4 && irq != 6 && irq != 8 && irq != 13;
+}
 
 namespace BlasterDetail {
 
@@ -63,7 +82,7 @@ inline int hexDigitValue(char c) {
 /**
  * Parses the NUL-terminated digit string @p digits as hex (base 16) into
  * *out. Returns false (leaving *out untouched) if it is empty or contains
- * any character that is not a hex digit.
+ * any character that is not a hex digit or does not fit in 32 bits (it must not wrap to a small value).
  */
 inline bool parseHex(const char *digits, uint32 &out) {
 	if (digits[0] == '\0')
@@ -72,7 +91,10 @@ inline bool parseHex(const char *digits, uint32 &out) {
 	for (const char *p = digits; *p != '\0'; ++p) {
 		if (!isHexDigit(*p))
 			return false;
-		v = v * 16 + (uint32)hexDigitValue(*p);
+		const uint32 d = (uint32)hexDigitValue(*p);
+		if (v > (0xFFFFFFFFu - d) / 16)
+			return false;	// does not fit in 32 bits: not a value (it would wrap to a small one)
+		v = v * 16 + d;
 	}
 	out = v;
 	return true;
@@ -81,7 +103,7 @@ inline bool parseHex(const char *digits, uint32 &out) {
 /**
  * Parses the NUL-terminated digit string @p digits as decimal into *out.
  * Returns false (leaving *out untouched) if it is empty or contains any
- * character that is not a decimal digit.
+ * character that is not a decimal digit or does not fit in 32 bits.
  */
 inline bool parseDec(const char *digits, uint32 &out) {
 	if (digits[0] == '\0')
@@ -90,7 +112,10 @@ inline bool parseDec(const char *digits, uint32 &out) {
 	for (const char *p = digits; *p != '\0'; ++p) {
 		if (!isDecDigit(*p))
 			return false;
-		v = v * 10 + (uint32)(*p - '0');
+		const uint32 d = (uint32)(*p - '0');
+		if (v > (0xFFFFFFFFu - d) / 10)
+			return false;
+		v = v * 10 + d;
 	}
 	out = v;
 	return true;
@@ -141,14 +166,14 @@ inline BlasterConfig parseBlaster(const char *s) {
 		uint32 v = 0;
 		switch (tag) {
 		// A value no Sound Blaster has is ignored (the field keeps its earlier value, as SDL3's reading does for a duplicate
-		// token): a port is 0x200-0x2F0 in steps of 16, an IRQ 0-15, the 8-bit DMA channel 0, 1 or 3, the 16-bit one 5-7.
+		// token): a port is 0x200-0x2F0 in steps of 16, an IRQ that SDL3 takes (blasterIrqAllowed()), the 8-bit DMA channel 0, 1 or 3, the 16-bit one 5-7.
 		case 'A':
 			if (BlasterDetail::parseHex(digits, v) && v >= 0x200 && v <= 0x2F0 && (v & 0xF) == 0)
-				cfg.port = (uint16)v;
+				cfg.port = (uint16)v, cfg.portSet = true;
 			break;
 		case 'I':
-			if (BlasterDetail::parseDec(digits, v) && v <= 15)
-				cfg.irq = (int)v;
+			if (BlasterDetail::parseDec(digits, v) && blasterIrqAllowed((int)v))
+				cfg.irq = (int)v, cfg.irqSet = true;
 			break;
 		case 'D':
 			if (BlasterDetail::parseDec(digits, v) && (v == 0 || v == 1 || v == 3))

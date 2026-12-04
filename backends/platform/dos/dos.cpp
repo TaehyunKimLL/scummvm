@@ -553,7 +553,8 @@ void OSystem_DOS::mixerSelftest() {
 	lockSelftestIrqCode();
 	DOS::lockIrqData(&g_sbIrqs, sizeof(g_sbIrqs));
 	_go32_dpmi_get_protected_mode_interrupt_vector(sbVector, &sbOld);
-	const bool chained = _go32_dpmi_chain_protected_mode_interrupt_vector(sbVector, &sbChain) == 0;
+	// Only where SDL3 opens the card: a BLASTER it ignores (I0, I1, I4, ...) names a vector that is not the card's.
+	const bool chained = blaster.sdlWouldOpen() && _go32_dpmi_chain_protected_mode_interrupt_vector(sbVector, &sbChain) == 0;
 	uint32 isrIrqs = 0, isrMillis = 0, offIrqs = 0;
 	if (chained) {
 		g_isrDelayState = 1;
@@ -751,8 +752,8 @@ void pagefaultSelftestStart(int kb, int hz) {
 	}
 	// The Sound Blaster's interrupts, counted in front of SDL3's handler.
 	const char *blasterEnv = getenv("BLASTER");
-	if (blasterEnv) {
-		const DOS::BlasterConfig blaster = DOS::parseBlaster(blasterEnv);
+	const DOS::BlasterConfig blaster = DOS::parseBlaster(blasterEnv);
+	if (blaster.sdlWouldOpen()) {	// as SDL3 reads it: no card, no hook
 		t.sbVector = DOS::irqVector(DOS::blasterIrqLine(blaster.irq));
 		t.sbChain.pm_offset = (unsigned long)sbIrqCount;
 		t.sbChain.pm_selector = _go32_my_cs();
