@@ -121,12 +121,47 @@ inline bool parseDec(const char *digits, uint32 &out) {
 	return true;
 }
 
+/**
+ * A BLASTER number as SDL3 reads it (SDL_dosaudio_sb.c): SDL_strtol(token + 1, &endp, base) with the whole rest of the
+ * token consumed (*endp == 0), a non-empty rest, and a negative result skipped. strtol skips leading white space, takes a
+ * '+' or '-' sign and, for base 16, an optional 0x/0X; "-0" is 0. A value SDL's 32-bit long saturates (2^31 and more) is
+ * out of range for every field SDL checks, so it is a failure here.
+ */
+inline bool sdlNumber(const char *rest, size_t len, int base, uint32 &out) {
+	size_t i = 0;
+	if (len == 0)
+		return false;
+	while (i < len && (rest[i] == ' ' || (rest[i] >= '\t' && rest[i] <= '\r')))
+		++i;
+	bool negative = false;
+	if (i < len && (rest[i] == '+' || rest[i] == '-'))
+		negative = rest[i++] == '-';
+	if (base == 16 && i + 2 < len && rest[i] == '0' && (rest[i + 1] == 'x' || rest[i + 1] == 'X') && isHexDigit(rest[i + 2]))
+		i += 2;
+	if (i >= len)
+		return false;	// no digits: strtol consumes nothing, *endp != 0
+	unsigned long long v = 0;
+	for (; i < len; ++i) {
+		if (base == 16 ? !isHexDigit(rest[i]) : !isDecDigit(rest[i]))
+			return false;	// *endp != 0
+		v = v * base + (unsigned)hexDigitValue(rest[i]);
+		if (v > 0x7FFFFFFFull)
+			v = 0x80000000ull;	// saturated: no field takes it
+	}
+	if (negative)
+		return v == 0 && (out = 0, true);
+	if (v > 0x7FFFFFFFull)
+		return false;
+	out = (uint32)v;
+	return true;
+}
+
 } // End of namespace BlasterDetail
 
 /**
  * Parses a BLASTER-style environment string: whitespace-separated tokens,
  * each a one-letter tag (A/I/D/H/P/T, case-insensitive) followed by a
- * number (hex for A and P, decimal for the rest). Unknown tags are
+ * number (hex for A and P, decimal for the rest), split on spaces only and read like SDL3's strtol (sdlNumber()). Unknown tags are
  * ignored; a tag whose number is malformed (empty or with an invalid
  * digit) leaves that field at its default. @p s == nullptr yields
  * defaults with present == false; any other string (including empty)
@@ -140,13 +175,13 @@ inline BlasterConfig parseBlaster(const char *s) {
 
 	size_t i = 0;
 	while (s[i] != '\0') {
-		while (s[i] == ' ' || s[i] == '\t')
+		while (s[i] == ' ')
 			++i;
 		if (s[i] == '\0')
 			break;
 
 		size_t start = i;
-		while (s[i] != '\0' && s[i] != ' ' && s[i] != '\t')
+		while (s[i] != '\0' && s[i] != ' ')
 			++i;
 		size_t len = i - start;
 		if (len < 2)
@@ -156,39 +191,34 @@ inline BlasterConfig parseBlaster(const char *s) {
 		if (tag >= 'a' && tag <= 'z')
 			tag = (char)(tag - ('a' - 'A'));
 
-		char digits[32];
-		size_t digitLen = len - 1;
-		if (digitLen >= sizeof(digits))
-			continue; // Absurdly long token; not a real field.
-		memcpy(digits, s + start + 1, digitLen);
-		digits[digitLen] = '\0';
-
 		uint32 v = 0;
+		const char *rest = s + start + 1;
+		const size_t restLen = len - 1;
 		switch (tag) {
 		// A value no Sound Blaster has is ignored (the field keeps its earlier value, as SDL3's reading does for a duplicate
 		// token): a port is 0x200-0x2F0 in steps of 16, an IRQ that SDL3 takes (blasterIrqAllowed()), the 8-bit DMA channel 0, 1 or 3, the 16-bit one 5-7.
 		case 'A':
-			if (BlasterDetail::parseHex(digits, v) && v >= 0x200 && v <= 0x2F0 && (v & 0xF) == 0)
+			if (BlasterDetail::sdlNumber(rest, restLen, 16, v) && v >= 0x200 && v <= 0x2F0 && (v & 0xF) == 0)
 				cfg.port = (uint16)v, cfg.portSet = true;
 			break;
 		case 'I':
-			if (BlasterDetail::parseDec(digits, v) && blasterIrqAllowed((int)v))
+			if (BlasterDetail::sdlNumber(rest, restLen, 10, v) && blasterIrqAllowed((int)v))
 				cfg.irq = (int)v, cfg.irqSet = true;
 			break;
 		case 'D':
-			if (BlasterDetail::parseDec(digits, v) && (v == 0 || v == 1 || v == 3))
+			if (BlasterDetail::sdlNumber(rest, restLen, 10, v) && (v == 0 || v == 1 || v == 3))
 				cfg.dma = (int)v, cfg.dmaSet = true;
 			break;
 		case 'H':
-			if (BlasterDetail::parseDec(digits, v) && v >= 5 && v <= 7)
+			if (BlasterDetail::sdlNumber(rest, restLen, 10, v) && v >= 5 && v <= 7)
 				cfg.hdma = (int)v;
 			break;
 		case 'P':
-			if (BlasterDetail::parseHex(digits, v))
+			if (BlasterDetail::sdlNumber(rest, restLen, 16, v))
 				cfg.mpu = (uint16)v;
 			break;
 		case 'T':
-			if (BlasterDetail::parseDec(digits, v))
+			if (BlasterDetail::sdlNumber(rest, restLen, 10, v))
 				cfg.type = (int)v;
 			break;
 		default:
