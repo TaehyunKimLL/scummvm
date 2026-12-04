@@ -1,0 +1,32 @@
+From 28546617052461558661c4aa2c1f81f712ee4b63 Mon Sep 17 00:00:00 2001
+From: Taehyun Kim <dice.thkim@gmail.com>
+Date: Fri, 4 Dec 2026 01:25:43 +0000
+Subject: [PATCH] dos: Check the SB16 interrupt status in the 8-bit fallback
+ too
+
+SoundBlasterIRQHandler gated the mixer 0x82 check on isr_is_16bit, so an
+SB16 forced to 8 bits (no BLASTER H) took an MPU-401-only interrupt for a
+DSP interrupt and dropped a ring chunk. isr_mixer_base alone gates it now;
+an 8-bit DSP interrupt sets status bit 0 and still passes.
+
+Assisted-by: Claude Code
+---
+ src/audio/dos/SDL_dosaudio_sb.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/audio/dos/SDL_dosaudio_sb.c b/src/audio/dos/SDL_dosaudio_sb.c
+index e53041598..d174b804e 100644
+--- a/src/audio/dos/SDL_dosaudio_sb.c
++++ b/src/audio/dos/SDL_dosaudio_sb.c
+@@ -170,7 +170,7 @@ static DOS_IRQ_CODE void SoundBlasterIRQHandler(void)
+     // The SB16 shares its IRQ with the MPU-401 (and a spurious IRQ 7/15 can arrive): when the interrupt status register
+     // (mixer 0x82) says only the MPU-401 asked (bit 2, none of the DSP's bits 0-1), it is not ours: end it and leave
+     // the card's acknowledge alone. A card whose register reads 0 is treated as ours, as before.
+-    if (isr_is_16bit && isr_mixer_base) {
++    if (isr_mixer_base) { // set for every DSP >= 4: the SB16 forced to 8 bits shares its IRQ with the MPU-401 too (an 8-bit DSP interrupt sets bit 0)
+         const Uint8 saved_index = DOS_InPort8(isr_mixer_base); // a mixer access of the main thread may be between its index and data writes
+         DOS_OutPort8(isr_mixer_base, 0x82);
+         const Uint8 st = DOS_InPort8(isr_mixer_base + 1);
+-- 
+2.43.0
+
