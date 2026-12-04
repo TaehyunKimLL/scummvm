@@ -206,7 +206,6 @@ public:
 
 	// Model: SDL3's loop (SDL_dosaudio_sb.c) over libc strtol, with its 32-bit long's saturation, on random strings.
 	void test_agreesWithSdl3Reading() {
-		const char alphabet[] = "AaIiDdHhPpTt0123456789+-xX \t";
 		unsigned long long seed = 0x2545F4914F6CDD1Dull;
 		unsigned long disagreements = 0, withCard = 0;
 		for (int n = 0; n < 60000; ++n) {
