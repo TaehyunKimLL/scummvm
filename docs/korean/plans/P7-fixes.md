@@ -131,3 +131,7 @@ Triage of the rest of the recommended list (not done this round, with reasons):
 | D2: INI path= resolved against the pack | FIXED-HOST | resolved against the home (the engine runs there); test |
 | D3: signal handler masked default channel 1 | VERIFIED-HOST | `BlasterConfig.dmaSet`; the handler masks only with a D token |
 | D4: i486 codecs overwrote the shipped folder | FIXED-BY-READING + run | `codecs-dos-i486` folder, `MARCH.TXT` stamp, scumm edition refuses codecs of another march (run: a 486 scumm build with no 486 codecs stops with the message; the Pentium build still builds) |
+
+# Round 7 (evidence-based save-name rules)
+
+The complete-index heuristic is gone. Refuse only on positive evidence (an entry for the DOS name naming another engine name whose file exists); plain short saves are indexed as dos=dos; files without an entry are open to any name mapping onto them and healed by the next save; stale entries are replaced; one index write per change; `#end` is read, not written. Model: 24 seeds x 3000 ops: 0 lockouts, 0 wrong results, 3975 refusals, 649 allowed takeovers of unknown (copied-in or lost-entry) files; mutations (old plain-owner rule, plain saves not recorded, never refuse) red (13,013 / 1,489 / 15,550 wrong). Residual risk: a copied-in long save can be taken over by another colliding name or a short name on its DOS name.
