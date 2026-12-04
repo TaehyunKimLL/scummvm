@@ -12,7 +12,7 @@
 set -e
 what="${1:-codecs}"
 src="${DOS_DEPS_SRC:-$HOME/opt/src/flac-dos}"
-codecs="${DOS_CODECS:-$HOME/opt/codecs-dos}"
+codecs="${DOS_CODECS:-$HOME/opt/codecs-dos${DOS_MARCH:+-$DOS_MARCH}}"	# the 486 codecs get a folder of their own
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/dos-deps.XXXXXX")"
 trap 'rc=$?; [ $rc = 0 ] && rm -rf "$work"; exit $rc' EXIT
@@ -109,6 +109,7 @@ build_codecs() (
 	# source as libvorbisidec.a; codec_internal.h includes codebook.h.
 	cp "$work/tremor/codec_internal.h" "$work/tremor/codebook.h" "$codecs/include/tremor/"
 	cp "$work/tremor/COPYING" "$codecs/share/licenses/TREMOR.TXT"
+	echo "${DOS_MARCH:-i586}" > "$codecs/MARCH.TXT"	# checked by build-dos.sh scumm
 	ls -l "$codecs/lib"/*.a
 )
 

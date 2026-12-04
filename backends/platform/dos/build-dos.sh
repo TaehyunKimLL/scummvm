@@ -32,7 +32,10 @@ case "$out/" in
 esac
 if [ "$edition" = stage ]; then
 	: "${DOS_BUILD:?build-dos.sh stage: set DOS_BUILD to the folder with the sci, scumm, agi and play builds}"
-	codecs="${DOS_CODECS:-$HOME/opt/codecs-dos}"
+	# The codecs are built for one march (build-deps.sh): the 486 ones live in their own folder, and a stamp file (MARCH.TXT; a
+# folder without one is the Pentium build) is checked so that a 486 SCUMM.EXE never links Pentium codecs or the other way.
+codec_march="${DOS_MARCH:-i586}"
+codecs="${DOS_CODECS:-$HOME/opt/codecs-dos${DOS_MARCH:+-$DOS_MARCH}}"
 	for f in sci/scummvm.exe scumm/scummvm.exe agi/scummvm.exe play/PLAY.EXE; do
 		[ -f "$DOS_BUILD/$f" ] || { echo "build-dos.sh: stage: no $DOS_BUILD/$f (build it first)" >&2; exit 1; }
 	done
@@ -117,10 +120,19 @@ done
 # SCUMM.EXE plays compressed speech and CD tracks (the Ultimate Talkie
 # editions: FLAC MONKEY.SOF, Vorbis MONKEY2.SOG, FLAC tracks) with the
 # libraries build-deps.sh builds; SCI.EXE links none.
-codecs="${DOS_CODECS:-$HOME/opt/codecs-dos}"
+# The codecs are built for one march (build-deps.sh): the 486 ones live in their own folder, and a stamp file (MARCH.TXT; a
+# folder without one is the Pentium build) is checked so that a 486 SCUMM.EXE never links Pentium codecs or the other way.
+codec_march="${DOS_MARCH:-i586}"
+codecs="${DOS_CODECS:-$HOME/opt/codecs-dos${DOS_MARCH:+-$DOS_MARCH}}"
 if [ "$edition" = scumm ]; then
 	engine_args=(--enable-engine=scumm --disable-engine=scumm_7_8,he)
 	exe=SCUMM.EXE
+	[ -d "$codecs" ] || { echo "build-dos.sh: no codecs at $codecs: run build-deps.sh codecs with the same DOS_MARCH (or set DOS_CODECS)." >&2; exit 1; }
+	have_march="$(cat "$codecs/MARCH.TXT" 2>/dev/null || echo i586)"
+	if [ "$have_march" != "$codec_march" ]; then
+		echo "build-dos.sh: the codecs in $codecs are built for $have_march, this build is $codec_march (DOS_MARCH, DOS_CODECS)." >&2
+		exit 1
+	fi
 	for l in libFLAC.a libogg.a libvorbisidec.a; do
 		if [ ! -f "$codecs/lib/$l" ]; then
 			echo "build-dos.sh: no $codecs/lib/$l (set DOS_CODECS)." >&2
