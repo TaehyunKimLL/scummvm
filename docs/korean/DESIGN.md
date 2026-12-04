@@ -291,7 +291,7 @@ frame is sent to the backend. Indices, not colours, so palette fades and cycling
 | Engine | Where the plane lives | How it is composited | Palette | Dirty rects / screenshots |
 |---|---|---|---|---|
 | SCI0/1 | `Sci::TextLayer` owned by `GfxScreen`, banded; the driver is `UpscaledGfxDriver` (upstream `drivers/gfxdriver_intern.h:90`, already used for KQ6/PQ2 hires) | `UpscaledGfxDriver::updateScreenBand()`: CLUT8 `stampSpan` (threshold), RGB `composeSpan` through the current palette | 16 EGA entries or 256 VGA, index stored; invert = XOR 0x0F | driver's own rects, 2x; screenshots are the backend's (composited) |
-| SCUMM v2-v6 | `HiResOverlay` = upstream `_textSurface` at `_textSurfaceMultiplier` (the FM-Towns 2x mechanism) + coverage `BandedPlane` | `drawStripToScreen`: keyed composite (CLUT8) or blended band buffer into `_compositeBuf` | VGA 256 / EGA 16 index | strip rects scaled by m; `markPaletteUsersDirty` on cycling |
+| SCUMM v4-v6 (S2, built: `P6b-scumm-s2.md`) | upstream `_textSurface` at `_textSurfaceMultiplier` = 2 (the FM-Towns 2x mechanism) + glyph cells (`engines/scumm/hires_cells.h`): text cells for coverage, screen cells for text upstream draws into 1x virtual screens | `drawStripToScreen` -> `hiResDrawStrip`: keyed composite (CLUT8) or blended through the palette (RGB), bands of 16 rows | VGA 256 index | strip rects scaled by m; RGB: every screen recomposited on a palette change |
 | AGI | none: 16x16 stencils into the existing 640x400 display buffer | `drawCharacterOnDisplay` paints fg/bg | EGA 16 | upstream |
 
 Render target: `render_target=auto|clut8|rgb565|rgb555|rgb888`. `auto` = RGB when the chosen map has a
