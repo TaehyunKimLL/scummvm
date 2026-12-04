@@ -176,6 +176,16 @@ case "$DOS_MARCH" in
 esac
 mkdir -p "$out"
 cd "$out"
+# make does not see a changed -march: objects and the executable of the other march would be linked as they are.
+# MARCH.STAMP remembers what this directory was built for; another march deletes every object first.
+if [ ! -f MARCH.STAMP ] && [ -f config.mk ]; then	# a directory from before the stamp: its configuration says
+	if grep -q '^SAVED_CXXFLAGS.*-march=i486' config.mk; then echo i486 > MARCH.STAMP; else echo i586 > MARCH.STAMP; fi
+fi
+if [ -f MARCH.STAMP ] && [ "$(cat MARCH.STAMP)" != "${DOS_MARCH:-i586}" ]; then
+	echo "build-dos.sh: $out was built for $(cat MARCH.STAMP), this build is ${DOS_MARCH:-i586}; deleting its objects." >&2
+	find . -name '*.o' -o -name '*.a' -o -name 'scummvm.exe' -o -name 'PLAY.EXE' | xargs -r rm -f
+fi
+echo "${DOS_MARCH:-i586}" > MARCH.STAMP
 # audio/decoders/vorbis.h: VorbisStream refills 4096 samples everywhere else;
 # here 1024, so that one refill stays short. Every object gets the define
 # (vorbis.cpp and the Nancy subclass both lay VorbisStream out from it).

@@ -66,6 +66,9 @@ SDL's own fallback path and its hardware cursor would still blit, through
 the generic SDL_blit_slow. -ffunction-sections lets the port's
 --gc-sections link drop the rest of what nothing calls.
 
+A 486 build (DOS_MARCH=i486 of build-dos.sh) needs libSDL3.a built for the 486 as well: add -march=i486 -mtune=pentium to
+CMAKE_C_FLAGS above (the toolchain file's default is the Pentium) and give that prefix as SDL3_DOS_MIN.
+
 The joystick stays on: this SDL's DOS platform block adds the DOS joystick
 driver even with SDL_JOYSTICK=OFF, and SDL_joystick.c then wants the dummy
 driver, which is not built (an undefined SDL_DUMMY_JoystickDriver at link).
