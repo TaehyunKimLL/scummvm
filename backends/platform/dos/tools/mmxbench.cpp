@@ -56,6 +56,13 @@ static uint32 rnd() {
 	return seed >> 8;
 }
 
+// crt0's FPU type (the DOS backend's DOS::fpuEmulated()): 0 without an x87. An emulated FPU means CR0.EM, where MMX faults.
+extern "C" int _8087;
+
+static bool mmxAllowed() {
+	return _8087 != 0;
+}
+
 static double now() {
 	return (double)uclock() / UCLOCKS_PER_SEC;
 }
@@ -113,7 +120,7 @@ static int run(const char *label, bool is555, int reps, const char *outName, boo
 	for (int rep = 0; rep < reps; ++rep) {
 		memcpy(dstS, bg, sizeof bg);
 		double t0 = now();
-		boxPass(fmt, dstS, false);
+		boxPass(fmt, dstS, false, 1);
 		tS += now() - t0;
 		if (mmxPresent) {
 			memcpy(dstM, bg, sizeof bg);
@@ -147,7 +154,8 @@ int main(int argc, char **argv) {
 	const char *label = argc > 1 ? argv[1] : "-";
 	const int reps = argc > 2 ? atoi(argv[2]) : 10;
 	const char *out = argc > 3 ? argv[3] : "MMXB.TXT";
-	const bool present = TC::mmxSupported();
+	TC::setMMXGate(mmxAllowed);
+	const bool present = TC::mmxSupported() && mmxAllowed();
 	int rc = run(label, false, reps, out, present);
 	rc |= run(label, true, reps, out, present);
 	return rc;
