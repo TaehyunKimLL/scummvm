@@ -777,6 +777,51 @@ public:
 #endif
 	}
 
+	// The index cut at EVERY byte (a power loss while it is rewritten): no owner is ever locked out of load, exists or save, also
+	// for names with a long extension, where a cut inside the extension still names a valid (wrong) owner of the DOS name.
+	void test_indexCutAtEveryByteLocksNoOwnerOut() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		const char *names[] = { "short.save2", "kq1-rgb565.sav12", "qfg1.export1", "lsl1sci-ko.001", "kq1sv.001" };
+		wipe(dir);
+		{
+			DOS::SaveFileManager m(dir);
+			for (uint i = 0; i < ARRAYSIZE(names); ++i)
+				TS_ASSERT(put(m, names[i], Common::String(names[i]) + "|v1"));
+		}
+		const Common::String full = rawGet(dir, "saveidx.txt");
+		TS_ASSERT(full.size() > 60);
+		uint lockouts = 0, cuts = 0;
+		for (uint cut = 0; cut <= full.size(); ++cut) {
+			rawRemove(dir, "saveidx.txt");
+			if (cut)
+				rawPut(dir, "saveidx.txt", Common::String(full.c_str(), cut));
+			DOS::SaveFileManager m(dir);
+			++cuts;
+			for (uint i = 0; i < ARRAYSIZE(names); ++i) {
+				const Common::String want = Common::String(names[i]) + "|v1";
+				if (!m.exists(names[i]) || get(m, names[i]) != want)
+					++lockouts;
+			}
+			for (uint i = 0; i < ARRAYSIZE(names); ++i) {	// own resave is never refused (the last cut index is the full one)
+				Common::OutSaveFile *out = m.openForSaving(names[i], false);
+				if (!out) {
+					++lockouts;
+				} else {
+					out->writeString(Common::String(names[i]) + "|v1");
+					out->finalize();
+					delete out;
+				}
+			}
+		}
+		TS_ASSERT_EQUALS(lockouts, 0u);
+		TS_WARN(Common::String::format("savenames index cuts: %u cut lengths x 5 names, lockouts=%u", cuts, lockouts).c_str());
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
 	// Randomized model, 3000 operations a seed, 24 seeds: a real colliding pair, a plain short save on its DOS name, a long
 	// extension, copied-in saves (file without an index entry), lost index rewrites and a deleted index. The oracle is the
 	// evidence rule (an entry naming another owner whose file exists refuses; anything else is allowed). Counted: lockouts (an

@@ -123,7 +123,7 @@ public:
 		g_system->delayMillis(0);
 		const Common::String dos = dosPattern(filename);
 		// A hash collision (or a plain 8.3 save of a short target on that name): not this name's file, refuse instead of
-		// overwriting it. Only while the index is known complete (see ownedByAnother()).
+		// overwriting it (positive evidence only, see ownedByAnother()).
 		if (ownedByAnother(dos, filename)) {
 			warning("DOS: save name %s would overwrite another target's save (same DOS name %s): not saved", filename.c_str(),
 			        dos.c_str());
@@ -255,13 +255,29 @@ private:
 		Common::InSaveFile *in = DefaultSaveFileManager::openRawFile(indexName());
 		if (!in)
 			return;
-		while (!in->eos() && !in->err()) {
-			const Common::String line = in->readLine();
+		// The writer ends every line with '\n': a file that does not end with one was cut (a power loss during the rewrite) and
+		// its last line is dropped, whatever it looks like (a cut inside a long extension still names a valid owner).
+		Common::String text;
+		const int64 size = in->size();
+		if (size > 0 && size < 1024 * 1024) {
+			Common::Array<char> buf((uint)size + 1);
+			const uint32 got = in->read(buf.data(), (uint32)size);
+			buf[got] = 0;
+			text = Common::String(buf.data(), got);
+		}
+		const size_t end = text.findLastOf('\n');
+		text = end == Common::String::npos ? Common::String() : Common::String(text.c_str(), end + 1);
+		for (size_t pos = 0; pos < text.size();) {
+			size_t nl = pos;
+			while (text[nl] != '\n')
+				++nl;
+			const Common::String line(text.c_str() + pos, nl - pos);
+			pos = nl + 1;
 			if (line.empty() || line[0] == '#')
 				continue;	// "#end" of older indexes
 			const size_t tab = line.findFirstOf('\t');
 			if (tab == Common::String::npos || tab == 0 || tab + 1 >= line.size())
-				continue;	// a torn or corrupt line is dropped
+				continue;	// a corrupt line is dropped
 			const Common::String dos(line.c_str(), tab), engine(line.c_str() + tab + 1);
 			if (dosPattern(engine).equalsIgnoreCase(dos))
 				_index[dos] = engine;
