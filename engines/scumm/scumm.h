@@ -1805,6 +1805,7 @@ public:
 	bool hiResInitGraphics(int width, int height);
 	void hiResScreenReady();
 	bool hiResDrawStrip(VirtScreen *vs, int x, int y, int top, int width, int height);
+	bool hiResCopyRect(VirtScreen *vs, int srcX, int srcTop, int dstX, int dstY, int width, int height);
 	bool hiResSetPalette(const byte *colors, int first, int num);
 	bool hiResUpdateCursor(const byte *cursor, int width, int height, int hotspotX, int hotspotY, int transColor);
 	/** The character whose first byte @p c was read at buf[pos - 1]: a code point (UTF-8) or c + trail * 256 (CP949). */

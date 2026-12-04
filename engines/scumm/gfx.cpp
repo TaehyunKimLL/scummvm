@@ -4753,7 +4753,8 @@ void ScummEngine::dissolveEffect(int width, int height) {
 				src = ditherVGAtoEGA(pitch, x, y, wd, ht);
 			}
 
-			_system->copyRectToScreen(src, pitch, x, y, wd, ht);
+			if (!hiResCopyRect(vs, x, y - vs->topline, x, y, wd, ht))
+				_system->copyRectToScreen(src, pitch, x, y, wd, ht);
 		}
 
 		// Test for 1x1 pattern...
@@ -4844,7 +4845,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, tx, ty * m, wd, ht * m);
+					if (!hiResCopyRect(vs, tx, y - step, tx, ty, wd, ht)) // 2x hi-res text: composite at 2x
+						_system->copyRectToScreen(src, vsPitch * m, tx, ty * m, wd, ht * m);
 				}
 			}
 
@@ -4878,7 +4880,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
+					if (!hiResCopyRect(vs, 0, vs->h - y, 0, 0, wd, ht))
+						_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
 				}
 			}
 
@@ -4915,7 +4918,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, tx * m, 0, wd * m, ht * m);
+					if (!hiResCopyRect(vs, x - step, 0, tx, 0, wd, ht))
+						_system->copyRectToScreen(src, vsPitch * m, tx * m, 0, wd * m, ht * m);
 				}
 			}
 			waitForTimer(delay, true);
@@ -4951,7 +4955,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
+					if (!hiResCopyRect(vs, vs->w - x, 0, 0, 0, wd, ht))
+						_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
 				}
 			}
 

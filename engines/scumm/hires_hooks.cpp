@@ -83,8 +83,18 @@ void ScummEngine::hiResScreenReady() {
 }
 
 bool ScummEngine::hiResDrawStrip(VirtScreen *vs, int x, int y, int top, int width, int height) {
+	return hiResCopyRect(vs, x, top, x, y, width, height);
+}
+
+bool ScummEngine::hiResCopyRect(VirtScreen *vs, int srcX, int srcTop, int dstX, int dstY, int width, int height) {
 	if (!_hiResText || _textSurfaceMultiplier != 2)
 		return false;
+	// Screen transitions (scrollEffect(), dissolveEffect()) send a 1x rect to another place: the same composite, the text
+	// surface of the destination.
+	if (width <= 0 || height <= 0 || srcX < 0 || srcTop < 0 || srcTop + height > vs->h || dstX < 0 || dstY < 0 ||
+	    (dstX + width) * 2 > _textSurface.w || (dstY + height) * 2 > _textSurface.h)
+		return true;
+	const int x = dstX, y = dstY, top = srcTop;
 	const HiResS2::HiResOutput out = _hiResText->getOutput();
 	const int bpp = out.format.bytesPerPixel;
 	enum { kBand = 16 };
@@ -103,8 +113,8 @@ bool ScummEngine::hiResDrawStrip(VirtScreen *vs, int x, int y, int top, int widt
 	s.w = width;
 	for (int k = 0; k < height; k += kBand) {
 		s.h = MIN<int>(kBand, height - k);
-		s.src = vs->getPixels(x, top + k);
-		s.bx = x + vs->xstart;
+		s.src = vs->getPixels(srcX, top + k);
+		s.bx = srcX + vs->xstart;
 		s.by = top + k;
 		s.tx = x * 2;
 		s.ty = (y + k) * 2;
