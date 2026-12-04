@@ -76,5 +76,37 @@ public:
 		TS_ASSERT_EQUALS(count("verbs.cpp", "copyRectToScreen"), 0);
 		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "copyRectToScreen"), 0);
 		TS_ASSERT_EQUALS(count("cursor.cpp", "copyRectToScreen"), 0);
+		// the GUI and the restore points (P6b-scumm-s2.md section 8)
+		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "hiResSaveGUI("), 1);
+		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "hiResRestoreGUI()"), 1);
+		TS_ASSERT_EQUALS(count("room.cpp", "hiResForgetCells("), 1);
+		TS_ASSERT_EQUALS(count("saveload.cpp", "hiResForgetCells("), 1);
+		TS_ASSERT_EQUALS(count("scumm.cpp", "hiResForgetCells("), 1);
+	}
+
+	// Every line that scales by the text multiplier, assumes m == 2 or reads the saved text surface: each is listed and
+	// judged for a 2x DOS screen in P6b-scumm-s2.md section 8 (FM-Towns only, scaled correctly, or fixed there). A new one
+	// must be judged the same way before the count changes. These are the sites the first census could not see (the banner's
+	// drawPixel scale, the 1x stamp of the saved text, the banner text offset).
+	void test_multiplierSites() {
+		TS_ASSERT_EQUALS(count("gfx.cpp", "_textSurfaceMultiplier"), 26);
+		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "_textSurfaceMultiplier"), 20);
+		TS_ASSERT_EQUALS(count("charset.cpp", "_textSurfaceMultiplier"), 13);
+		TS_ASSERT_EQUALS(count("scumm.cpp", "_textSurfaceMultiplier"), 9);
+		TS_ASSERT_EQUALS(count("gfx_towns.cpp", "_textSurfaceMultiplier"), 5);
+		TS_ASSERT_EQUALS(count("cursor.cpp", "_textSurfaceMultiplier"), 2);
+		TS_ASSERT_EQUALS(count("script_v5.cpp", "_textSurfaceMultiplier"), 1);
+		TS_ASSERT_EQUALS(count("input.cpp", "_textSurfaceMultiplier"), 1);
+		TS_ASSERT_EQUALS(count("saveload.cpp", "_textSurfaceMultiplier"), 1);
+		TS_ASSERT_EQUALS(count("string.cpp", "_textSurfaceMultiplier"), 0);
+		TS_ASSERT_EQUALS(count("verbs.cpp", "_textSurfaceMultiplier"), 0);
+		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "_tempTextSurface"), 11);
+		TS_ASSERT_EQUALS(count("gfx.cpp", "kBannerVirtScreen"), 9);
+		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "kBannerVirtScreen"), 11);
+		TS_ASSERT_EQUALS(count("charset.cpp", "kBannerVirtScreen"), 2);
+		// the banner's horizontal scale and its text offset follow the banner's own width (FM-Towns), not m
+		TS_ASSERT_EQUALS(count("gfx.cpp", "vs->w >= _screenWidth * 2"), 1);
+		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "_virtscr[kBannerVirtScreen].w >= _screenWidth * 2"), 1);
+		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "2 / _textSurfaceMultiplier"), 0);
 	}
 };
