@@ -170,6 +170,7 @@ void ScummEngine::hiResRestoreGUI() {
 }
 
 void ScummEngine::hiResForgetCells(bool all) {
+	// all: load and restart replace the screens' buffers (initScreens()); a kept cell could match new pixels by chance
 	if (_hiResText)
 		_hiResText->forgetCells(all, kVerbVirtScreen);
 }

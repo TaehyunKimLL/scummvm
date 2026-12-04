@@ -156,7 +156,7 @@ Each finding was reproduced with this branch's scripts (`~/work/tmp/p6b/bin`, ru
 | 4 | screen cells clipped to the pitch; in a scrolled room `_left + xstart` passes it | **code fixed, not shown on screen**: the buffer is linear (`initVirtScreen` gives the main screen four more rows for xstart), cells use `fitsBuffer()` (offsets, not x < pitch); unit tests `test_fitsBufferIsLinear`, `test_screenCellPastThePitch`. No run reached a wide room with `drawString` text |
 | 5 | `hiResCopyRect` did not bound `srcX + width` | **fixed**: `clipCopy()` cuts the source to the logical width and the screen; `test_clipCopy` (padded pitch) |
 | 6 | one glyph plane could stay allocated without the other | **fixed**: all or nothing, a warning, and the character falls back to the game's glyph doubled; `test_planeAllocationIsAllOrNothing` simulates the second allocation failing |
-| 7 | a cell lives while any ink pixel holds: stale output possible after a screen is replaced | **fixed by clearing**: `startScene` and `loadState` drop every cell but the verb screen's (those check themselves and the verbs are often not redrawn), `restart` drops all; `test_clearExceptKeepsOneScreen`. The partial-damage rule stays (it is what cuts a glyph where upstream cuts it); its residual risk is a cell whose ink is partly overdrawn in the same colours within one room |
+| 7 | a cell lives while any ink pixel holds: stale output possible after a screen is replaced | **fixed by clearing**: `startScene` drops every cell but the verb screen's (the same buffer; those check themselves and the verbs are often not redrawn), `loadState` and `restart` drop all (round 2, below); `test_clearExceptKeepsOneScreen`. The partial-damage rule stays (it is what cuts a glyph where upstream cuts it); its residual risk is a cell whose ink is partly overdrawn in the same colours within one room |
 | 8 | the census could not see these sites | **fixed**: `test_multiplierSites` counts every line naming `_textSurfaceMultiplier`, `_tempTextSurface` and `kBannerVirtScreen` (list below) and the new hooks |
 | 9 | a face-drawn one-byte character may draw outside the 1x rect `printChar` marks dirty | **fixed**: `drawHiResChar` marks the area it drew (text and screen destinations) |
 
@@ -186,3 +186,20 @@ DOS after the fixes (SCUMM.EXE of `62205e9bf10`, 5,877,760 bytes stripped, +4.6 
 clut8 first-frame `dpmi_free` **5068 KB** (5076 before), SNB rgb565 **3904 KB** (3916 before); credits and the lookout
 dialogue drawn (`s2r-qemu-mi1r-*-pentium2-{b,c}.png`). During an original GUI the merged text surface costs one more 256 KB
 buffer (allocated only while the GUI is up).
+
+### Round 2 (Opus approve; Codex: one finding)
+
+`loadState` kept the verb screen's cells, but `initScreens()` in the load replaces the verb buffer: a kept cell whose ink
+colours the new pixels happen to have would hold and draw the old background and glyph into the loaded screen. **Fixed**:
+`loadState` calls `hiResForgetCells(true)` (every cell), as `restart` does; only `startScene` keeps the verb screen's cells.
+Unit test `test_loadForgetsCellsThatWouldMatchTheNewBuffer` models it (a new buffer with the signature's colours at the cell:
+`holds()` is true before the forget, the composite equals the plain doubled screen after it); census pins
+`hiResForgetCells(true)` in `saveload.cpp` and `(false)` in `room.cpp`. Mutations: load keeping the verb cells, and "all"
+keeping a screen: **2 of 2 killed**. `make test`: **1139 tests OK**.
+
+Verbs after a load mid-play (ASan+UBSan build, 0 reports): MI2 from save 6 (dialogue choices) loading save 2 (verbs and
+inventory) with Ctrl+2, and DOTT saving slot 2 with Alt+2, starting a line, loading slot 2 with Ctrl+2; each compared with a
+fresh start of the same save (`s2r2-ld-*` against `s2r2-fr-*`, clut8 and rgb565, viewed). Verbs and inventory are drawn in
+hi-res after the load (upstream redraws them into the new buffer). Verb-area pixels differing from the fresh start: MI2
+rgb565 0; MI2 clut8 224, DOTT clut8 647, DOTT rgb565 508, all inside the sentence line's rows (the sentence names what the
+cursor hovers, which differs between the runs); no stale fragment, and the line that was up before the DOTT load is gone.

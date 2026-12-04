@@ -109,7 +109,10 @@ public:
 	bool guiMerge() const { return _guiActive && _guiMerge; }
 	/** The text surface the composite reads while the GUI is up (sized by the caller). */
 	Common::Array<byte> &getMergeBuffer() { return _merge; }
-	/** Room change, load (@p all false: the verb screen's cells stay, they check themselves), restart (@p all). */
+	/**
+	 * Room change (@p all false: the verb screen's cells stay, its buffer is the same and they check themselves); load and
+	 * restart (@p all: the screens' buffers are new, an old cell's signature may match the new pixels by chance).
+	 */
 	void forgetCells(bool all, int keepScreen);
 	/** A scratch buffer of at least @p bytes for the composite (kept). */
 	byte *getStripBuffer(uint32 bytes);

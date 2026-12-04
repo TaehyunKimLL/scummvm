@@ -80,7 +80,8 @@ public:
 		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "hiResSaveGUI("), 1);
 		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "hiResRestoreGUI()"), 1);
 		TS_ASSERT_EQUALS(count("room.cpp", "hiResForgetCells("), 1);
-		TS_ASSERT_EQUALS(count("saveload.cpp", "hiResForgetCells("), 1);
+		TS_ASSERT_EQUALS(count("saveload.cpp", "hiResForgetCells(true)"), 1);
+		TS_ASSERT_EQUALS(count("room.cpp", "hiResForgetCells(false)"), 1);
 		TS_ASSERT_EQUALS(count("scumm.cpp", "hiResForgetCells("), 1);
 	}
 

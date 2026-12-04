@@ -215,7 +215,7 @@ public:
 		TS_ASSERT_SAME_DATA(d, want, 8);
 	}
 
-	// Room change and load keep the verb screen's cells (they check themselves); restart drops all.
+	// Room change keeps the verb screen's cells (they check themselves); load and restart drop all.
 	void test_clearExceptKeepsOneScreen() {
 		Screen sc(3);
 		HiResCellStore cells;
@@ -525,6 +525,36 @@ public:
 	}
 
 	// The two glyph planes are allocated together or not at all; a failure is no glyph (the caller draws the game's).
+	// A load replaces the verb buffer: a kept cell whose ink colour the new pixels happen to have would still hold (the
+	// composite would put the old background and the old glyph into the loaded screen), so a load forgets every cell.
+	void test_loadForgetsCellsThatWouldMatchTheNewBuffer() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", scummMap());
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		Screen sc(3);
+		const int xy[] = { 4, 2, -1 };
+		addCell(t.getCells(), sc, 2, 1, 2, 1, 9, xy, 2); // a verb glyph: ink 9 at (2, 1) over 3
+		// the load: a new verb buffer with other content, whose pixels at the cell happen to be 9 and 3 again
+		Screen loaded(5);
+		loaded.vs[1 * W + 2] = 9;
+		loaded.vs[1 * W + 3] = 3;
+		loaded.vs[2 * W + 2] = 3;
+		loaded.vs[2 * W + 3] = 3;
+		TS_ASSERT(t.getCells().holds(0, loaded.strip(2))); // the hazard: the old cell would be drawn into the loaded screen
+		t.forgetCells(true, 2);                              // what loadState() does
+		TS_ASSERT_EQUALS(t.getCells().size(), 0u);
+		const Common::Array<byte> out = compose(t.getCells(), loaded, 2);
+		const Common::Array<byte> want = doubled(loaded);
+		TS_ASSERT_SAME_DATA(out.begin(), want.begin(), want.size());
+		// a room change keeps it (the verb buffer is the same one)
+		sc.vs[1 * W + 2] = 3;
+		addCell(t.getCells(), sc, 2, 1, 2, 1, 9, xy, 2);
+		t.forgetCells(false, 2);
+		TS_ASSERT_EQUALS(t.getCells().size(), 1u);
+	}
+
 	void test_planeAllocationIsAllOrNothing() {
 		HiResTest::MemoryFiles files;
 		files.addText("game/ko/HIRESBIT.MAP", scummMap());
