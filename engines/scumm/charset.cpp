@@ -246,6 +246,7 @@ void ScummEngine::loadKorFont() {
 			error("Couldn't load any font: %s", fp.getName());
 		}
 	}
+	setupHiResText(); // 2x hi-res text (hires_text.cpp) sets _textSurfaceMultiplier = 2
 	return;
 }
 
@@ -1235,7 +1236,8 @@ void CharsetRendererClassic::printChar(int chr, bool ignoreCharsetMask) {
 		_cjkSpacing = japWidthCorrection - 16;
 	}
 
-	printCharIntern(is2byte, _charPtr, _origWidth, _origHeight, _width, _height, vs, ignoreCharsetMask);
+	if (!drawHiResChar(chr, is2byte, vs, ignoreCharsetMask))
+		printCharIntern(is2byte, _charPtr, _origWidth, _origHeight, _width, _height, vs, ignoreCharsetMask);
 
 	// Original keeps glyph width and character dimensions separately
 	if ((_vm->_language == Common::ZH_TWN || _vm->_language == Common::KO_KOR) && is2byte)

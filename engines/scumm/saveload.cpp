@@ -983,6 +983,7 @@ bool ScummEngine::loadState(int slot, bool compat, Common::String &filename) {
 		VAR(VAR_VOICE_MODE) = ConfMan.getBool("subtitles");
 
 	debug(1, "State loaded from '%s'", filename.c_str());
+	hiResForgetCells(true); // 2x hi-res text: every glyph cell (initScreens() above replaced the verb buffer too)
 
 	_sound->pauseSounds(false);
 

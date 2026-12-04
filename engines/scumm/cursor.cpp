@@ -428,6 +428,8 @@ void ScummEngine::updateCursor() {
 	if (_macScreen && _game.version == 6 && _game.heversion == 0)
 		mac_scaleCursor(cursor, hotspotX, hotspotY, width, height);
 
+	if (hiResUpdateCursor(cursor, width, height, hotspotX, hotspotY, transColor)) // 2x hi-res text: doubled, or RGB
+		return;
 	Graphics::PixelFormat format = _system->getScreenFormat();
 	if (_game.heversion == 70) {
 		// Windows HE 70 games render the game scaled to 640x400, but

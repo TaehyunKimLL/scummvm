@@ -40,6 +40,9 @@ MODULE_OBJS := \
 	imuse/drivers/midi.o \
 	imuse/drivers/macintosh.o \
 	imuse/drivers/pcspk.o \
+	hires_cells.o \
+	hires_hooks.o \
+	hires_text.o \
 	input.o \
 	ks_check.o \
 	korean_sentence.o \

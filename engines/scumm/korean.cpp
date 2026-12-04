@@ -127,7 +127,8 @@ int ScummEngine::nextCJKChar(int c, const byte *buf, int &pos) {
 	// anything else is refused visibly (once logged).
 	if (cp >= 0x80 && cp < 0x100)
 		return cp;
-	if (cp == 0xFFFFFFFF || ksx1001Index(cp) < 0) {
+	// With 2x hi-res text the faces draw every syllable (korean.fnt is only the 1x fallback, which draws the refusal glyph).
+	if (cp == 0xFFFFFFFF || (ksx1001Index(cp) < 0 && !_hiResText)) {
 		static bool warned = false;
 		if (!warned) {
 			warning("Korean text: U+%04X has no glyph in korean.fnt, drawn as '?' (further ones not logged)", cp);

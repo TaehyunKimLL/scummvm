@@ -54,6 +54,7 @@ void ScummEngine::startScene(int room, Actor *a, int objectNr) {
 
 	fadeOut(_switchRoomEffect2);
 	_newEffect = _switchRoomEffect;
+	hiResForgetCells(false); // 2x hi-res text: the old room's glyph cells
 
 	if (_currentScript != 0xFF) {
 		ScriptSlot *ss = &vm.slot[_currentScript];

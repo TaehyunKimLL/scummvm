@@ -698,6 +698,10 @@ void ScummEngine::drawStripToScreen(VirtScreen *vs, int x, int width, int top, i
 		assert(IS_ALIGNED(text, 4));
 		assert(0 == (width & 3));
 
+		// 2x hi-res Korean text (hires_text.cpp): the 1x strip doubled, the text and its glyph cells over it.
+		if (hiResDrawStrip(vs, x, y, top, width, height))
+			return;
+
 #ifndef DISABLE_TOWNS_DUAL_LAYER_MODE
 		if (_game.platform == Common::kPlatformFMTowns) {
 			towns_drawStripToScreen(vs, x, y, x, top, width, height);
@@ -1252,7 +1256,7 @@ void ScummEngine::restoreBackground(Common::Rect rect, byte backColor) {
 			} else
 #endif
 			{
-				byte *mask = (byte *)_textSurface.getBasePtr(rect.left, rect.top - _screenTop);
+				byte *mask = (byte *)_textSurface.getBasePtr(rect.left * _textSurfaceMultiplier, (rect.top - _screenTop) * _textSurfaceMultiplier);
 				fill(mask, _textSurface.pitch, CHARSET_MASK_TRANSPARENCY, width * _textSurfaceMultiplier, height * _textSurfaceMultiplier, _textSurface.format.bytesPerPixel);
 			}
 		}
@@ -1703,7 +1707,8 @@ void ScummEngine::drawLine(int x1, int y1, int x2, int y2, int color) {
 
 void ScummEngine::drawPixel(VirtScreen *vs, int x, int y, int16 color, bool useBackbuffer) {
 	int factor = _isIndy4Jap ? 0 : 8;
-	int wScale = (vs->number == kBannerVirtScreen && _textSurfaceMultiplier == 2) ? 2 : 1;
+	// FM-Towns' banner is 2x wide (initScreens()); the scale follows the banner's own width, not the text multiplier
+	int wScale = (vs->number == kBannerVirtScreen && vs->w >= _screenWidth * 2) ? 2 : 1;
 	if (x >= 0 && y >= 0 && _screenWidth + factor > x && _screenHeight > y) {
 		if (useBackbuffer) {
 			*(vs->getBackPixels(x, y + _screenTop - vs->topline)) = color;
@@ -4749,7 +4754,8 @@ void ScummEngine::dissolveEffect(int width, int height) {
 				src = ditherVGAtoEGA(pitch, x, y, wd, ht);
 			}
 
-			_system->copyRectToScreen(src, pitch, x, y, wd, ht);
+			if (!hiResCopyRect(vs, x, y - vs->topline, x, y, wd, ht))
+				_system->copyRectToScreen(src, pitch, x, y, wd, ht);
 		}
 
 		// Test for 1x1 pattern...
@@ -4840,7 +4846,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, tx, ty * m, wd, ht * m);
+					if (!hiResCopyRect(vs, tx, y - step, tx, ty, wd, ht)) // 2x hi-res text: composite at 2x
+						_system->copyRectToScreen(src, vsPitch * m, tx, ty * m, wd, ht * m);
 				}
 			}
 
@@ -4874,7 +4881,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
+					if (!hiResCopyRect(vs, 0, vs->h - y, 0, 0, wd, ht))
+						_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
 				}
 			}
 
@@ -4911,7 +4919,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, tx * m, 0, wd * m, ht * m);
+					if (!hiResCopyRect(vs, x - step, 0, tx, 0, wd, ht))
+						_system->copyRectToScreen(src, vsPitch * m, tx * m, 0, wd * m, ht * m);
 				}
 			}
 			waitForTimer(delay, true);
@@ -4947,7 +4956,8 @@ void ScummEngine::scrollEffect(int dir) {
 						src = ditherVGAtoEGA(vsPitch, tx, ty, wd, ht);
 					}
 
-					_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
+					if (!hiResCopyRect(vs, vs->w - x, 0, 0, 0, wd, ht))
+						_system->copyRectToScreen(src, vsPitch * m, 0, 0, wd * m, ht * m);
 				}
 			}
 

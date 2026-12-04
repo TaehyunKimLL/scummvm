@@ -393,6 +393,10 @@ MI1 CD English (`language=en`): no Korean/UTF-8/TENC line, picture as `build-pla
 
 ## P6b: S2, 2x hi-res text behind a go/no-go gate
 
+**Status 2026-12-04:** gate run on the real data, verdict **GO**, S2 implemented on branch `ko/p6b-scumm-hires`
+(`P6b-scumm-s2.md`: plan as executed, gate table, census, runs, DOS memory, open items). The spike's per-glyph `_textSurface`
+stamp was kept; the 1x-screen destinations are covered by self-checking screen cells instead of hooks (no erasure hook).
+
 ### 5. Why a gate, and what it decides
 
 `jamo` drew 2x text through 675 lines in `gfx.cpp` because it kept its own plane and had to erase it wherever upstream

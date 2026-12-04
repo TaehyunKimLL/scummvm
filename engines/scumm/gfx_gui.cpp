@@ -524,7 +524,8 @@ Common::KeyState ScummEngine::showOldStyleBannerAndPause(const char *msg, int co
 
 	boxColor = 0;
 	textXPos = _screenWidth / 2;
-	textYPos = startingPointY + 2 / _textSurfaceMultiplier;
+	// Only FM-Towns has a 2x banner (initScreens()); a 2x DOS screen (hi-res text) keeps the 1x one.
+	textYPos = startingPointY + 2 / (_virtscr[kBannerVirtScreen].w >= _screenWidth * 2 ? 2 : 1);
 
 	if (_game.platform == Common::kPlatformFMTowns) {
 		// We replicate an original text centering bug here. The function that measures
@@ -1458,8 +1459,10 @@ void ScummEngine::saveSurfacesPreGUI() {
 		// and stamp it on top of the main screen: this is done to ensure that the GUI is drawn on top
 		// of possible subtitle texts instead of having the latters being deleted or being drawn on top
 		// of the GUI...
-		if (!(_game.version == 4 && _game.id == GID_LOOM) &&
-			!(_game.version == 5 && _game.platform == Common::kPlatformFMTowns)) {
+		const bool stamp = !(_game.version == 4 && _game.id == GID_LOOM) &&
+			!(_game.version == 5 && _game.platform == Common::kPlatformFMTowns);
+		// 2x hi-res text keeps the saved text over the main screen in its composite instead (the stamp is 1x)
+		if (!hiResSaveGUI(stamp) && stamp) {
 			for (int y = 0; y < _screenHeight; y++) {
 				for (int x = 0; x < _screenWidth; x++) {
 					// Only draw non transparent pixels
@@ -1528,6 +1531,8 @@ void ScummEngine::restoreSurfacesPostGUI() {
 
 		_virtscr[kVerbVirtScreen].setDirtyRange(0, _virtscr[kVerbVirtScreen].h);
 	}
+
+	hiResRestoreGUI(); // 2x hi-res text: the glyph cells from before the GUI
 }
 
 void ScummEngine::showDraftsInventory() {

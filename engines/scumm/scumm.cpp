@@ -526,6 +526,7 @@ ScummEngine::~ScummEngine() {
 	delete _costumeRenderer;
 
 	_textSurface.free();
+	freeHiResText();
 
 	free(_shadowPalette);
 	free(_verbPalette);
@@ -1534,7 +1535,8 @@ Common::Error ScummEngine::init() {
 		if (_game.platform == Common::kPlatformFMTowns && _game.version == 5)
 			return Common::Error(Common::kUnsupportedColorMode, "This game requires dual graphics layer support which is disabled in this build");
 #endif
-			initGraphics(screenWidth, screenHeight);
+			if (!hiResInitGraphics(screenWidth, screenHeight)) // an RGB screen for anti-aliased hi-res text
+				initGraphics(screenWidth, screenHeight);
 
 			if (_game.platform == Common::kPlatformNES)
 				_system->fillScreen(0x1d);
@@ -1550,6 +1552,7 @@ Common::Error ScummEngine::init() {
 #endif
 
 	_outputPixelFormat = _system->getScreenFormat();
+	hiResScreenReady(); // the hi-res text takes the screen's format, the engine keeps CLUT8
 
 	setupScumm(macResourceFile);
 
@@ -4278,6 +4281,7 @@ void ScummEngine::restart() {
 	_currentRoom = 0;
 	_currentScript = 0xFF;
 	killAllScriptsExceptCurrent();
+	hiResForgetCells(true); // 2x hi-res text: every glyph cell
 
 #ifndef DISABLE_TOWNS_DUAL_LAYER_MODE
 	if (_townsScreen && _game.id == GID_MONKEY) {
