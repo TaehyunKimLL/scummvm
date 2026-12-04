@@ -167,6 +167,17 @@ int composeBlend16Runs(byte *dst, const PixelFormat &fmt, const byte *index, con
 		memcpy(&cov4, coverage + i, 4);
 		if (!cov4)
 			continue;
+		if (cov4 == 0xFFFFFFFFu) {
+			for (int k = 0; k < 4; ++k) {
+				const byte *c = pal + index[i + k] * 3;
+				if (index[i + k] != lastIndex) {
+					lastIndex = index[i + k];
+					solid = (uint16)fmt.RGBToColor(c[0], c[1], c[2]);
+				}
+				WRITE_UINT16(dst + 2 * k, solid);
+			}
+			continue;
+		}
 		for (int k = 0; k < 4; ++k) {
 			const byte cv = coverage[i + k];
 			if (!cv)
@@ -191,7 +202,8 @@ int composeBlend16Runs(byte *dst, const PixelFormat &fmt, const byte *index, con
 // (y + 1 + (y >> 8)) >> 8, which is exact for every y below 65535 (here y <= 63 * 255 + 127). Coverage 0 gives v and 255
 // gives f, so the formula needs no case but "coverage 0 leaves the pixel alone" (alpha bits too): a mask keeps it. Blocks
 // of four zero coverages are skipped, of four 255s stored from the palette without arithmetic. Nothing is called out of
-// this function while MMX state is live (no table access, no x87), and the one _mm_empty() ends every path. Returns the pixels
+// this function while MMX state is live except, at -O0, out-of-line integer-only helpers (PixelFormat::RGBToColor, memcpy):
+// no table access, no x87 (PixelFormat is only integer code), and the one _mm_empty() ends every path. Returns the pixels
 // done (a multiple of 4); the caller finishes the tail.
 __attribute__((target("mmx"), noinline))
 int composeBlend16MMX(byte *dst, const PixelFormat &fmt, const byte *index, const byte *coverage, int n, const byte *pal) {
