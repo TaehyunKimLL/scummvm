@@ -70,7 +70,7 @@ if [ "$edition" = mmxbench ]; then
 	cat > mmxbench.mk <<MK
 include config.mk
 MMXB.EXE: $src/backends/platform/dos/tools/mmxbench.cpp graphics/hires_text/text_compose.o
-	\$(CXX) -DHAVE_CONFIG_H \$(DEFINES) -I$src -I. \$(INCLUDES) \$(CPPFLAGS) \$(CXXFLAGS) -O2 -o \$@ \$^
+	\$(CXX) -DHAVE_CONFIG_H \$(DEFINES) -I$src -I. \$(INCLUDES) \$(CPPFLAGS) \$(CXXFLAGS) -O2 -o \$@ \$^ -Wl,-u,__npxsetup -lemu
 MK
 	make -f mmxbench.mk MMXB.EXE
 	echo "build-dos.sh: $out/MMXB.EXE built."

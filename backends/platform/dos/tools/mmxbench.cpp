@@ -77,6 +77,10 @@ static void boxPass(const PixelFormat &fmt, uint16 *dst, bool mmx, int mode) {
 }
 
 static int run(const char *label, bool is555, int reps, const char *outName, bool mmxPresent) {
+	// The gate path: a request for MMX must be refused exactly when MMX is absent (CPUID) or gated off (no x87).
+	const bool granted = TC::setUseMMX(true);
+	TC::setUseMMX(false);
+	unsigned long diffs = granted == mmxPresent ? 0 : 1, rows = 0;
 	const PixelFormat fmt = is555 ? PixelFormat(2, 5, 5, 5, 0, 10, 5, 0, 0) : PixelFormat(2, 5, 6, 5, 0, 11, 5, 0, 0);
 	for (int i = 0; i < 256 * 3; ++i)
 		pal[i] = (byte)rnd();
@@ -88,7 +92,6 @@ static int run(const char *label, bool is555, int reps, const char *outName, boo
 		idx[i] = (i / W) < 96 ? 15 : 14;
 		bg[i] = (uint16)rnd();
 	}
-	unsigned long diffs = 0, rows = 0;
 	double tS = 0, tM = 0, tR = 0;
 	if (mmxPresent) {
 		// Random rows of every length 0..70 (tails of 0..3), all coverages, one mixing zero/255/partial blocks.
@@ -141,8 +144,8 @@ static int run(const char *label, bool is555, int reps, const char *outName, boo
 	FILE *f = fopen(outName, "a");
 	if (!f)
 		return 2;
-	fprintf(f, "%s %s box %dx%d covered=%d reps=%d mmx_cpuid=%d mmx_used=%d rows_checked=%lu diffs=%lu: scalar %.2f ms", label,
-	        is555 ? "rgb555" : "rgb565", W, H, covered, reps, (int)TC::mmxSupported(), (int)mmxPresent, rows, diffs, tS * 1000 / reps);
+	fprintf(f, "%s %s box %dx%d covered=%d reps=%d mmx_cpuid=%d mmx_used=%d gate_ok=%d rows_checked=%lu diffs=%lu: scalar %.2f ms", label,
+	        is555 ? "rgb555" : "rgb565", W, H, covered, reps, (int)TC::mmxSupported(), (int)mmxPresent, (int)(granted == mmxPresent), rows, diffs, tS * 1000 / reps);
 	if (mmxPresent)
 		fprintf(f, "  mmx-arith %.2f ms  mmx-runs %.2f ms", tM * 1000 / reps, tR * 1000 / reps);
 	fprintf(f, "  equal=%d\n", diffs == 0);
@@ -152,7 +155,13 @@ static int run(const char *label, bool is555, int reps, const char *outName, boo
 
 int main(int argc, char **argv) {
 	const char *label = argc > 1 ? argv[1] : "-";
-	const int reps = argc > 2 ? atoi(argv[2]) : 10;
+	char *end = nullptr;
+	const long repsArg = argc > 2 ? strtol(argv[2], &end, 10) : 10;
+	if (repsArg < 1 || repsArg > 100000 || (argc > 2 && (*end || end == argv[2]))) {
+		fprintf(stderr, "MMXB: repetitions must be a number from 1 to 100000\n");
+		return 2;
+	}
+	const int reps = (int)repsArg;
 	const char *out = argc > 3 ? argv[3] : "MMXB.TXT";
 	TC::setMMXGate(mmxAllowed);
 	const bool present = TC::mmxSupported() && mmxAllowed();
