@@ -319,7 +319,7 @@ static void readBlasterForSignals() {
 	if (!b.present)
 		return;
 	g_sbBase = b.port;
-	g_sbDma8 = (unsigned)b.dma;
+	g_sbDma8 = b.dmaSet ? (unsigned)b.dma : 99u;	// the default channel 1 is not the card's: masked only when BLASTER has a D
 	g_sbDma16 = b.hdma >= 0 ? (unsigned)b.hdma : 99u;
 }
 

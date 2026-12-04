@@ -69,4 +69,15 @@ public:
 		TS_ASSERT_EQUALS(c.port, 0x220);
 		TS_ASSERT_EQUALS(c.irq, 7);
 	}
+
+	// The signal handler masks a DMA channel only when BLASTER names one: the default channel 1 would mask another device's.
+	void test_dma_set_only_with_a_d_token() {
+		TS_ASSERT(!DOS::parseBlaster("A220 I7").dmaSet);
+		TS_ASSERT(!DOS::parseBlaster("").dmaSet);
+		TS_ASSERT(!DOS::parseBlaster(nullptr).dmaSet);
+		TS_ASSERT(!DOS::parseBlaster("A220 Dx").dmaSet);	// a malformed D leaves the default
+		TS_ASSERT(DOS::parseBlaster("A220 D3").dmaSet);
+		TS_ASSERT_EQUALS(DOS::parseBlaster("a220 d0 h5").dma, 0);
+		TS_ASSERT(DOS::parseBlaster("d1").dmaSet);
+	}
 };

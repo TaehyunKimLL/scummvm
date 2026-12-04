@@ -36,6 +36,7 @@ struct BlasterConfig {
 	int irq = 5;
 	int dma = 1;
 	int hdma = -1;
+	bool dmaSet = false;	///< a D token was read (dma is the card's, not the default)
 	uint16 mpu = 0x330;
 	int type = 0;
 	bool present = false;
@@ -149,7 +150,7 @@ inline BlasterConfig parseBlaster(const char *s) {
 			break;
 		case 'D':
 			if (BlasterDetail::parseDec(digits, v))
-				cfg.dma = (int)v;
+				cfg.dma = (int)v, cfg.dmaSet = true;
 			break;
 		case 'H':
 			if (BlasterDetail::parseDec(digits, v))
