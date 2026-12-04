@@ -27,6 +27,13 @@
 
 #include "graphics/pixelformat.h"
 
+// The MMX composite is compiled in for: DOS i386; any x86 build given -DHIRES_TEXT_MMX; and x86-64 GNU-compatible host builds
+// (configure's HAVE_AMD64), so that the default host `make test` exercises it. It stays off at run time until setUseMMX().
+#if (defined(__DJGPP__) && defined(__i386__)) || (defined(HIRES_TEXT_MMX) && (defined(__i386__) || defined(__x86_64__))) || \
+    (defined(HAVE_AMD64) && defined(__x86_64__) && defined(__GNUC__))
+#define TEXT_COMPOSE_HAVE_MMX 1
+#endif
+
 namespace Graphics {
 
 struct Surface;
@@ -94,17 +101,26 @@ private:
 };
 
 /**
- * The MMX composite of the 2-byte kBlend (text_compose.cpp): exact arithmetic on 4 pixels at a time, byte-identical to the
- * table and blendPixel() paths (tests/graphics/hires_text_mmx.h). Compiled only for DOS i386 or with -DHIRES_TEXT_MMX.
- * mmxSupported(): compiled in and CPUID reports MMX. setUseMMX(true) enables it only if mmxSupported() (returns the
- * resulting state); the default is off, the scalar table path being the reference. Not thread safe: set it at start-up.
+ * The MMX composite of the 2-byte kBlend (text_compose.cpp): byte-identical to the table and blendPixel() paths
+ * (test/graphics/hires_text_mmx.h). Compiled in when TEXT_COMPOSE_HAVE_MMX is defined (above).
+ * mmxSupported(): compiled in and CPUID reports MMX. setUseMMX(true) enables it only if mmxSupported() and the gate
+ * (setMMXGate) allows it (returns the resulting state); the default is off, the scalar table path being the reference. Not
+ * thread safe: set it at start-up.
  */
 bool mmxSupported();
 bool setUseMMX(bool on);
 bool useMMX();
 /**
+ * A hook that says whether MMX instructions may run at all: it must return false when the FPU is emulated (CR0.EM set, MMX
+ * instructions then fault with #UD). The DOS backend installs DOS::fpuEmulated() negated; graphics/ knows nothing of backends/.
+ * No gate (nullptr, the default) allows MMX. Installing a gate re-evaluates the state: a refusal switches MMX off at once.
+ */
+typedef bool (*MMXGate)();
+void setMMXGate(MMXGate gate);
+/**
  * 1 (default): only runs of coverage 0 / 255 are done 4 at a time (skip / store), partial pixels go through the table: the faster
- * one in the DOSBox-X Pentium MMX measurements (mmx notes). 0: vector arithmetic on partial blocks too. Both exact.
+ * one in the DOSBox-X Pentium MMX measurements (mmx notes). This mode executes no MMX instruction and never touches MMX state.
+ * 0: vector arithmetic on partial blocks too (the only MMX code, in one function, emms on exit). Both exact.
  */
 void setMMXMode(int mode);
 

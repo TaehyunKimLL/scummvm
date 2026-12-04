@@ -28,9 +28,8 @@
 #include "graphics/hires_text/text_plane.h"
 #include "graphics/surface.h"
 
-// The MMX composite (see text_compose.h): DOS i386 builds, or any x86 build given -DHIRES_TEXT_MMX (the host tests).
-#if defined(HIRES_TEXT_MMX) || (defined(__DJGPP__) && defined(__i386__))
-#define TEXT_COMPOSE_HAVE_MMX 1
+// The MMX composite (see text_compose.h for when TEXT_COMPOSE_HAVE_MMX is defined).
+#ifdef TEXT_COMPOSE_HAVE_MMX
 #include <cpuid.h>
 #include <mmintrin.h>
 #include <string.h>
@@ -135,7 +134,8 @@ inline uint32 putText(const PixelFormat &fmt, uint32 dst, byte index, byte cover
 #ifdef TEXT_COMPOSE_HAVE_MMX
 namespace {
 
-bool g_useMMX = false;
+bool g_wantMMX = false, g_useMMX = false;
+MMXGate g_mmxGate = nullptr;
 int g_mmxMode = 1;	// 1 runs only (partial blocks through the table, the default), 0 vector arithmetic on partial blocks
 bool g_mmxProbed = false, g_mmxPresent = false;
 
@@ -150,20 +150,57 @@ bool probeMMX() {
 	return g_mmxPresent;
 }
 
-// The 2-byte kBlend of @p n pixels, 4 at a time, as the table path computes it. Per channel (v the pixel's channel, f the
-// colour cut to the channel, a the coverage): (v * (255 - a) + f * a + 127) / 255, with the division by 255 as
+void updateUse() {
+	g_useMMX = g_wantMMX && probeMMX() && (!g_mmxGate || g_mmxGate());
+}
+
+// Mode 1, "runs": blocks of four zero coverages are skipped and of four 255s stored from the palette; every other block goes
+// pixel by pixel through the table. No MMX instruction, no MMX state: the table calls are plain code. Returns the pixels
+// done (a multiple of 4); the caller finishes the tail.
+int composeBlend16Runs(byte *dst, const PixelFormat &fmt, const byte *index, const byte *coverage, int n, const byte *pal,
+                       Blend16 *table) {
+	int lastIndex = -1;
+	uint16 solid = 0;
+	int i = 0;
+	for (; i + 4 <= n; i += 4, dst += 8) {
+		uint32 cov4;
+		memcpy(&cov4, coverage + i, 4);
+		if (!cov4)
+			continue;
+		for (int k = 0; k < 4; ++k) {
+			const byte cv = coverage[i + k];
+			if (!cv)
+				continue;
+			const byte *c = pal + index[i + k] * 3;
+			if (cv == 255) {
+				if (index[i + k] != lastIndex) {
+					lastIndex = index[i + k];
+					solid = (uint16)fmt.RGBToColor(c[0], c[1], c[2]);
+				}
+				WRITE_UINT16(dst + 2 * k, solid);
+			} else {
+				WRITE_UINT16(dst + 2 * k, table->blend(READ_UINT16(dst + 2 * k), c[0], c[1], c[2], cv));
+			}
+		}
+	}
+	return i;
+}
+
+// Mode 0: the 2-byte kBlend of @p n pixels, 4 at a time, as the table path computes it. Per channel (v the pixel's channel, f
+// the colour cut to the channel, a the coverage): (v * (255 - a) + f * a + 127) / 255, with the division by 255 as
 // (y + 1 + (y >> 8)) >> 8, which is exact for every y below 65535 (here y <= 63 * 255 + 127). Coverage 0 gives v and 255
 // gives f, so the formula needs no case but "coverage 0 leaves the pixel alone" (alpha bits too): a mask keeps it. Blocks
-// of four zero coverages are skipped, of four 255s stored from the palette without arithmetic. Returns the pixels done
-// (a multiple of 4); the caller finishes the tail. Every path out of the MMX region goes through the one _mm_empty().
+// of four zero coverages are skipped, of four 255s stored from the palette without arithmetic. Nothing is called out of
+// this function while MMX state is live (no table access, no x87), and the one _mm_empty() ends every path. Returns the pixels
+// done (a multiple of 4); the caller finishes the tail.
 __attribute__((target("mmx"), noinline))
-int composeBlend16MMX(byte *dst, const PixelFormat &fmt, const byte *index, const byte *coverage, int n, const byte *pal,
-                      Blend16 *table, int mode) {
+int composeBlend16MMX(byte *dst, const PixelFormat &fmt, const byte *index, const byte *coverage, int n, const byte *pal) {
 	const int rS = fmt.rShift, gS = fmt.gShift, bS = fmt.bShift, rL = fmt.rLoss, gL = fmt.gLoss, bL = fmt.bLoss;
+	const uint16 alpha16 = (uint16)fmt.RGBToColor(0, 0, 0);
 	const __m64 zero = _mm_setzero_si64(), c255 = _mm_set1_pi16(255), c127 = _mm_set1_pi16(127), one = _mm_set1_pi16(1);
 	const __m64 rMask = _mm_set1_pi16((short)((1u << (8 - rL)) - 1)), gMask = _mm_set1_pi16((short)((1u << (8 - gL)) - 1)),
 	            bMask = _mm_set1_pi16((short)((1u << (8 - bL)) - 1));
-	const __m64 alpha = _mm_set1_pi16((short)fmt.RGBToColor(0, 0, 0));
+	const __m64 alpha = _mm_set1_pi16((short)alpha16);
 	const __m64 rSc = _mm_cvtsi32_si64(rS), gSc = _mm_cvtsi32_si64(gS), bSc = _mm_cvtsi32_si64(bS);
 	int lastIndex = -1, bcIndex = -1;
 	uint16 solid = 0;
@@ -182,25 +219,6 @@ int composeBlend16MMX(byte *dst, const PixelFormat &fmt, const byte *index, cons
 					solid = (uint16)fmt.RGBToColor(c[0], c[1], c[2]);
 				}
 				WRITE_UINT16(dst + 2 * k, solid);
-			}
-			continue;
-		}
-		if (mode == 1) {
-			// Runs only: partial blocks pixel by pixel through the table.
-			for (int k = 0; k < 4; ++k) {
-				const byte cv = coverage[i + k];
-				if (!cv)
-					continue;
-				const byte *c = pal + index[i + k] * 3;
-				if (cv == 255) {
-					if (index[i + k] != lastIndex) {
-						lastIndex = index[i + k];
-						solid = (uint16)fmt.RGBToColor(c[0], c[1], c[2]);
-					}
-					WRITE_UINT16(dst + 2 * k, solid);
-				} else {
-					WRITE_UINT16(dst + 2 * k, table->blend(READ_UINT16(dst + 2 * k), c[0], c[1], c[2], cv));
-				}
 			}
 			continue;
 		}
@@ -251,8 +269,14 @@ bool mmxSupported() {
 }
 
 bool setUseMMX(bool on) {
-	g_useMMX = on && probeMMX();
+	g_wantMMX = on;
+	updateUse();
 	return g_useMMX;
+}
+
+void setMMXGate(MMXGate gate) {
+	g_mmxGate = gate;
+	updateUse();
 }
 
 bool useMMX() {
@@ -269,6 +293,9 @@ bool mmxSupported() {
 
 bool setUseMMX(bool) {
 	return false;
+}
+
+void setMMXGate(MMXGate) {
 }
 
 bool useMMX() {
@@ -298,7 +325,8 @@ void composeSpan(byte *dst, const PixelFormat &fmt, const byte *index, const byt
 		int i = 0;
 #ifdef TEXT_COMPOSE_HAVE_MMX
 		if (g_useMMX && n >= 4) {
-			i = composeBlend16MMX(dst, fmt, index, coverage, n, paletteRGB, table, g_mmxMode);
+			i = g_mmxMode == 1 ? composeBlend16Runs(dst, fmt, index, coverage, n, paletteRGB, table)
+			                   : composeBlend16MMX(dst, fmt, index, coverage, n, paletteRGB);
 			dst += 2 * i;
 		}
 #endif
