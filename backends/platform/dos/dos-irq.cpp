@@ -37,6 +37,7 @@
 
 #include "backends/platform/dos/dos-heap.h"
 #include "backends/platform/dos/dos-irq.h"
+#include "backends/platform/dos/lock-ranges.h"
 #include "common/debug.h"
 #include "common/str.h"
 #include "common/textconsole.h"
@@ -197,8 +198,9 @@ bool lockAll(const char *why) {
 	g_lockedAll = true;
 	g_lockedAllWhy = why;
 	// As crt0's _CRT0_FLAG_LOCK_MEMORY would: the image, the stack, the
-	// heap so far (all below the break: NONMOVE_SBRK) and every later
-	// sbrk(). The large blocks lie outside sbrk(): dos-heap.cpp locks
+	// heap so far (whole blocks: sbrk() moves the break inside a block without
+	// any DPMI call, so the part above the break would never be locked) and every later
+	// new block. The large blocks lie outside sbrk(): dos-heap.cpp locks
 	// those there are and every later one.
 	_crt0_startup_flags |= _CRT0_FLAG_LOCK_MEMORY;
 	const uintptr top = (uintptr)sbrk(0);
@@ -207,32 +209,18 @@ bool lockAll(const char *why) {
 	// most hosts -- and under CWSDPMI r7 stops at the gap and reports
 	// success (paging.c lock_memory(): its loop ends at the first address
 	// outside an area), leaving the rest unlocked.
-	uint32 lockedBytes = 0, failedBytes = 0, blocks = 0;
-	for (uint i = 0; i < ARRAYSIZE(__djgpp_memory_handle_list); ++i) {
-		const uintptr a = __djgpp_memory_handle_list[i].address;
-		const uintptr size = __djgpp_memory_handle_size[i];
-		if ((i > 1 && !a) || !size)
-			continue;
-		const uintptr b = MAX<uintptr>(a, kImageStart), e = MIN<uintptr>(a + size, top);
-		if (b >= e)
-			continue;
-		blocks++;
-		if (lockLinear(b, e - b))
-			lockedBytes += e - b;
-		else
-			failedBytes += e - b;
-	}
+	unsigned long lockedLong, failedLong;
+	unsigned blockCount;
+	lockBlockList(__djgpp_memory_handle_list, __djgpp_memory_handle_size, ARRAYSIZE(__djgpp_memory_handle_size),
+	              kImageStart, [](unsigned long b, unsigned long n) { return lockLinear(b, n); }, lockedLong, failedLong, blockCount);
+	uint32 lockedBytes = lockedLong, failedBytes = failedLong, blocks = blockCount;
 	if (!blocks) {
-		// No block list to go by: the whole range, else page by page,
-		// where a page that is no one's fails as well as one that could
-		// not be locked; neither is counted.
-		if (lockLinear(kImageStart, top - kImageStart)) {
-			lockedBytes = top - kImageStart;
-		} else {
-			for (uintptr a = kImageStart; a < top; a += kPage)
-				if (lockLinear(a, kPage))
-					lockedBytes += kPage;
-		}
+		// No block list to go by: the whole range, else page by page; every refused page is a failure.
+		const uintptr end = lockFallbackEnd(top, kPage);	// the page of the break belongs to the block it lies in
+		unsigned long lockedLong, failedLong;
+		lockRangeByPages(kImageStart, end, kPage, [](unsigned long b, unsigned long n) { return lockLinear(b, n); }, lockedLong, failedLong);
+		lockedBytes = lockedLong;
+		failedBytes = failedLong;
 	}
 	uint32 largeBlocks, largeBytes;
 	const bool largeOk = dosHeapLockLargeBlocks(largeBlocks, largeBytes);

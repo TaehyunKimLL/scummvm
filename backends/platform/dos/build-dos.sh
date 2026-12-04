@@ -32,7 +32,10 @@ case "$out/" in
 esac
 if [ "$edition" = stage ]; then
 	: "${DOS_BUILD:?build-dos.sh stage: set DOS_BUILD to the folder with the sci, scumm, agi and play builds}"
-	codecs="${DOS_CODECS:-$HOME/opt/codecs-dos}"
+	# The codecs are built for one march (build-deps.sh). The 486 ones live in their own folder, and a stamp file (MARCH.TXT;
+# a folder without one is the Pentium build) is checked, so a 486 SCUMM.EXE never links Pentium codecs or the other way.
+codec_march="${DOS_MARCH:-i586}"
+codecs="${DOS_CODECS:-$HOME/opt/codecs-dos${DOS_MARCH:+-$DOS_MARCH}}"
 	for f in sci/scummvm.exe scumm/scummvm.exe agi/scummvm.exe play/PLAY.EXE; do
 		[ -f "$DOS_BUILD/$f" ] || { echo "build-dos.sh: stage: no $DOS_BUILD/$f (build it first)" >&2; exit 1; }
 	done
@@ -136,10 +139,19 @@ done
 # SCUMM.EXE plays compressed speech and CD tracks (the Ultimate Talkie
 # editions: FLAC MONKEY.SOF, Vorbis MONKEY2.SOG, FLAC tracks) with the
 # libraries build-deps.sh builds; SCI.EXE links none.
-codecs="${DOS_CODECS:-$HOME/opt/codecs-dos}"
+# The codecs are built for one march (build-deps.sh): the 486 ones live in their own folder, and a stamp file (MARCH.TXT; a
+# folder without one is the Pentium build) is checked so that a 486 SCUMM.EXE never links Pentium codecs or the other way.
+codec_march="${DOS_MARCH:-i586}"
+codecs="${DOS_CODECS:-$HOME/opt/codecs-dos${DOS_MARCH:+-$DOS_MARCH}}"
 if [ "$edition" = scumm ]; then
 	engine_args=(--enable-engine=scumm --disable-engine=scumm_7_8,he)
 	exe=SCUMM.EXE
+	[ -d "$codecs" ] || { echo "build-dos.sh: no codecs at $codecs: run build-deps.sh codecs with the same DOS_MARCH (or set DOS_CODECS)." >&2; exit 1; }
+	have_march="$(cat "$codecs/MARCH.TXT" 2>/dev/null || echo i586)"
+	if [ "$have_march" != "$codec_march" ]; then
+		echo "build-dos.sh: the codecs in $codecs are built for $have_march, this build is $codec_march (DOS_MARCH, DOS_CODECS)." >&2
+		exit 1
+	fi
 	for l in libFLAC.a libogg.a libvorbisidec.a; do
 		if [ ! -f "$codecs/lib/$l" ]; then
 			echo "build-dos.sh: no $codecs/lib/$l (set DOS_CODECS)." >&2
@@ -173,6 +185,7 @@ conf_args=(--host=i586-pc-msdosdjgpp
 if "$src/configure" --help | grep -q -- '--disable-debug-socket'; then
 	conf_args+=(--disable-debug-socket)
 fi
+# (C files need no CFLAGS of their own: the svf C objects take $(CXXFLAGS) minus the C++-only flags, graphics/module.mk.)
 # DOS_MARCH=i486: a 486 build for machines without Pentium instructions (D-4: not the shipped one).
 march_flags=
 case "$DOS_MARCH" in
@@ -182,6 +195,16 @@ case "$DOS_MARCH" in
 esac
 mkdir -p "$out"
 cd "$out"
+# make does not see a changed -march: objects and the executable of the other march would be linked as they are.
+# MARCH.STAMP remembers what this directory was built for; another march deletes every object first.
+if [ ! -f MARCH.STAMP ] && [ -f config.mk ]; then	# a directory from before the stamp: its configuration says
+	if grep -q '^SAVED_CXXFLAGS.*-march=i486' config.mk; then echo i486 > MARCH.STAMP; else echo i586 > MARCH.STAMP; fi
+fi
+if [ -f MARCH.STAMP ] && [ "$(cat MARCH.STAMP)" != "${DOS_MARCH:-i586}" ]; then
+	echo "build-dos.sh: $out was built for $(cat MARCH.STAMP), this build is ${DOS_MARCH:-i586}; deleting its objects." >&2
+	find . -name '*.o' -o -name '*.a' -o -name 'scummvm.exe' -o -name 'PLAY.EXE' | xargs -r rm -f
+fi
+echo "${DOS_MARCH:-i586}" > MARCH.STAMP
 # audio/decoders/vorbis.h: VorbisStream refills 4096 samples everywhere else;
 # here 1024, so that one refill stays short. Every object gets the define
 # (vorbis.cpp and the Nancy subclass both lay VorbisStream out from it).
@@ -208,6 +231,11 @@ config_current() {
 	fi
 	if [ -n "$march_flags" ] && ! grep -q "^SAVED_CXXFLAGS.*$march_flags" config.mk; then
 		echo "build-dos.sh: $out/config.mk lacks $march_flags; configuring again." >&2
+		return 1
+	fi
+	# And the other way: a directory configured for the 486 is not reused for the (default) Pentium build.
+	if [ -z "$march_flags" ] && grep -q '^SAVED_CXXFLAGS.*-march=i486' config.mk; then
+		echo "build-dos.sh: $out/config.mk was configured with DOS_MARCH=i486; configuring again." >&2
 		return 1
 	fi
 	case " $cpp " in

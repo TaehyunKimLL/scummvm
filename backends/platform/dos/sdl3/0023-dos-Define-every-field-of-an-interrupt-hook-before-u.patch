@@ -1,0 +1,55 @@
+From 2f020137c5efd7c2bd2970734cd871b2b924fe62 Mon Sep 17 00:00:00 2001
+From: Taehyun Kim <dice.thkim@gmail.com>
+Date: Thu, 3 Dec 2026 23:54:40 +0000
+Subject: [PATCH] dos: Define every field of an interrupt hook before use, free
+ the page block on nearptr failure
+
+- DOS_HookInterrupt and DOS_HookInterruptNoChain clear the hook first:
+  no_chain was left uninitialised by the chaining hook, and
+  DOS_UnhookInterrupt frees an iret wrapper when it is set. Both init paths
+  are the only ones (the keyboard, timer and Sound Blaster hooks all go through
+  them).
+- DOS_AllocatePageBlock returns NULL, after unlocking and freeing the block,
+  when __djgpp_nearptr_enable() fails.
+
+Assisted-by: Claude Code
+---
+ src/core/dos/SDL_dos.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/core/dos/SDL_dos.c b/src/core/dos/SDL_dos.c
+index b572d7a1f..2f832242e 100644
+--- a/src/core/dos/SDL_dos.c
++++ b/src/core/dos/SDL_dos.c
+@@ -112,7 +112,11 @@ void *DOS_AllocatePageBlock(size_t size, Uint32 *handle, size_t *rounded)
+         __dpmi_free_memory(mi.handle);
+         return NULL;
+     }
+-    __djgpp_nearptr_enable();
++    if (!__djgpp_nearptr_enable()) { // no near pointer (the host refuses): the block cannot be used
++        __dpmi_unlock_linear_region(&mi);
++        __dpmi_free_memory(mi.handle);
++        return NULL;
++    }
+     void *ptr = (void *)(mi.address + __djgpp_conventional_base);
+     SDL_memset(ptr, 0, mi.size);
+     *handle = mi.handle;
+@@ -176,6 +180,7 @@ void DOS_HookInterrupt(int irq, DOS_InterruptHookFn fn, DOS_InterruptHook *hook)
+     SDL_assert(irq >= 0 && irq <= 15);
+     SDL_assert(fn != NULL);
+     SDL_assert(hook != NULL);
++    SDL_zerop(hook); // no_chain and every other field start defined: DOS_UnhookInterrupt frees an iret wrapper on no_chain
+     hook->fn = fn;
+     hook->irq = irq;
+     hook->interrupt_vector = DOS_IRQToVector(irq);
+@@ -198,6 +203,7 @@ void DOS_HookInterruptNoChain(int irq, DOS_InterruptHookFn fn, DOS_InterruptHook
+     SDL_assert(irq >= 0 && irq <= 15);
+     SDL_assert(fn != NULL);
+     SDL_assert(hook != NULL);
++    SDL_zerop(hook);
+     hook->fn = fn;
+     hook->irq = irq;
+     hook->interrupt_vector = DOS_IRQToVector(irq);
+-- 
+2.43.0
+

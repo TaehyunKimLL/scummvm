@@ -1,0 +1,98 @@
+From a82d487972e2db114f9893f70509104f4348bcb1 Mon Sep 17 00:00:00 2001
+From: Taehyun Kim <dice.thkim@gmail.com>
+Date: Fri, 4 Dec 2026 00:57:49 +0000
+Subject: [PATCH] dos: Keep the SB Pro stereo bit to DSP 3.x, reject IRQ lines
+ the PC uses itself
+
+An SB16 forced to 8 bits (DSP 4.x) has no mixer stereo bit: it now plays
+8-bit mono instead of writing mixer register 0x0E, and CloseDevice and
+the open-failure path only clear that bit for DSP 3.x. isr_mixer_base is
+set for every DSP >= 4. BLASTER I0, I1, I4, I6, I8 and I13 (timer,
+keyboard, COM1, floppy, RTC, FPU) are ignored; I2 still maps to IRQ 9.
+
+Assisted-by: Claude Code
+---
+ src/audio/dos/SDL_dosaudio_sb.c | 20 ++++++++++----------
+ 1 file changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/src/audio/dos/SDL_dosaudio_sb.c b/src/audio/dos/SDL_dosaudio_sb.c
+index 5b7bfe2bc..e53041598 100644
+--- a/src/audio/dos/SDL_dosaudio_sb.c
++++ b/src/audio/dos/SDL_dosaudio_sb.c
+@@ -284,7 +284,7 @@ static void DOSSOUNDBLASTER_FreeState(struct SDL_PrivateAudioData *hidden)
+ // OpenDevice failed: undo it, so that CloseDevice (which SDL still calls) has nothing left to do.
+ static bool DOSSOUNDBLASTER_OpenFailed(struct SDL_PrivateAudioData *hidden)
+ {
+-    if (!hidden->is_16bit && soundblaster_version >= 3) { // StartPlayback may have set the SB Pro's stereo bit
++    if (!hidden->is_16bit && soundblaster_version == 3) { // StartPlayback may have set the SB Pro's stereo bit
+         outportb(soundblaster_base_port + 0x04, 0x0E);
+         outportb(soundblaster_base_port + 0x05, inportb(soundblaster_base_port + 0x05) & ~0x02);
+     }
+@@ -421,8 +421,8 @@ static void DOSSOUNDBLASTER_StartPlayback(const SDL_AudioDevice *device, struct
+         WriteSoundBlasterDSP(0x40); // set time constant
+         WriteSoundBlasterDSP(time_constant);
+ 
+-        // SB Pro (DSP 3.x): enable or disable stereo via mixer register 0x0E
+-        if (soundblaster_version >= 3) {
++        // SB Pro (DSP 3.x): enable or disable stereo via mixer register 0x0E (an SB16 has no such bit: its 8-bit fallback plays mono)
++        if (soundblaster_version == 3) {
+             const int mixer_addr = soundblaster_base_port + 0x04;
+             const int mixer_data = soundblaster_base_port + 0x05;
+             outportb(mixer_addr, 0x0E); // select output/stereo register
+@@ -579,13 +579,13 @@ static bool DOSSOUNDBLASTER_OpenDevice(SDL_AudioDevice *device)
+         // SB16 (DSP >= 4): 16-bit stereo signed
+         device->spec.format = SDL_AUDIO_S16LE;
+         device->spec.channels = 2;
+-    } else if (soundblaster_version >= 3) {
++    } else if (soundblaster_version == 3) {
+         // SB Pro (DSP 3.x): 8-bit stereo unsigned.
+         // Max 22050 Hz in stereo (hardware interleaves L/R at double the rate).
+         device->spec.format = SDL_AUDIO_U8;
+         device->spec.channels = 2;
+     } else {
+-        // SB 2.0 (DSP 2.x) and SB 1.x: 8-bit mono unsigned.
++        // SB 2.0 (DSP 2.x), SB 1.x and an SB16 forced to 8 bits (DSP 4.x has no mixer stereo bit): 8-bit mono unsigned.
+         device->spec.format = SDL_AUDIO_U8;
+         device->spec.channels = 1;
+     }
+@@ -656,7 +656,7 @@ static bool DOSSOUNDBLASTER_OpenDevice(SDL_AudioDevice *device)
+ 
+     // Cache the IRQ ack port so the ISR doesn't chase pointers.
+     isr_irq_ack_port = is_sb16 ? (soundblaster_base_port + 0x0F) : (soundblaster_base_port + 0x0E);
+-    isr_mixer_base = is_sb16 ? (soundblaster_base_port + 0x04) : 0;
++    isr_mixer_base = (soundblaster_version >= 4) ? (soundblaster_base_port + 0x04) : 0;
+ 
+     // Set up the IRQ-driven ring buffer.
+     hidden->chunk_size = device->buffer_size; // one DMA half-buffer
+@@ -828,7 +828,7 @@ static void DOSSOUNDBLASTER_CloseDevice(SDL_AudioDevice *device)
+             WriteSoundBlasterDSP(0xD3); // turn off the speaker
+ 
+             // SB Pro: reset stereo bit in mixer register 0x0E
+-            if (soundblaster_version >= 3) {
++            if (soundblaster_version == 3) {
+                 const int mixer_addr = soundblaster_base_port + 0x04;
+                 const int mixer_data = soundblaster_base_port + 0x05;
+                 outportb(mixer_addr, 0x0E);
+@@ -894,7 +894,7 @@ static bool IsSoundBlasterPresent(void)
+         }
+ 
+         // Values a card cannot have are ignored (the variable then counts as incomplete or the 8-bit path is used): an
+-        // I/O port is 0x200-0x2F0 in steps of 16, an IRQ 0-15 except 2 (the cascade; IRQ 2 cards report 9), the 8-bit
++        // I/O port is 0x200-0x2F0 in steps of 16, an IRQ 0-15 except 2 (the cascade; IRQ 2 cards report 9) and the lines the PC uses itself (0 timer, 1 keyboard, 4 COM1, 6 floppy, 8 RTC, 13 FPU), the 8-bit
+         // DMA channel 0, 1 or 3, the 16-bit one 5, 6 or 7.
+         switch (SDL_toupper(*token)) {
+         case 'A': // Base i/o port (in hex)
+@@ -909,8 +909,8 @@ static bool IsSoundBlasterPresent(void)
+             if (num == 2) {
+                 soundblaster_irq = 9; // IRQ 2 is the slave cascade: the card's line arrives as IRQ 9 (DOS_HookInterrupt unmasks both)
+                 SDL_Log("SB: BLASTER I2 taken as IRQ 9");
+-            } else if (num >= 0 && num <= 15) {
+-                soundblaster_irq = num;
++            } else if (num >= 0 && num <= 15 && num != 0 && num != 1 && num != 4 && num != 6 && num != 8 && num != 13) {
++                soundblaster_irq = num; // not the timer, keyboard, COM1, floppy, RTC or FPU lines
+             } else {
+                 SDL_Log("SB: ignoring BLASTER I%d (not an IRQ a card uses)", num);
+             }
+-- 
+2.43.0
+

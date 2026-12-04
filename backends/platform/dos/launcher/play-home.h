@@ -90,6 +90,44 @@ inline std::string exeDir(const char *argv0) {
 typedef std::string (*DriveCwdFn)(char letter);
 
 /**
+ * `p` (slashes) without "." segments, and with ".." resolved against the segment before it (a ".." at the root stays
+ * out: "C:/.." is "C:/"). A drive prefix and a leading separator are kept; a relative path keeps leading "..".
+ */
+inline std::string normalizePath(const std::string &p) {
+	std::string prefix, rest = p;
+	if (Detail::hasDrive(rest.c_str())) {
+		prefix = rest.substr(0, 2);
+		rest = rest.substr(2);
+	}
+	const bool rooted = !rest.empty() && Detail::isSep(rest[0]);
+	std::vector<std::string> out;
+	size_t i = 0;
+	while (i <= rest.size()) {
+		size_t j = i;
+		while (j < rest.size() && !Detail::isSep(rest[j]))
+			++j;
+		const std::string seg = rest.substr(i, j - i);
+		i = j + 1;
+		if (seg.empty() || seg == ".")
+			continue;
+		if (seg == ".." && !out.empty() && out.back() != "..")
+			out.pop_back();
+		else if (seg == ".." && rooted)
+			continue;
+		else
+			out.push_back(seg);
+	}
+	std::string r = prefix + (rooted ? "/" : "");
+	for (size_t k = 0; k < out.size(); ++k)
+		r += (k ? "/" : "") + out[k];
+	if (r.empty())
+		return ".";	// "A/.." and "." are the current directory, not nothing
+	if (r == prefix)
+		return prefix + ".";	// "C:" with everything cancelled: drive C's current directory
+	return r;
+}
+
+/**
  * `p` made absolute against `cwd` (an absolute path); an absolute `p` is
  * returned as given. A joined result uses '/' only: DJGPP's path code splits
  * on that alone.
@@ -98,7 +136,7 @@ inline std::string absolutePath(const std::string &cwd, const char *p, DriveCwdF
 	if (Detail::hasDrive(p)) {
 		// "D:" and "D:GAMES" are relative to drive D's own current directory.
 		if (Detail::isSep(p[2]))
-			return p;
+			return normalizePath(Detail::slashed(p));	// "D:\KQ1" with a backslash would reach the engine as one odd component (a punycode path)
 		const char letter = p[0];
 		std::string base;
 		if (Detail::hasDrive(cwd.c_str()) && toupper((unsigned char)cwd[0]) == toupper((unsigned char)letter))
@@ -106,33 +144,36 @@ inline std::string absolutePath(const std::string &cwd, const char *p, DriveCwdF
 		else if (driveCwd)
 			base = driveCwd(letter);
 		if (base.empty())
-			return p;
+			return normalizePath(Detail::slashed(p));
 		if (!p[2])
-			return Detail::slashed(base);
+			return normalizePath(Detail::slashed(base));
 		if (!Detail::isSep(Detail::lastChar(base)))
 			base += '/';
-		return Detail::slashed(base + (p + 2));
+		return normalizePath(Detail::slashed(base + (p + 2)));
 	}
 	if (Detail::isSep(p[0])) {
 		// "\GAMES": the drive of cwd, from its root.
-		return Detail::slashed(Detail::hasDrive(cwd.c_str()) ? cwd.substr(0, 2) + p : std::string(p));
+		return normalizePath(Detail::slashed(Detail::hasDrive(cwd.c_str()) ? cwd.substr(0, 2) + p : std::string(p)));
 	}
 	if (cwd.empty())
-		return p;
+		return normalizePath(Detail::slashed(p));
 	std::string base = cwd;
 	if (!Detail::isSep(Detail::lastChar(base)))
 		base += '/';
-	return Detail::slashed(base + p);
+	return normalizePath(Detail::slashed(base + p));
 }
 
 /** Two directory names for the same place, ignoring case, separator style and a trailing separator. */
 inline bool samePath(const std::string &a, const std::string &b) {
-	std::string x[2] = { Detail::upper(a), Detail::upper(b) };
+	if (a.empty() || b.empty())
+		return a.empty() && b.empty();	// an empty name is no place (normalising it would make it ".")
+	std::string x[2] = { Detail::upper(normalizePath(Detail::slashed(a))), Detail::upper(normalizePath(Detail::slashed(b))) };
 	for (int k = 0; k < 2; ++k) {
 		for (size_t i = 0; i < x[k].size(); ++i)
 			if (x[k][i] == '/')
 				x[k][i] = '\\';
-		while (!x[k].empty() && x[k][x[k].size() - 1] == '\\')
+		// trailing separators go, except a drive root's ("C:\\" is the root, "C:" is drive C's current directory) or a lone "\\"
+		while (x[k].size() > 1 && x[k][x[k].size() - 1] == '\\' && !(x[k].size() == 3 && x[k][1] == ':'))
 			x[k].erase(x[k].size() - 1);
 	}
 	return x[0] == x[1];

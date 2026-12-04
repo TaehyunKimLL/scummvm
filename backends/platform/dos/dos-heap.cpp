@@ -28,6 +28,7 @@
 #include <sys/nearptr.h>
 
 #include "backends/platform/dos/dos-heap.h"
+#include "backends/platform/dos/heap-align.h"
 #include "backends/timer/dos/dos-timer.h"
 
 /*
@@ -79,7 +80,7 @@ const size_t kLargeBlock = 256 * 1024;
 
 // In front of every large block; its address is page aligned, so the
 // pointer handed out is sizeof(LargeHeader) bytes into a page -- a cheap
-// first test. 32 bytes keep the blocks 16-byte aligned.
+// first test. 48 bytes keep the blocks 16-byte aligned.
 struct LargeHeader {
 	uint32 magic;
 	uint32 handle;
@@ -88,7 +89,10 @@ struct LargeHeader {
 	LargeHeader *next, *prev;	// every live block, for dosHeapLockLargeBlocks()
 	uint32 linear;		// the block's linear address (DPMI's)
 	uint32 blockSize;	// the DPMI block's size, header included
+	uint32 locked;		// this block was locked by us: unlocked before it is freed, whatever g_lockLarge says now
+	uint32 pad[3];		// 48 bytes keep the blocks 16-byte aligned
 };
+static_assert(sizeof(LargeHeader) == 48, "heap-align.h and the 16-byte alignment of a large block assume the 48-byte header");
 const uint32 kMagic = 0x4C524745;	// "LRGE"
 const uint32 kPage = 4096;
 
@@ -121,19 +125,43 @@ LargeHeader *largeHeader(void *ptr) {
 	return h;
 }
 
-bool lockLarge(const LargeHeader *h) {
+bool lockLarge(LargeHeader *h) {
 	__dpmi_meminfo m;
 	m.handle = 0;
 	m.address = h->linear;
 	m.size = h->blockSize;
-	return __dpmi_lock_linear_region(&m) == 0;
+	if (__dpmi_lock_linear_region(&m) != 0)
+		return false;
+	h->locked = 1;
+	return true;
+}
+
+// Returns a block to the DPMI host; one that lockAll() locked is unlocked first (a block that stays locked after its free
+// leaks the host's lock state on hosts that count locks).
+void freeBlockOf(const LargeHeader *h, uint32 handle) {
+	if (h->locked) {
+		__dpmi_meminfo m;
+		m.handle = 0;
+		m.address = h->linear;
+		m.size = h->blockSize;
+		__dpmi_unlock_linear_region(&m);
+	}
+	__dpmi_free_memory(handle);
+}
+
+void freeBlock(const LargeHeader *h) {
+	freeBlockOf(h, h->handle);
 }
 
 // The DPMI host is not re-entrant: a timer proc (the IRQ0 handler) that allocated or freed a block while the main thread
 // was inside a DPMI call would corrupt it. In the handler an allocation takes the sbrk heap instead and a free is
 // queued; the next large call made outside the handler returns the queued blocks.
 inline bool inIrqHandler() {
-	return DosTimerManager::procsContext() == DosTimerManager::kProcsInIrq0;
+	// Any timer proc context (the IRQ0 handler, or procs run as a real-mode call returned) and any caller with interrupts
+	// off: none of them may enter the DPMI host.
+	uint32 flags;
+	__asm__ __volatile__("pushfl; popl %0" : "=r"(flags) : : "memory");
+	return DosTimerManager::procsContext() != DosTimerManager::kProcsNone || !(flags & 0x200);
 }
 
 void releasePending() {
@@ -145,7 +173,7 @@ void releasePending() {
 		heapUnlock(f);
 		if (!h)
 			return;
-		__dpmi_free_memory(h->handle);
+		freeBlock(h);
 	}
 }
 
@@ -169,6 +197,8 @@ void *largeAlloc(size_t size) {
 	h->check = kMagic ^ h->handle ^ h->size;
 	h->linear = mi.address;
 	h->blockSize = mi.size;
+	h->locked = 0;
+	h->pad[0] = h->pad[1] = h->pad[2] = 0;
 	// Locked before anyone can see it; failing that, the caller takes
 	// the (locked) sbrk heap instead.
 	if (g_lockLarge && !lockLarge(h)) {
@@ -204,7 +234,7 @@ void largeFree(LargeHeader *h) {
 	heapUnlock(f);
 	if (deferred)
 		return;
-	__dpmi_free_memory(handle);
+	freeBlockOf(h, handle);
 	if (g_pendingFree)
 		releasePending();
 }
@@ -262,12 +292,16 @@ extern "C" {
 
 void *__wrap_malloc(size_t size) {
 	void *p = nullptr;
+	if (g_pendingFree && !inIrqHandler())	// blocks freed in a timer proc go back to DPMI at the next chance, not the next large call
+		releasePending();
 	if (g_largeOk && size >= kLargeBlock)
 		p = largeAlloc(size);
 	return p ? p : smallAlloc(size);
 }
 
 void __wrap_free(void *ptr) {
+	if (g_pendingFree && !inIrqHandler())
+		releasePending();
 	if (LargeHeader *h = largeHeader(ptr)) {
 		largeFree(h);
 		return;
@@ -322,7 +356,7 @@ void *__wrap_calloc(size_t n, size_t size) {
 
 void *__wrap_memalign(size_t alignment, size_t size) {
 	void *p = nullptr;
-	if (g_largeOk && size >= kLargeBlock && alignment <= sizeof(LargeHeader))
+	if (g_largeOk && size >= kLargeBlock && DOS::largeBlockSatisfies(alignment, sizeof(LargeHeader), kPage))
 		p = largeAlloc(size);
 	if (p)
 		return p;

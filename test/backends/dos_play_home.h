@@ -29,12 +29,12 @@ public:
 		TS_ASSERT_EQUALS(Play::absolutePath("D:\\", "GAMES\\LB2KO"), "D:/GAMES/LB2KO");
 		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", "GAMES\\LB2KO"), "D:/PACK/GAMES/LB2KO");
 		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK/", "GAMES"), "D:/PACK/GAMES");
-		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", "."), "D:/PACK/.");
-		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", ".."), "D:/PACK/..");
+		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", "."), "D:/PACK");
+		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", ".."), "D:/");
 	}
 
 	void test_absolute_path_keeps_a_full_path() {
-		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", "C:\\GAMES\\X"), "C:\\GAMES\\X");
+		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", "C:\\GAMES\\X"), "C:/GAMES/X");
 		TS_ASSERT_EQUALS(Play::absolutePath("D:/PACK", "C:/GAMES"), "C:/GAMES");
 	}
 
@@ -339,5 +339,60 @@ public:
 		TS_ASSERT_EQUALS(sci[0], "SCI.EXE");
 		TS_ASSERT_EQUALS(sci[1], "SCUMM.EXE");
 		TS_ASSERT_EQUALS(Play::exesFor("")[0], "SCI.EXE");
+	}
+
+	// A drive-absolute path with backslashes reaches the engine with slashes (backslashes there become one punycode component).
+	void test_absolute_drive_paths_get_slashes() {
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/SCUMMVM", "D:\\KQ1\\GAMES"), "D:/KQ1/GAMES");
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/SCUMMVM", "D:\\"), "D:/");
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/SCUMMVM", "D:/KQ1"), "D:/KQ1");
+		// a relative home (argv[0] ".\\PLAY") made absolute against the cwd
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/SCUMMVM", "SUB"), "C:/SCUMMVM/SUB");
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/SCUMMVM", "."), "C:/SCUMMVM");
+	}
+
+	// ".\\PLAY.EXE" from the home folder: its directory "." is the home itself; ".." and "." segments are resolved.
+	void test_dot_segments_are_normalised() {
+		TS_ASSERT_EQUALS(Play::exeDir(".\\PLAY.EXE"), ".");
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/SCUMMVM", Play::exeDir(".\\PLAY.EXE").c_str()), "C:/SCUMMVM");
+		TS_ASSERT(Play::samePath(Play::absolutePath("C:/SCUMMVM", "."), "C:\\SCUMMVM"));
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/SCUMMVM/GAMES", "..\\DATA\\.\\X"), "C:/SCUMMVM/DATA/X");
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/A", "..\\..\\B"), "C:/B");
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/A", "\\..\\B"), "C:/B");
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/A", "D:\\X\\..\\Y\\."), "D:/Y");
+		TS_ASSERT(Play::samePath("C:/SCUMMVM/./GAMES/..", "c:\\scummvm"));
+		TS_ASSERT(!Play::samePath("C:/SCUMMVM/GAMES", "C:/SCUMMVM"));
+	}
+
+	// Independent model: normalising twice changes nothing, and a path with "x/.." inserted anywhere normalises like the
+	// path without it.
+	void test_normalise_is_idempotent_and_model_checked() {
+		uint32 s = 5;
+		const char *segs[] = { "A", "B", "CC", "GAMES", "." };
+		for (int n = 0; n < 5000; ++n) {
+			std::string base = "C:/", withDots = "C:/";
+			for (int k = 0; k < 1 + (int)(s >> 29); ++k) {
+				s = s * 1103515245 + 12345;
+				const std::string seg = segs[(s >> 16) % 4];
+				base += seg + "/";
+				withDots += seg + "/Z/../";
+			}
+			TS_ASSERT_EQUALS(Play::normalizePath(withDots), Play::normalizePath(base));
+			TS_ASSERT_EQUALS(Play::normalizePath(Play::normalizePath(withDots)), Play::normalizePath(withDots));
+		}
+	}
+
+	void test_dot_and_root_edge_cases() {
+		TS_ASSERT_EQUALS(Play::normalizePath("."), ".");
+		TS_ASSERT_EQUALS(Play::normalizePath("A/.."), ".");
+		TS_ASSERT_EQUALS(Play::normalizePath("C:/"), "C:/");
+		TS_ASSERT(!Play::samePath(".", ""));
+		TS_ASSERT(!Play::samePath("A/..", ""));
+		TS_ASSERT(Play::samePath(".", "A/.."));
+		TS_ASSERT(!Play::samePath("C:\\", "C:"));	// the root is not drive C's current directory
+		TS_ASSERT(Play::samePath("C:\\", "c:/"));
+		TS_ASSERT(Play::samePath("C:/X/", "c:\\x"));
+		TS_ASSERT_EQUALS(Play::absolutePath("", "A\\..\\B"), "B");	// no cwd: still normalised and slashed
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/X", "D:"), "D:.");	// bare drive, no known cwd of D: normalised
 	}
 };

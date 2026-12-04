@@ -308,43 +308,31 @@ void stopTimerHardware() {
 }
 
 // A Sound Blaster left in auto-init DMA repeats its last buffer (a drone) after the program dies: reset the DSP and mask
-// the DMA channels the BLASTER variable names (A base, D 8-bit, H 16-bit channel). Port I/O only, no heap, no libc but
-// getenv/strtoul; values outside what a card can have are ignored.
-static void silenceSoundBlaster() {
-	const char *b = getenv("BLASTER");
-	if (!b)
+// the DMA channels BLASTER names. BLASTER is read once, in installExitSignals(), by the same parser the normal close uses
+// (blaster.h: range-checked tokens, no signs or stray characters), not in the signal handler (getenv is not
+// async-signal-safe); the handler does port I/O only, and only when SDL3 opened the device (g_blasterOpen), on the port it
+// logged (g_blasterPort) if it did.
+static unsigned g_sbBase = 0, g_sbDma8 = 99, g_sbDma16 = 99;
+
+static void readBlasterForSignals() {
+	const BlasterConfig b = parseBlaster(getenv("BLASTER"));
+	if (!b.present)
 		return;
-	unsigned base = 0, dma8 = 99, dma16 = 99;
-	for (const char *p = b; *p;) {
-		while (*p == ' ')
-			++p;
-		const char t = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p;
-		if (!*p)
-			break;
-		++p;
-		char *end;
-		const unsigned long v = strtoul(p, &end, t == 'A' ? 16 : 10);
-		if (end == p) {
-			while (*p && *p != ' ')
-				++p;
-			continue;
-		}
-		p = end;
-		if (t == 'A')
-			base = (unsigned)v;
-		else if (t == 'D')
-			dma8 = (unsigned)v;
-		else if (t == 'H')
-			dma16 = (unsigned)v;
-		while (*p && *p != ' ')
-			++p;
-	}
+	g_sbBase = b.port;
+	g_sbDma8 = b.dmaSet ? (unsigned)b.dma : 99u;	// the default channel 1 is not the card's: masked only when BLASTER has a D
+	g_sbDma16 = b.hdma >= 0 ? (unsigned)b.hdma : 99u;
+}
+
+static void silenceSoundBlaster() {
+	if (!g_blasterOpen)
+		return;
+	const unsigned base = g_blasterPort >= 0 ? (unsigned)g_blasterPort : g_sbBase;
 	if (base < 0x200 || base > 0x2F0 || (base & 0xF))
 		return;
-	if (dma8 == 0 || dma8 == 1 || dma8 == 3)
-		outportb(0x0A, (unsigned char)(4 | dma8));
-	if (dma16 >= 5 && dma16 <= 7)
-		outportb(0xD4, (unsigned char)(4 | (dma16 - 4)));
+	if (g_sbDma8 == 0 || g_sbDma8 == 1 || g_sbDma8 == 3)
+		outportb(0x0A, (unsigned char)(4 | g_sbDma8));
+	if (g_sbDma16 >= 5 && g_sbDma16 <= 7)
+		outportb(0xD4, (unsigned char)(4 | (g_sbDma16 - 4)));
 	outportb(base + 6, 1);
 	for (int i = 0; i < 20; ++i)
 		(void)inportb(base + 6);	// each read of the port is about 1 us on the ISA bus: a reset pulse of > 3 us
@@ -368,6 +356,7 @@ void fatalSignal(int sig) {
 } // End of anonymous namespace
 
 void installExitSignals() {
+	readBlasterForSignals();
 	// SIGINT is Ctrl-C and Ctrl-Break alike.
 	static const int kSignals[] = { SIGABRT, SIGSEGV, SIGFPE, SIGILL, SIGINT, SIGQUIT };
 	for (uint i = 0; i < ARRAYSIZE(kSignals); ++i)

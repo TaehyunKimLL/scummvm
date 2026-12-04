@@ -77,3 +77,96 @@ Triage of the rest of the recommended list (not done this round, with reasons):
 | 3 | hash-collision guard | VERIFIED-HOST | a real collision (two names of one prefix with one DOS name, found by search) is refused by `openForSaving` in the same and in a new session, the owner can still save, A still loads; mutation (guard off) red |
 | 4 | `DOS_MARCH=i486` for C files / toggling not detected | OPEN | not done (agy-only) |
 | 5 | SB16 invalid H must keep the 8-bit D fallback; keyboard ISR state volatile/reset | OPEN | not done (agy-only) |
+
+# Follow-up on `ko/p7-agy-followup` (agy r2 findings; agy is a gating lane again)
+
+| Finding | Status | Evidence |
+|---|---|---|
+| agy dos #3: `DOS_MARCH=i486` omits CFLAGS | REJECTED (partly) | the svf C objects take `$(CXXFLAGS)` minus C++-only flags (`graphics/module.mk:110`); a `DOS_MARCH=i486` build's `make -n` for `svf_face.o` shows `-march=i486` |
+| agy dos #3: i486 -> Pentium toggle not detected | FIXED-BY-READING | `config_current()` also refuses a directory whose SAVED_CXXFLAGS has `-march=i486` when no march is asked (not run: a toggle run was blocked by the sandbox) |
+| agy sdl3 r1 #3: SB16 with missing/invalid H fails to open | FIXED-BY-READING | DSP 4.x with no `H` plays 8-bit on `D` (SDL3 c9a0e91ee); smoke x4 and KQ1 (SB16 with H) still open `DMA 5` |
+| agy sdl3 r1 #10: keyboard ISR ring/parser state | VERIFIED-EMULATOR | volatile ring and cursors, parser state at file scope and reset in `DOSVESA_InitKeyboard` (SDL3 8ba0dec5a); irqcheck kbd range 36 -> 52 bytes, 0 indirect exits; DOSBox-X: F9 (mapped Han/Yeong) toggles twice and the typed `qhk` frame hashes equal the Linux AA frame |
+| agy sdl3 #2 (r1): bare reset on open, probed DMA channel not kept, stats stale | FIXED-BY-READING | open uses `CheckForSoundBlaster()` (waits 0xAA); probed channel stored; counters cleared on close (SDL3 c9a0e91ee) |
+| agy sdl3 new: patch files committed in SDL3 | ALREADY FIXED | SDL3 14371af34 removed them; `git am` of `sdl3/0001..0020` reproduces SDL3 `c9a0e91ee` exactly (tree diff empty) |
+| agy dos #3 (r2): `inIrqHandler` misses AfterCall/IF=0; `g_pendingFree` waits for a large call | FIXED-BY-READING | any timer-proc context or IF=0 counts; pending blocks are returned on the next malloc/free outside such contexts |
+| agy dos #2 (r2): `getenv`/`strtoul` in the signal handler | FIXED-BY-READING | BLASTER parsed once in `installExitSignals()`; the handler does port I/O only. NOT done: using SDL's probed DMA channel (the handler cannot see SDL's statics) |
+| agy dos #9: stale 8.3 comments | FIXED | README names the hashed save file; test comment says 4 characters |
+| agy sdl3: double EOI on a chained vector, DMA probe reading the 8237 DREQ bits, `handlers[]`/lock short-circuit, canary globals and `extern "C"`, CPUID red zone, LTO pointer arithmetic, SB Pro stereo phase, 16-bit DMA count tearing | DEFERRED | needs a non-chaining hook or hardware to check; see round-2 triage |
+| agy dos: PLAY.EXE path/argument bugs, `supportedFormats()` vs `dos_force_fallback` | DEFERRED | not reproduced here; each needs its own host test |
+| agy shared: `--set` vs the 14 `sessionSettings` keys, "engine" control key, `$_pkgconfig` in configure, `default-saves.o` gating on POSIX/WIN32 | DEFERRED | none simple to verify on this host |
+
+# agy round 3 (same branch; SDL3 patches 0021, 0022)
+
+| Finding | Status | Evidence |
+|---|---|---|
+| dos #1: the ring (4 KB memalign, in the sbrk heap) unlocked under `DOS::lockAll()` | FIXED-BY-READING + EMULATOR | the ring is now a DPMI page block of its own (`DOS_AllocatePageBlock`, SDL3 974c17702), locked by its allocation and freed on close: no heap page is ever unlocked. SB16/SB Pro/SB2 open (`first interrupt seen`), KQ1 RGB565 frame hashes equal Linux, smoke x4 |
+| dos #3: plain 8.3 save overwritten by a hashed long name | VERIFIED-HOST | existing unindexed file of the DOS name refuses the save; real-manager test; guard-off mutation red |
+| dos #2: PLAY backslash paths | VERIFIED-HOST | `absolutePath` slashes (existing test that wanted the backslash form updated) |
+| dos #2: relative argv[0] home | FIXED-BY-READING | home made absolute before any chdir |
+| dos #2: `--language` order | FIXED-BY-READING | `GAMES\ID` cleared before the check; folders looked up in the `--path` the engine will get. Not run (needs launching the game) |
+| dos #2: bad ID creating GAMES\BADID | VERIFIED-EMULATOR | DOSBox-X: `PLAY BADID x` leaves only `GAMES\KQ1KO` |
+| dos #2: `supportedFormats()` vs `dos_force_fallback` | VERIFIED-HOST | flag passed through; list tests (DOSBox-X-like and 640x400-only) |
+| shared: sdl3-build.txt garbled lines | FIXED | |
+| shared: duplicate BLASTER parser in dos-exit.cpp | FIXED-BY-READING | shared `parseBlaster()`, `g_blasterOpen`, `g_blasterPort` honoured |
+| E: build-deps.sh i586 hardcoded | FIXED-BY-READING | `DOS_MARCH=i486` -> `-march=i486` for FLAC/ogg/Tremor (not run: the codec build downloads sources) |
+| F: double EOI on the SB IRQ | FIXED-BY-READING + EMULATOR | `DOS_HookInterruptNoChain` (iret wrapper, previous handler not chained; kbd/timer unchanged); SB16/Pro/SB2 interrupts arrive. Consequence: an MPU-401 driver sharing the SB16 IRQ no longer sees its interrupt (ScummVM polls the MPU) |
+| F: `handlers[]` coverage, lock short-circuit, `extern "C"`, `DOS_SBGetStats` NULL checks | FIXED-BY-READING | irqcheck sb range 468 -> 724 bytes, 0 indirect exits |
+| F: DMA probe DREQ bits, 0xAA stale byte drain, CPUID red zone, LTO pointer arithmetic, SB Pro stereo phase, 8237 count tearing | DEFERRED | hardware-only or no way to check here |
+
+# Round 5 (SDL3 patch 0023)
+
+| Finding | Status | Evidence |
+|---|---|---|
+| `DOS_HookInterrupt` left `no_chain` uninitialised | FIXED | both hook functions clear the hook first (SDL3 2f020137c); they are the only init paths (kbd, timer, SB all use them); smoke x4, SB16/SB Pro open, KQ1 frame hashes equal Linux |
+| `.\PLAY.EXE` from the home folder | VERIFIED-HOST | `.`/`..` segments normalised in `absolutePath`/`samePath`; model test: 5,000 random paths (inserting `Z/..` changes nothing, idempotent) |
+| `--language` without --path/GAMES\ID | VERIFIED-HOST | `languageSearchPath()` falls back to the target's `path=` of the pack INI |
+| `DOS_AllocatePageBlock` nearptr failure | FIXED-BY-READING | unlock, free, NULL |
+
+# Round 6
+
+| Finding | Status | Evidence |
+|---|---|---|
+| D1: collision guard refused own saves with the index lost | VERIFIED-HOST + EMULATOR | `#end` marker; guards only while the index is complete (marker read, or folder empty at first look, which starts the empty index with the first save); an incomplete index is rewritten without the marker. Tests: index deleted / cut to 10 bytes / torn before the marker: 5 of 5 own saves reload, resave, remove; 3000-operation random model over a real colliding pair, a plain short save and other names: 0 wrong loads, lost saves, overwrites or refusals. Mutations (guards off, completeness always true, marker ignored) red. DOSBox-X: `kq1-rgb565` save writes `SAVEIDX.TXT` ending `#end`, new session lists 한글 |
+| P1: ownership only enforced in save | VERIFIED-HOST | load, raw open, exists, remove, rename, copy refuse a colliding name, also against an unindexed plain 8.3 save; test with a real pair; mutation red |
+| D2: INI path= resolved against the pack | FIXED-HOST | resolved against the home (the engine runs there); test |
+| D3: signal handler masked default channel 1 | VERIFIED-HOST | `BlasterConfig.dmaSet`; the handler masks only with a D token |
+| D4: i486 codecs overwrote the shipped folder | FIXED-BY-READING + run | `codecs-dos-i486` folder, `MARCH.TXT` stamp, scumm edition refuses codecs of another march (run: a 486 scumm build with no 486 codecs stops with the message; the Pentium build still builds) |
+
+# Round 7 (evidence-based save-name rules)
+
+The complete-index heuristic is gone. Refuse only on positive evidence (an entry for the DOS name naming another engine name whose file exists); plain short saves are indexed as dos=dos; files without an entry are open to any name mapping onto them and healed by the next save; stale entries are replaced; one index write per change; `#end` is read, not written. Model: 24 seeds x 3000 ops: 0 lockouts, 0 wrong results, 3975 refusals, 649 allowed takeovers of unknown (copied-in or lost-entry) files; mutations (old plain-owner rule, plain saves not recorded, never refuse) red (13,013 / 1,489 / 15,550 wrong). Residual risk, stated as measured: a file with no index entry (copied in, OR whose entry was lost to a deleted, cut or torn index or a lost rewrite) is open to any name that maps to it, and it can be overwritten, removed (a remove, or a rename away, by a mapping name deletes it) or have its data moved (copy or rename under another name). The mapping names involved are: a long name onto a plain 8.3 save, a plain name onto a long save, the colliding pair, and long-extension siblings (`short.save1`/`short.save2`). No indexed save was ever lost to a different name (0 in every variant). One two-fault lockout remains and is inherent: an index entry that names the partner name for a DOS name (left over from the partner's earlier save) together with a file of that DOS name that is this name's own, unindexed one (copied in or its entry lost). The file exists, so the entry reads as a live owner and this name is refused; only the evidence a file carries on disk (its content does not name its owner) could tell the two apart, and it does not. It needs both faults at once and clears when the entry is removed (the partner removes its save, or the index is deleted).
+
+# Round 10 (agy neon first review of the follow-up, tip 673c642cc01; SDL3 patch 0024)
+
+Each finding was checked against the tip before any change.
+
+| Finding | Verdict | Commit / evidence |
+|---|---|---|
+| #1 SB16 8-bit fallback (DSP >= 4, no H): stereo bit in mixer 0x0E, stereo U8, `isr_mixer_base` only for 16-bit | REAL | SDL3 a82d48797 (patch 0024). The 0x0E stereo bit is written and cleared for DSP 3.x only; the fallback plays U8 mono; `isr_mixer_base` is set for every DSP >= 4. DOSBox-X and DOSBox Staging: SB16 without H opens `(U8,1,22222)`, SB16 with H `(S16LE,2,22050)`, SB Pro `(U8,2,21739)`, SB2 `(U8,1,22222)`. Mutation (`>= 3` back) gives `(U8,2,21739)` on the SB16 fallback. Not changed: `0x90` high speed stays for DSP >= 3 (documented on the SB16; hardware-unverified) |
+| #2 save index not reloaded when the save path changes | REAL | 0f82d5f8: `loadIndex()` remembers its directory and reloads. Test `test_oneManagerTwoSavePaths` (one manager, two save dirs, each index holds only its own entries). Mutation (directory ignored) red, 2 assertions |
+| #3 | ALREADY FIXED | round 7 |
+| #4 sbrk tail unlocked | REAL (first dismissed wrongly: the tail is never LOCKED, not never unlocked) | see round 11 R10-1 |
+| #4 `lockAll` fallback accounting; free of a locked large block | REAL | 785220de: `failedBytes` set when no page locked; `largeFree`/`releasePending` unlock before `__dpmi_free_memory`. Not run: needs a DPMI host that refuses locks |
+| #5 BLASTER IRQ 0/1/4/6/8/13 accepted; IRQ line vs vector in selftests | REAL | SDL3 a82d48797 rejects them (`I2` still 9); ScummVM de9fe876 maps line to vector (2 -> 9, 8-15 -> 0x70+). DOSBox-X: `I4` logs "ignoring BLASTER I4" and the SB is not used; the mutation accepts it |
+| #6 stale objects when DOS_MARCH changes; PLAY ignores it; libSDL3 march | REAL | d3ccc49d: `MARCH.STAMP` in the build directory (objects deleted on a change; a pre-stamp directory is read from config.mk), `build-play.sh` honours `DOS_MARCH`, `sdl3-build.txt` says libSDL3 needs `-march=i486` for a 486 build. Run on scratch directories: change deletes `.o`/`.a`/`scummvm.exe`, same march keeps them |
+| #7 `normalizePath("")`, drive roots | REAL | be681f19: returns `.`, `C:\` is not `C:`. Test `test_dot_and_root_edge_cases`. Mutation: `.` and `A/..` and `D:.` assertions red (the first branch alone is redundant with the `prefix` branch, so both were mutated) |
+| #8 BLASTER values out of range | REAL | de9fe876: A 0x200-0x2F0 step 16, I <= 15, D in 0/1/3, H 5-7, duplicates ignored. Test `test_range_checks_and_duplicates`. Mutation red, 2 assertions |
+| #9 `short.save1` extension lost without an index | REAL | 0f82d5f8: `engineName()` returns the pattern when it maps to the listed DOS name. Mutation red |
+
+Hardware-only, still unverified: `0x90` on an SB16 with DSP 4.x, real SB16 8-bit fallback, a card on a non-standard IRQ, DPMI lock refusals.
+
+# Round 11 (Opus review of round 10; SDL3 patch 0025)
+
+| Finding | Verdict | Commit / evidence |
+|---|---|---|
+| R10-1 `lockAll()` locked blocks only up to the break; memory carved later from the rest of a block stayed pageable (agy #4 was right; crt0's `brk_nochange` makes no DPMI call and `lock_memory` runs only for a NEW block) | REAL | 77859aa4: each block is locked through address + size (`DOS::lockBlockList()`, lock-ranges.h), the no-list fallback through the page of the break. Host test `dos_lockranges.h` (4 tests, a model over 3000 random block lists: 396,827 pages checked, 47,010 above the break, each locked exactly once); mutation (last page of a block dropped) red, 5,994 assertion failures. DOSBox-X with `SCUMMVM_DOS_LOCKTEST=all`: lockAll runs under CWSDPMI 7.0, no "could not lock" warning. Not run: a host that refuses a lock at a block end, the first real carve above the break (needs a heap that grows inside a block while timer procs run) |
+| R10-2 SB16 8-bit fallback took an MPU-401-only interrupt for a DSP interrupt (status check gated on `isr_is_16bit`) | REAL | SDL3 28546617 (patch 0025): gated on `isr_mixer_base` alone (an 8-bit DSP interrupt sets bit 0). DOSBox-X and Staging: SB16 with and without H open and see their first interrupt (DMA 5 / DMA 1), SB Pro and SB2 too; KQ1 frame hashes equal Linux; smoke x4; irqcheck passed. Not run: an MPU-401 interrupt sharing the IRQ (DOSBox raises none without MIDI output on the SB IRQ) |
+| R10-3 `freeBlockOf()` unlocked only while `g_lockLarge` was set | REAL | d542fd4c: `LargeHeader.locked`, set by `lockLarge`, decides the unlock (header 48 bytes). Not run: needs a DPMI host refusing a lock after some blocks locked |
+
+# Round 12
+
+| Finding | Verdict | Commit / evidence |
+|---|---|---|
+| 1 `parseBlaster` took IRQs SDL3 rejects (I0, I1, I4, I6, I8, I13) and kept the default for a bad I; the selftests chained onto the timer, keyboard or COM1 vector | REAL | 3c63e6d6: `blasterIrqAllowed()` mirrors SDL3; `irqSet`/`portSet` and `sdlWouldOpen()` (valid A, I and a D or H, as SDL3 needs); both selftests hook nothing unless SDL3 opens the card. Test: SDL3's rule rewritten from SDL_dosaudio_sb.c over irq -1..17, ten rejected strings (including `I5 I0 D1`), ten accepted lines whose vector is never 8, 9 (but I2), 0x0C, 0x0E, 0x70, 0x75; mutations (reserved IRQs allowed, `sdlWouldOpen` always true) red (26 and 15 failures). DOSBox-X mixer selftest: `I1` and `I4` give "no audio device" and hook nothing; `I5 I0 D1` uses IRQ 5. Not run: the pagefault selftest with those strings (same predicate) |
+| 2 `parseHex`/`parseDec` wrapped on more than 32 bits (`A100000220`, `H4294967301`) | REAL | 3c63e6d6: overflow rejected. Test with the two strings and a 64-bit model, 20,000 random numbers for each base; mutation (checks off) red, 30,978 failures |
+| 3 `lockAll` no-block-list fallback reported success when the host took some pages and refused the rest | REAL | d5739c9a: `lockRangeByPages()` counts every refused page. Test: refused pages 3 and 7 of 10 give 8 locked, 2 failed (0 before); mutation red. Not run on a real host |
