@@ -5,7 +5,7 @@ from PIL import Image, ImageChops
 def diff(a,b):
     A=Image.open(a).convert('L').resize((90,50)); B=Image.open(b).convert('L').resize((90,50))
     d=ImageChops.difference(A,B); return sum(d.getdata())/(90*50)
-ref=sys.argv[1]; timeout=float(sys.argv[2]); tmp='/home/thkim/work/tmp/dos-test-qemu/work/_w.png'
+ref=sys.argv[1]; timeout=float(sys.argv[2]); tmp=os.path.join(os.environ.get('QBASE', os.path.expanduser('~/work/tmp/dos-test-qemu')), 'work/_w.png')
 t=time.time()
 while time.time()-t<timeout:
     try: shot(tmp)

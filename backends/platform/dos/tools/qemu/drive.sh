@@ -1,8 +1,8 @@
 #!/bin/bash
 # drive.sh CPU TAG "DOS command" [wait]
-cd ~/work/tmp/dos-test-qemu
+cd ${QBASE:-~/work/tmp/dos-test-qemu}
 cpu=$1; tag=$2; cmd=$3; wait=${4:-60}; shift 4 2>/dev/null
-pkill -f '^qemu-system-i386 -machine' 2>/dev/null; sleep 1
+[ -f work/qemu.pid ] && kill $(cat work/qemu.pid) 2>/dev/null; sleep 1
 cp fd14/FD14LITE.img work/c.img
 setsid nohup ./run-qemu.sh "$cpu" "$@" >work/qemu-$tag.log 2>&1 &
 sleep 5

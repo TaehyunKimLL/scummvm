@@ -1,5 +1,5 @@
 import socket,sys,time,subprocess,os
-sock=os.path.expanduser('~/work/tmp/dos-test-qemu/work/mon.sock')
+sock=os.path.join(os.environ.get('QBASE', os.path.expanduser('~/work/tmp/dos-test-qemu')), 'work/mon.sock')
 def mon(cmd,wait=0.5):
     s=socket.socket(socket.AF_UNIX); s.connect(sock); s.settimeout(2)
     try: s.recv(4096)
@@ -13,7 +13,7 @@ def shot(png):
     from PIL import Image
     Image.open(ppm).save(png); os.remove(ppm)
 def keys(text):
-    m={' ':'spc','\n':'ret','.':'dot','\\':'backslash','/':'slash','-':'minus','=':'equal',':':'shift-semicolon',',':'comma','_':'shift-minus'}
+    m={' ':'spc','\n':'ret','.':'dot','\\':'backslash','/':'slash','-':'minus','=':'equal',':':'shift-semicolon',',':'comma','_':'shift-minus','>':'shift-dot','<':'shift-comma','%':'shift-5','*':'shift-8','"':'shift-apostrophe','+':'shift-equal','~':'shift-grave_accent'}
     for ch in text:
         k=m.get(ch, ch.lower() if ch.isalnum() else None)
         if ch.isupper(): k='shift-'+ch.lower()
