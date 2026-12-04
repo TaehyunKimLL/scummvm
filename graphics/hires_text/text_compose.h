@@ -122,9 +122,8 @@ bool useMMX();
 typedef bool (*MMXGate)();
 void setMMXGate(MMXGate gate);
 /**
- * 1 (default): only runs of coverage 0 / 255 are done 4 at a time (skip / store), partial pixels go through the table: the faster
- * one in the DOSBox-X Pentium MMX measurements (mmx notes): blocks of four 0 are skipped and of four 255 stored from the palette,
- * pixel by pixel otherwise. This mode executes no MMX instruction and never touches MMX state.
+ * 1 (default): the faster one in the DOSBox-X Pentium MMX measurements (mmx notes): blocks of four 0 are skipped, any other block goes pixel by pixel (255 stored
+ * from the palette, the rest through the table). This mode executes no MMX instruction and never touches MMX state.
  * 0: vector arithmetic on partial blocks too (the only MMX code, in one function, emms on exit). Both exact.
  */
 void setMMXMode(int mode);

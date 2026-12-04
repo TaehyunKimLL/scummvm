@@ -154,9 +154,10 @@ void updateUse() {
 	g_useMMX = g_wantMMX && probeMMX() && (!g_mmxGate || g_mmxGate());
 }
 
-// Mode 1, "runs": blocks of four zero coverages are skipped and of four 255s stored from the palette; every other block goes
-// pixel by pixel through the table. No MMX instruction, no MMX state: the table calls are plain code. Returns the pixels
-// done (a multiple of 4); the caller finishes the tail.
+// Mode 1, "runs": blocks of four zero coverages are skipped; every other block goes pixel by pixel (255 stored from the palette,
+// the rest through the table). A separate all-255 block store was measured slower in DOSBox-X (random coverage, 26.3 vs
+// 23.1 ms). No MMX instruction, no MMX state: the table calls are plain code. Returns the pixels done (a multiple of 4); the
+// caller finishes the tail.
 int composeBlend16Runs(byte *dst, const PixelFormat &fmt, const byte *index, const byte *coverage, int n, const byte *pal,
                        Blend16 *table) {
 	int lastIndex = -1;
@@ -167,17 +168,6 @@ int composeBlend16Runs(byte *dst, const PixelFormat &fmt, const byte *index, con
 		memcpy(&cov4, coverage + i, 4);
 		if (!cov4)
 			continue;
-		if (cov4 == 0xFFFFFFFFu) {
-			for (int k = 0; k < 4; ++k) {
-				const byte *c = pal + index[i + k] * 3;
-				if (index[i + k] != lastIndex) {
-					lastIndex = index[i + k];
-					solid = (uint16)fmt.RGBToColor(c[0], c[1], c[2]);
-				}
-				WRITE_UINT16(dst + 2 * k, solid);
-			}
-			continue;
-		}
 		for (int k = 0; k < 4; ++k) {
 			const byte cv = coverage[i + k];
 			if (!cv)
