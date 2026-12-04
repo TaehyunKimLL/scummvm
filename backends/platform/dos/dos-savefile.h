@@ -106,7 +106,9 @@ private:
  *     owner's file exists (positive evidence of another owner);
  *   - everything else is allowed: a file with no entry came from outside (copied in) or lost its index write, and any name
  *     that maps to it may use it; the next save by a name enters it in the index (the owner heals it, a different name takes
- *     it over: the residual risk is a copied-in long save being overwritten by a name that maps to it);
+ *     it over). Residual risk: a file with no entry (copied in, or its entry lost to a deleted/cut/torn index or a lost rewrite) can
+ *     be overwritten, removed or moved by any name that maps to it (a long name onto a plain save, a plain name onto a long
+ *     one, the colliding pair, long-extension siblings); an indexed save is never lost to a different name;
  *   - an entry whose file is gone is stale and is replaced by the next save of that DOS name;
  *   - one index write per change (the entry and the rest of the index together), and entries are validated on reading
  *     (dosPattern(engine) must be the DOS name): a torn or corrupt line is dropped, a missing index is just empty, and old
