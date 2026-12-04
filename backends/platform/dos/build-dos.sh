@@ -1,6 +1,6 @@
 #!/bin/bash
 # Configure and build one DOS executable out of tree.
-# Usage: backends/platform/dos/build-dos.sh [sci|scumm|agi|bench|play|stage] BUILD_DIR [extra configure args]
+# Usage: backends/platform/dos/build-dos.sh [sci|scumm|agi|bench|mmxbench|play|stage] BUILD_DIR [extra configure args]
 #   sci:   engines/sci (not sci32)                                   -> BUILD_DIR/scummvm.exe (SCI.EXE)
 #   scumm: engines/scumm (not scumm_7_8, he), FLAC + Tremor          -> BUILD_DIR/scummvm.exe (SCUMM.EXE)
 #   agi:   engines/agi                                               -> BUILD_DIR/scummvm.exe (AGI.EXE)
@@ -17,7 +17,7 @@
 set -e
 edition=sci
 case "$1" in
-	sci|scumm|agi|bench|play|stage) edition="$1"; shift ;;
+	sci|scumm|agi|bench|mmxbench|play|stage) edition="$1"; shift ;;
 esac
 source ~/opt/dos-dev/env.sh
 src="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -61,6 +61,23 @@ if [ "$edition" = play ]; then
 	"$src/backends/platform/dos/launcher/build-play.sh" "$out/PLAY.EXE"
 	exit 0
 fi
+if [ "$edition" = mmxbench ]; then
+	if [ ! -f "$out/config.mk" ] || [ ! -f "$out/graphics/hires_text/text_compose.o" ]; then
+		echo "build-dos.sh: mmxbench needs a built sci edition in $out (build-dos.sh sci $out first)" >&2
+		exit 1
+	fi
+	cd "$out"
+	cat > mmxbench.mk <<MK
+include config.mk
+MMXB.EXE: $src/backends/platform/dos/tools/mmxbench.cpp graphics/hires_text/text_compose.o
+	\$(CXX) -DHAVE_CONFIG_H \$(DEFINES) -I$src -I. \$(INCLUDES) \$(CPPFLAGS) \$(CXXFLAGS) -O2 -o \$@ \$^ -Wl,-u,__npxsetup -lemu
+MK
+	# Bring the object up to date with the main Makefile (its dependency files know text_compose.cpp and its headers).
+	make graphics/hires_text/text_compose.o
+	make -f mmxbench.mk MMXB.EXE
+	echo "build-dos.sh: $out/MMXB.EXE built."
+	exit 0
+fi
 if [ "$edition" = bench ]; then
 	if [ ! -f "$out/config.mk" ] || [ ! -f "$out/graphics/hires_text/text_compose.o" ]; then
 		echo "build-dos.sh: bench needs a built sci edition in $out (build-dos.sh sci $out first)" >&2
@@ -72,6 +89,8 @@ include config.mk
 BLEND.EXE: $src/backends/platform/dos/tools/blendbench.cpp graphics/hires_text/text_compose.o
 	\$(CXX) -DHAVE_CONFIG_H \$(DEFINES) -I$src -I. \$(INCLUDES) \$(CPPFLAGS) \$(CXXFLAGS) -O2 -o \$@ \$^
 MK
+	# Bring the object up to date with the main Makefile (its dependency files know text_compose.cpp and its headers).
+	make graphics/hires_text/text_compose.o
 	make -f bench.mk BLEND.EXE
 	echo "build-dos.sh: $out/BLEND.EXE built."
 	exit 0

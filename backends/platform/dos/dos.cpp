@@ -55,6 +55,7 @@
 #include "backends/platform/dos/dos-silence.h"
 #include "backends/platform/dos/blaster.h"
 #include "common/textconsole.h"
+#include "graphics/hires_text/text_compose.h"
 #include "backends/fs/posix/posix-fs-factory.h"
 #include "backends/mutex/dos/dos-mutex.h"
 #include "backends/platform/dos/dos-savefile.h"
@@ -184,7 +185,13 @@ static void SDLCALL sdlLog(void *, int, SDL_LogPriority, const char *message) {
 	g_system->logMessage(LogMessageType::kInfo, Common::String::format("SDL: %s\n", message).c_str());
 }
 
+// MMX instructions fault with the FPU emulated (CR0.EM): the hi-res text composite may use them only with an x87 present.
+static bool mmxAllowed() {
+	return !DOS::fpuEmulated();
+}
+
 void OSystem_DOS::initBackend() {
+	Graphics::TextCompose::setMMXGate(mmxAllowed);
 	logMessage(LogMessageType::kInfo, Common::String::format(
 		"DOS: %s %s\n", DOS::exeName(), gScummVMFullVersion).c_str());
 	logMessage(LogMessageType::kInfo, Common::String::format(
