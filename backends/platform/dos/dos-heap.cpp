@@ -129,6 +129,23 @@ bool lockLarge(const LargeHeader *h) {
 	return __dpmi_lock_linear_region(&m) == 0;
 }
 
+// Returns a block to the DPMI host; one that lockAll() locked is unlocked first (a block that stays locked after its free
+// leaks the host's lock state on hosts that count locks).
+void freeBlockOf(const LargeHeader *h, uint32 handle) {
+	if (g_lockLarge) {
+		__dpmi_meminfo m;
+		m.handle = 0;
+		m.address = h->linear;
+		m.size = h->blockSize;
+		__dpmi_unlock_linear_region(&m);
+	}
+	__dpmi_free_memory(handle);
+}
+
+void freeBlock(const LargeHeader *h) {
+	freeBlockOf(h, h->handle);
+}
+
 // The DPMI host is not re-entrant: a timer proc (the IRQ0 handler) that allocated or freed a block while the main thread
 // was inside a DPMI call would corrupt it. In the handler an allocation takes the sbrk heap instead and a free is
 // queued; the next large call made outside the handler returns the queued blocks.
@@ -149,7 +166,7 @@ void releasePending() {
 		heapUnlock(f);
 		if (!h)
 			return;
-		__dpmi_free_memory(h->handle);
+		freeBlock(h);
 	}
 }
 
@@ -208,7 +225,7 @@ void largeFree(LargeHeader *h) {
 	heapUnlock(f);
 	if (deferred)
 		return;
-	__dpmi_free_memory(handle);
+	freeBlockOf(h, handle);
 	if (g_pendingFree)
 		releasePending();
 }

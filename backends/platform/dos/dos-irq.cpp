@@ -232,6 +232,9 @@ bool lockAll(const char *why) {
 			for (uintptr a = kImageStart; a < top; a += kPage)
 				if (lockLinear(a, kPage))
 					lockedBytes += kPage;
+			// Not one page took: that is a failure, not a heap of no one's pages (else lockAll() would claim success).
+			if (!lockedBytes)
+				failedBytes = top - kImageStart;
 		}
 	}
 	uint32 largeBlocks, largeBytes;
