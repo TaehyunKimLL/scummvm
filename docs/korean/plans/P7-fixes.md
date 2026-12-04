@@ -121,3 +121,13 @@ Triage of the rest of the recommended list (not done this round, with reasons):
 | `.\PLAY.EXE` from the home folder | VERIFIED-HOST | `.`/`..` segments normalised in `absolutePath`/`samePath`; model test: 5,000 random paths (inserting `Z/..` changes nothing, idempotent) |
 | `--language` without --path/GAMES\ID | VERIFIED-HOST | `languageSearchPath()` falls back to the target's `path=` of the pack INI |
 | `DOS_AllocatePageBlock` nearptr failure | FIXED-BY-READING | unlock, free, NULL |
+
+# Round 6
+
+| Finding | Status | Evidence |
+|---|---|---|
+| D1: collision guard refused own saves with the index lost | VERIFIED-HOST + EMULATOR | `#end` marker; guards only while the index is complete (marker read, or folder empty at first look, which starts the empty index with the first save); an incomplete index is rewritten without the marker. Tests: index deleted / cut to 10 bytes / torn before the marker: 5 of 5 own saves reload, resave, remove; 3000-operation random model over a real colliding pair, a plain short save and other names: 0 wrong loads, lost saves, overwrites or refusals. Mutations (guards off, completeness always true, marker ignored) red. DOSBox-X: `kq1-rgb565` save writes `SAVEIDX.TXT` ending `#end`, new session lists 한글 |
+| P1: ownership only enforced in save | VERIFIED-HOST | load, raw open, exists, remove, rename, copy refuse a colliding name, also against an unindexed plain 8.3 save; test with a real pair; mutation red |
+| D2: INI path= resolved against the pack | FIXED-HOST | resolved against the home (the engine runs there); test |
+| D3: signal handler masked default channel 1 | VERIFIED-HOST | `BlasterConfig.dmaSet`; the handler masks only with a D token |
+| D4: i486 codecs overwrote the shipped folder | FIXED-BY-READING + run | `codecs-dos-i486` folder, `MARCH.TXT` stamp, scumm edition refuses codecs of another march (run: a 486 scumm build with no 486 codecs stops with the message; the Pentium build still builds) |
