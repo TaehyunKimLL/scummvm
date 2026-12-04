@@ -58,7 +58,7 @@ struct HaltState {
 	bool halt(const char *why) {
 		if (halted)
 			return false;
-		Common::strlcpy(reason, text, kReasonSize);
+		Common::strlcpy(reason, why, kReasonSize);
 		halted = true;
 		return true;
 	}
