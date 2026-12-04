@@ -63,6 +63,7 @@ public:
 
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
 	void reflowLayout() override;
+	int runModal() override;
 
 private:
 	const char *_url;

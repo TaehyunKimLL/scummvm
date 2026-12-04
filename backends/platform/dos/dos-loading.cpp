@@ -38,6 +38,7 @@
 
 #include "backends/platform/dos/dos-loading.h"
 #include "backends/platform/dos/loading-screen.h"
+#include "backends/platform/dos/popup-text.h"
 #include "backends/timer/dos/dos-timer.h"
 #include "common/system.h"
 #include "common/timer.h"
@@ -61,6 +62,9 @@ static int g_savedStdout = -1;
 static void (*g_hook)(void *) = nullptr;
 static void *g_hookParam = nullptr;
 static bool g_inHook = false;
+static bool g_popup = false;
+static Common::String g_popupText;
+static Common::StringArray g_popupLabels;
 
 // The text screen: 80x25, colour text memory at B800h, page 0.
 static const int kCols = 80;
@@ -379,6 +383,7 @@ void finish(const char *why) {
 	g_progress.enter(kLoadDone, t);
 	g_stage = kStageOff;
 	g_halted = false;
+	g_popup = false;
 	g_hook = nullptr;
 	if (g_system)
 		g_system->logMessage(LogMessageType::kInfo, Common::String::format(
@@ -426,6 +431,71 @@ void halt(const char *reason) {
 
 bool halted() {
 	return g_stage != kStageOff && g_halted;
+}
+
+// The pop-up box in text memory: ASCII border, white on blue, centered.
+static void drawTextPopup() {
+	const PopupLines lines = popupLines(g_popupText, g_popupLabels, kCols - 8, 21);
+	uint inner = 24;
+	for (uint i = 0; i < lines.size(); ++i)
+		inner = MAX<uint>(inner, lines[i].size());
+	const int w = inner + 4, h = lines.size() + 2;
+	const int left = (kCols - w) / 2, top = MAX(0, (25 - h) / 2);
+	const uint32 flags = cli();
+	for (int r = 0; r < h; ++r) {
+		for (int c = 0; c < w; ++c) {
+			const bool edgeV = c == 0 || c == w - 1, edgeH = r == 0 || r == h - 1;
+			byte ch = ' ';
+			if (edgeV && edgeH)
+				ch = '+';
+			else if (edgeH)
+				ch = '-';
+			else if (edgeV)
+				ch = '|';
+			else if (c >= 2 && c - 2 < (int)lines[r - 1].size())
+				ch = (byte)lines[r - 1][c - 2];
+			poke(top + r, left + c, ch, 0x1F);
+		}
+	}
+	restoreFlags(flags);
+}
+
+bool popupBegin(const Common::String &text, const Common::StringArray &labels) {
+	if (g_stage == kStageOff)
+		return false;
+	g_popupText = text;
+	g_popupLabels = labels;
+	g_popup = true;
+	g_halted = true;	// the bar stops, keys are for the pop-up
+	if (g_stage == kStageText) {
+		drawTextScreen();
+		drawTextPopup();
+	}
+	return true;
+}
+
+void popupEnd() {
+	if (!g_popup)
+		return;
+	g_popup = false;
+	g_halted = false;
+	g_popup = false;
+	g_popupText.clear();
+	g_popupLabels.clear();
+	if (g_stage == kStageText)
+		drawTextScreen();
+}
+
+bool popupActive() {
+	return g_stage != kStageOff && g_popup;
+}
+
+const Common::String &popupText() {
+	return g_popupText;
+}
+
+const Common::StringArray &popupLabels() {
+	return g_popupLabels;
 }
 
 const char *haltLine(int line) {

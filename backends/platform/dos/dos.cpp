@@ -52,6 +52,8 @@
 #include "backends/platform/dos/dos-irq.h"
 #include "backends/platform/dos/dos-memory.h"
 #include "backends/platform/dos/dos-loading.h"
+#include "backends/platform/dos/dos-popup.h"
+#include "backends/platform/dos/popup-text.h"
 #include "backends/platform/dos/dos-silence.h"
 #include "backends/platform/dos/blaster.h"
 #include "common/textconsole.h"
@@ -151,7 +153,10 @@ void logMemInfo(const char *phase) {
 
 }
 
+static OSystem_DOS *g_dosSystem = nullptr;
+
 OSystem_DOS::OSystem_DOS() : _eventSource(nullptr), _nullMixer(nullptr), _statsLogMs(0), _statsNextMs(0) {
+	g_dosSystem = this;
 	// Runs after the timer's teardown (registered later, run earlier).
 	atexit(flushDeferredLogAtExit);
 	_fsFactory = new POSIXFilesystemFactory();
@@ -909,6 +914,47 @@ void OSystem_DOS::setWindowCaption(const Common::U32String &caption) {
 	}
 	DOS::Loading::setTitle(name);
 	DOS::Loading::enter(DOS::kLoadEngine);
+}
+
+int OSystem_DOS::popupModal(const Common::String &text, const Common::StringArray &buttons) {
+	if (DOS::Loading::stage() == DOS::Loading::kStageOff)
+		return -1;
+	// The same OK-only notice (the CD audio one, say) twice in a run is one too many.
+	static Common::StringArray seen;
+	if (buttons.size() <= 1) {
+		for (uint i = 0; i < seen.size(); ++i)
+			if (seen[i] == text)
+				return 0;
+	}
+	if (!DOS::Loading::popupBegin(text, buttons))
+		return -1;
+	if (buttons.size() <= 1)
+		seen.push_back(text);
+	debug("DOS: dialog before the game's mode, shown on the loading screen: %s", text.c_str());
+	DosGraphicsManager *gfx = (DosGraphicsManager *)_graphicsManager;
+	gfx->loadingHalted();
+	int choice = -1;
+	while (choice < 0) {
+		Common::Event e;
+		if (!pollEvent(e)) {
+			delayMillis(10);
+			continue;
+		}
+		if (e.type == Common::EVENT_KEYDOWN) {
+			choice = DOS::popupKeyChoice(buttons, e.kbd.keycode, e.kbd.ascii);
+		} else if (e.type == Common::EVENT_QUIT || e.type == Common::EVENT_RETURN_TO_LAUNCHER) {
+			// Not ours to swallow: the event manager sees it again. Cancel.
+			_eventManager->pushEvent(e);
+			choice = buttons.size() ? (int)buttons.size() - 1 : 0;
+		}
+	}
+	DOS::Loading::popupEnd();
+	gfx->loadingHalted();
+	return choice;
+}
+
+int DOS::popupModal(const Common::String &text, const Common::StringArray &buttons) {
+	return g_dosSystem ? g_dosSystem->popupModal(text, buttons) : -1;
 }
 
 Common::MutexInternal *OSystem_DOS::createMutex() {

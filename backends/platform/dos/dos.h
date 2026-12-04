@@ -83,6 +83,9 @@ public:
 	void engineDone() override;
 	void setWindowCaption(const Common::U32String &caption) override;
 
+	/** See DOS::popupModal(). */
+	int popupModal(const Common::String &text, const Common::StringArray &buttons);
+
 	void quit() override;
 	void fatalError() override;
 

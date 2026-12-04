@@ -24,6 +24,7 @@
 
 #include "backends/platform/dos/loading-progress.h"
 #include "common/str.h"
+#include "common/str-array.h"
 
 namespace Common {
 class TimerManager;
@@ -99,6 +100,20 @@ void finish(const char *why);
 void halt(const char *reason);
 bool halted();
 const char *haltLine(int line);
+
+/**
+ * A modal pop-up with the text of a GUI dialog that was requested before
+ * the overlay works (see popup-text.h and OSystem_DOS::popupModal()): the
+ * halt lines are replaced by a box with @p text (wrapped, ASCII) and the
+ * choice @p labels. Draws it in the text stage; DosGraphicsManager draws it
+ * in the graphics stage (popupActive()). False when there is no loading
+ * screen. Only popupEnd() takes it down again, and with it a halt.
+ */
+bool popupBegin(const Common::String &text, const Common::StringArray &labels);
+void popupEnd();
+bool popupActive();
+const Common::String &popupText();
+const Common::StringArray &popupLabels();
 
 /**
  * A warning or error being logged (any context: copied, nothing

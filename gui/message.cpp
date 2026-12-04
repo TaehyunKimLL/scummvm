@@ -27,6 +27,10 @@
 #include "gui/ThemeEval.h"
 #include "gui/widget.h"
 
+#ifdef DOS_DJGPP
+#include "backends/platform/dos/dos-popup.h"
+#endif
+
 namespace GUI {
 
 enum {
@@ -150,6 +154,29 @@ void MessageDialog::reflowLayout() {
 		_extraMessage->setPos(10, curY);
 		_extraMessage->setSize(maxlineWidth, kLineHeight);
 	}
+}
+
+int MessageDialog::runModal() {
+#ifdef DOS_DJGPP
+	// DOS, before the game's mode: no overlay yet, so the text goes on the
+	// loading screen and the key chosen there is the button clicked.
+	Common::StringArray labels;
+	for (uint i = 0; i < _buttons.size(); ++i)
+		labels.push_back(_buttons[i]->getLabel().encode());
+	Common::String text = _message.encode();
+	if (_extraMessage && !_extraMessage->getLabel().empty())
+		text += "\n\n" + _extraMessage->getLabel().encode();
+	const int choice = DOS::popupModal(text, labels);
+	if (choice >= 0) {
+		if (_buttons.empty())
+			return kMessageOK;
+		const uint32 cmd = _buttons[choice]->getCmd();
+		if (cmd == kDefaultCmd || _url)
+			return kMessageOK;
+		return kMessageAlt + cmd - kAltCmd;
+	}
+#endif
+	return Dialog::runModal();
 }
 
 MessageDialog::MessageDialog(const Common::U32String &message)
