@@ -67,7 +67,7 @@ the simplest, so it is the default. Gain about 17 % (runs) and 5 % (vector) in t
   `pentium`: mmx_cpuid=0, scalar only, gate_ok=1, equal=1 (27.75 / 27.87 ms; the rgb555 covered count differs by a few pixels
   because the random stream is also consumed by the MMX checks on the other CPU). **Refusing gate**: `pentium_mmx` with
   `SET 387=N` (software x87, `_8087 == 0`, libemu): mmx_cpuid=1, mmx_used=0, gate_ok=1, scalar 27.75 / 27.87 ms: MMX is present
-  but refused, MMXB runs. DOSBox-X's own `fpu = false` still ends with an empty output file (no result; see below).
+  but refused, MMXB runs. DOSBox-X's own `fpu = false` is **not** a valid emulated-FPU test: a minimal -lemu program computes 1.5*2 as 1 there (independent check), and MMXB leaves an empty output file; `SET 387=N` is the valid one.
 
 ## UNVERIFIED-ON-HARDWARE
 
@@ -75,7 +75,6 @@ the simplest, so it is the default. Gain about 17 % (runs) and 5 % (vector) in t
   `pmullw` latencies, unaligned 8-byte accesses (dst is only 2-byte aligned) and cache effects are not modelled.
 - EMMS cost and the FPU/MMX mode switch with a real FPU user in between: only exercised by the -m32 x87 check on a host CPU.
 - The gate with a CR0.EM-trapped FPU: covered by the fake-hook unit test and by the `SET 387=N` DOSBox-X run (gate refuses, MMXB
-  completes with libemu). A DOSBox-X `fpu = false` run (cputype pentium_mmx and pentium) leaves an empty output file even with
-  libemu linked; I did not find out whether that is the emulator trap not being installed under CWSDPMI/DOSBox-X or something else.
+  completes with libemu). A DOSBox-X `fpu = false` run is not a valid test (the emulator miscomputes there, see Verification); `SET 387=N` is.
 - A CPU that reports the MMX bit but traps (an emulator with a broken CR0.EM): not tested.
 - The engine does not enable MMX; whether to call `setUseMMX(true)` at start-up on DOS is open until a hardware measurement.
