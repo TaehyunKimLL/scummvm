@@ -72,6 +72,8 @@ include config.mk
 MMXB.EXE: $src/backends/platform/dos/tools/mmxbench.cpp graphics/hires_text/text_compose.o
 	\$(CXX) -DHAVE_CONFIG_H \$(DEFINES) -I$src -I. \$(INCLUDES) \$(CPPFLAGS) \$(CXXFLAGS) -O2 -o \$@ \$^ -Wl,-u,__npxsetup -lemu
 MK
+	# Bring the object up to date with the main Makefile (its dependency files know text_compose.cpp and its headers).
+	make graphics/hires_text/text_compose.o
 	make -f mmxbench.mk MMXB.EXE
 	echo "build-dos.sh: $out/MMXB.EXE built."
 	exit 0
@@ -87,6 +89,8 @@ include config.mk
 BLEND.EXE: $src/backends/platform/dos/tools/blendbench.cpp graphics/hires_text/text_compose.o
 	\$(CXX) -DHAVE_CONFIG_H \$(DEFINES) -I$src -I. \$(INCLUDES) \$(CPPFLAGS) \$(CXXFLAGS) -O2 -o \$@ \$^
 MK
+	# Bring the object up to date with the main Makefile (its dependency files know text_compose.cpp and its headers).
+	make graphics/hires_text/text_compose.o
 	make -f bench.mk BLEND.EXE
 	echo "build-dos.sh: $out/BLEND.EXE built."
 	exit 0
