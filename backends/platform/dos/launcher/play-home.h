@@ -120,6 +120,10 @@ inline std::string normalizePath(const std::string &p) {
 	std::string r = prefix + (rooted ? "/" : "");
 	for (size_t k = 0; k < out.size(); ++k)
 		r += (k ? "/" : "") + out[k];
+	if (r.empty())
+		return ".";	// "A/.." and "." are the current directory, not nothing
+	if (r == prefix)
+		return prefix + ".";	// "C:" with everything cancelled: drive C's current directory
 	return r;
 }
 
@@ -142,7 +146,7 @@ inline std::string absolutePath(const std::string &cwd, const char *p, DriveCwdF
 		if (base.empty())
 			return normalizePath(Detail::slashed(p));
 		if (!p[2])
-			return Detail::slashed(base);
+			return normalizePath(Detail::slashed(base));
 		if (!Detail::isSep(Detail::lastChar(base)))
 			base += '/';
 		return normalizePath(Detail::slashed(base + (p + 2)));
@@ -152,7 +156,7 @@ inline std::string absolutePath(const std::string &cwd, const char *p, DriveCwdF
 		return normalizePath(Detail::slashed(Detail::hasDrive(cwd.c_str()) ? cwd.substr(0, 2) + p : std::string(p)));
 	}
 	if (cwd.empty())
-		return p;
+		return normalizePath(Detail::slashed(p));
 	std::string base = cwd;
 	if (!Detail::isSep(Detail::lastChar(base)))
 		base += '/';
@@ -161,12 +165,15 @@ inline std::string absolutePath(const std::string &cwd, const char *p, DriveCwdF
 
 /** Two directory names for the same place, ignoring case, separator style and a trailing separator. */
 inline bool samePath(const std::string &a, const std::string &b) {
+	if (a.empty() || b.empty())
+		return a.empty() && b.empty();	// an empty name is no place (normalising it would make it ".")
 	std::string x[2] = { Detail::upper(normalizePath(Detail::slashed(a))), Detail::upper(normalizePath(Detail::slashed(b))) };
 	for (int k = 0; k < 2; ++k) {
 		for (size_t i = 0; i < x[k].size(); ++i)
 			if (x[k][i] == '/')
 				x[k][i] = '\\';
-		while (!x[k].empty() && x[k][x[k].size() - 1] == '\\')
+		// trailing separators go, except a drive root's ("C:\\" is the root, "C:" is drive C's current directory) or a lone "\\"
+		while (x[k].size() > 1 && x[k][x[k].size() - 1] == '\\' && !(x[k].size() == 3 && x[k][1] == ':'))
 			x[k].erase(x[k].size() - 1);
 	}
 	return x[0] == x[1];

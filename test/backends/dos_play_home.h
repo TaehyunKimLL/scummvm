@@ -381,4 +381,18 @@ public:
 			TS_ASSERT_EQUALS(Play::normalizePath(Play::normalizePath(withDots)), Play::normalizePath(withDots));
 		}
 	}
+
+	void test_dot_and_root_edge_cases() {
+		TS_ASSERT_EQUALS(Play::normalizePath("."), ".");
+		TS_ASSERT_EQUALS(Play::normalizePath("A/.."), ".");
+		TS_ASSERT_EQUALS(Play::normalizePath("C:/"), "C:/");
+		TS_ASSERT(!Play::samePath(".", ""));
+		TS_ASSERT(!Play::samePath("A/..", ""));
+		TS_ASSERT(Play::samePath(".", "A/.."));
+		TS_ASSERT(!Play::samePath("C:\\", "C:"));	// the root is not drive C's current directory
+		TS_ASSERT(Play::samePath("C:\\", "c:/"));
+		TS_ASSERT(Play::samePath("C:/X/", "c:\\x"));
+		TS_ASSERT_EQUALS(Play::absolutePath("", "A\\..\\B"), "B");	// no cwd: still normalised and slashed
+		TS_ASSERT_EQUALS(Play::absolutePath("C:/X", "D:"), "D:.");	// bare drive, no known cwd of D: normalised
+	}
 };
