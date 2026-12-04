@@ -37,6 +37,8 @@ class DosPopupTestSuite : public CxxTest::TestSuite {
 		return DOS::popupKeyChoice(l, k, ascii);
 	}
 
+	static Common::StringArray none() { return Common::StringArray(); }
+
 public:
 	void test_wrap_fits_the_columns() {
 		const DOS::PopupLines l = DOS::popupWrap("the quick brown fox jumps over the lazy dog", 16);
@@ -246,7 +248,7 @@ public:
 
 	void test_popup_without_a_halt_leaves_none() {
 		DOS::HaltState h;
-		h.popupBegin();
+		h.popupBegin("t", none());
 		TS_ASSERT(h.halted && h.popup);
 		TS_ASSERT(h.popupEnd());
 		TS_ASSERT(!h.halted && !h.popup);
@@ -257,7 +259,7 @@ public:
 		// The engine failed before its first frame (halted, with a reason), then its error dialog.
 		DOS::HaltState h;
 		TS_ASSERT(h.halt("Stopped: no game data"));
-		h.popupBegin();
+		h.popupBegin("t", none());
 		TS_ASSERT(h.halted && h.popup);
 		TS_ASSERT(!h.halt("Stopped: other"));	// a halt during the pop-up changes nothing
 		TS_ASSERT_EQUALS(Common::String(h.reason), "Stopped: no game data");
@@ -271,7 +273,7 @@ public:
 	void test_halt_then_reset() {
 		DOS::HaltState h;
 		h.halt("x");
-		h.popupBegin();
+		h.popupBegin("t", none());
 		h.reset();
 		TS_ASSERT(!h.halted && !h.popup && !h.savedHalted);
 		TS_ASSERT(h.halt("y"));
@@ -280,16 +282,35 @@ public:
 	void test_nested_begin_keeps_the_first_save() {
 		DOS::HaltState h;
 		h.halt("r");
-		h.popupBegin();
-		h.popupBegin();
+		h.popupBegin("t", none());
+		h.popupBegin("t", none());
 		h.popupEnd();
 		TS_ASSERT(h.halted);
 		TS_ASSERT_EQUALS(Common::String(h.reason), "r");
 		// Without a halt: the second begin must not take the pop-up's own halted flag for a halt.
 		DOS::HaltState g;
-		g.popupBegin();
-		g.popupBegin();
+		g.popupBegin("t", none());
+		g.popupBegin("t", none());
 		g.popupEnd();
 		TS_ASSERT(!g.halted);
+	}
+
+	void test_nested_begin_is_refused_and_keeps_the_open_popup() {
+		DOS::HaltState h;
+		Common::StringArray first = btns("OK"), second = btns("Yes", "No");
+		TS_ASSERT(h.popupBegin("outer", first));
+		TS_ASSERT(!h.popupBegin("inner", second));
+		TS_ASSERT_EQUALS(h.text, "outer");
+		TS_ASSERT_EQUALS(h.labels.size(), 1u);
+		TS_ASSERT_EQUALS(h.labels[0], "OK");
+		TS_ASSERT(h.popup && h.halted);
+		// The outer one closes it for good: the state is clean.
+		TS_ASSERT(h.popupEnd());
+		TS_ASSERT(!h.popup && !h.halted);
+		TS_ASSERT(h.text.empty() && h.labels.empty());
+		TS_ASSERT(!h.popupEnd());
+		// And it can open again.
+		TS_ASSERT(h.popupBegin("next", second));
+		TS_ASSERT_EQUALS(h.labels.size(), 2u);
 	}
 };

@@ -861,7 +861,7 @@ void pagefaultSelftestStop() {
 } // End of namespace DOS
 
 bool OSystem_DOS::pollEvent(Common::Event &event) {
-	if (_popupSelftest && DOS::Loading::stage() == DOS::Loading::kStageGraphics) {
+	if (_popupSelftest && DOS::Loading::stage() == DOS::Loading::kStageGraphics && !DOS::Loading::popupActive()) {
 		const int n = _popupSelftest;
 		_popupSelftest = 0;
 		popupSelftest(n);
@@ -940,8 +940,8 @@ void OSystem_DOS::setWindowCaption(const Common::U32String &caption) {
 }
 
 int OSystem_DOS::popupModal(const Common::String &text, const Common::StringArray &buttons) {
-	if (DOS::Loading::stage() == DOS::Loading::kStageOff)
-		return -1;
+	if (DOS::Loading::stage() == DOS::Loading::kStageOff || DOS::Loading::popupActive())
+		return -1;	// no loading screen, or a pop-up is open: the normal path
 	// The same OK-only notice (the CD audio one, say) twice in a run is one too many.
 	if (buttons.size() <= 1 && DOS::Loading::popupSeenBefore(text))
 		return 0;

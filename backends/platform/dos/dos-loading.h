@@ -107,7 +107,8 @@ const char *haltLine(int line);
  * halt lines are replaced by a box with @p text (wrapped, ASCII) and the
  * choice @p labels. Draws it in the text stage; DosGraphicsManager draws it
  * in the graphics stage (popupActive()). False when there is no loading
- * screen. Only popupEnd() takes it down again, and with it a halt.
+ * screen, or a pop-up is open already (nothing changes: the open one stays and the
+ * caller takes the old path). Only popupEnd() takes it down again, and with it a halt.
  */
 bool popupBegin(const Common::String &text, const Common::StringArray &labels);
 void popupEnd();

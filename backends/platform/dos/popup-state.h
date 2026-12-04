@@ -24,6 +24,7 @@
 
 #include "common/scummsys.h"
 #include "common/str.h"
+#include "common/str-array.h"
 
 namespace DOS {
 
@@ -41,12 +42,16 @@ struct HaltState {
 	char reason[kReasonSize];
 	bool savedHalted;
 	char savedReason[kReasonSize];
+	Common::String text;	///< the open pop-up's text
+	Common::StringArray labels;	///< and its buttons
 
 	HaltState() { reset(); }
 
 	void reset() {
 		halted = popup = savedHalted = false;
 		reason[0] = savedReason[0] = '\0';
+		text.clear();
+		labels.clear();
 	}
 
 	/** Stops with @p text as the reason; false (nothing changed) when already stopped. */
@@ -58,14 +63,20 @@ struct HaltState {
 		return true;
 	}
 
-	/** A pop-up opens: the halt (if any) is kept aside, the screen is halted. */
-	void popupBegin() {
+	/**
+	 * A pop-up opens: the halt (if any) is kept aside, the screen is halted.
+	 * False, with nothing changed (not the text, not the saved halt), when one is open already.
+	 */
+	bool popupBegin(const Common::String &t, const Common::StringArray &l) {
 		if (popup)
-			return;
+			return false;
 		savedHalted = halted;
 		Common::strlcpy(savedReason, reason, kReasonSize);
+		text = t;
+		labels = l;
 		popup = true;
 		halted = true;
+		return true;
 	}
 
 	/** The pop-up closes: the halt as it was before comes back. False when none was open. */
@@ -76,6 +87,8 @@ struct HaltState {
 		Common::strlcpy(reason, savedReason, kReasonSize);
 		halted = savedHalted;
 		savedHalted = false;
+		text.clear();
+		labels.clear();
 		return true;
 	}
 };

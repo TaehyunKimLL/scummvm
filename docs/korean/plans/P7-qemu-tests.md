@@ -298,3 +298,8 @@ Branch `ko/dos-popup` (worktree `~/work/scummvm-2026.4-korean-popup`), from `ko-
   Re-check after the fixes: Loom `qemu-popup-loom2-pentium2-a/b/c.png` (pop-up, then the Korean level menu), KQ1 `qemu-popup-kq1-2-pentium2-a/b/c.png`
   (title menu); first-frame `dpmi_free` KQ1 5440 KB (start 8596), Loom 6144 KB; irqcheck clean (timer 1316 bytes, 2 indirect exits).
 - Mutations of the new tests (all red): popupEnd not restoring the halt, the nested-begin guard removed, CR dropped again.
+- Nested pop-ups: `HaltState::popupBegin(text, labels)` refuses a second begin and changes nothing (text, labels, saved halt);
+  `Loading::popupBegin()` and `OSystem_DOS::popupModal()` then return false/-1 and the caller takes the old path; the self-test hook does not
+  fire while a pop-up is open. QEMU pentium2 LOOMKO with `--set=dos_popup_selftest=11`: the CD-audio pop-up first
+  (`qemu-popup-loom3-st11-pentium2-a.png`), Enter, then the self-test pop-up (`-b.png`, log `popup selftest (1 buttons): choice 0`), Enter, the
+  Korean level menu (`-c.png`); without the option `qemu-popup-loom3-pentium2-a/b/c.png` as before.

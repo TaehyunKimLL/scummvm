@@ -63,8 +63,6 @@ static int g_savedStdout = -1;
 static void (*g_hook)(void *) = nullptr;
 static void *g_hookParam = nullptr;
 static bool g_inHook = false;
-static Common::String g_popupText;
-static Common::StringArray g_popupLabels;
 static Common::StringArray g_popupSeen;	// OK-only texts shown in this run
 
 // The text screen: 80x25, colour text memory at B800h, page 0.
@@ -436,7 +434,7 @@ bool halted() {
 
 // The pop-up box in text memory: ASCII border, white on blue, centered.
 static void drawTextPopup() {
-	const PopupLines lines = popupLines(g_popupText, g_popupLabels, kCols - 8, 21);
+	const PopupLines lines = popupLines(g_hs.text, g_hs.labels, kCols - 8, 21);
 	uint inner = 24;
 	for (uint i = 0; i < lines.size(); ++i)
 		inner = MAX<uint>(inner, lines[i].size());
@@ -472,9 +470,8 @@ static void drawTextHalt() {
 bool popupBegin(const Common::String &text, const Common::StringArray &labels) {
 	if (g_stage == kStageOff)
 		return false;
-	g_popupText = text;
-	g_popupLabels = labels;
-	g_hs.popupBegin();	// the bar stops, keys are for the pop-up
+	if (!g_hs.popupBegin(text, labels))	// the bar stops, keys are for the pop-up
+		return false;	// one is open: its text stays
 	if (g_stage == kStageText) {
 		drawTextScreen();
 		drawTextPopup();
@@ -485,8 +482,6 @@ bool popupBegin(const Common::String &text, const Common::StringArray &labels) {
 void popupEnd() {
 	if (!g_hs.popupEnd())
 		return;
-	g_popupText.clear();
-	g_popupLabels.clear();
 	if (g_stage == kStageText) {
 		drawTextScreen();
 		if (g_hs.halted)
@@ -507,11 +502,11 @@ bool popupActive() {
 }
 
 const Common::String &popupText() {
-	return g_popupText;
+	return g_hs.text;
 }
 
 const Common::StringArray &popupLabels() {
-	return g_popupLabels;
+	return g_hs.labels;
 }
 
 const char *haltLine(int line) {
