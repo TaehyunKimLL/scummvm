@@ -28,6 +28,7 @@
 #include <sys/nearptr.h>
 
 #include "backends/platform/dos/dos-heap.h"
+#include "backends/platform/dos/heap-align.h"
 #include "backends/timer/dos/dos-timer.h"
 
 /*
@@ -91,6 +92,7 @@ struct LargeHeader {
 	uint32 locked;		// this block was locked by us: unlocked before it is freed, whatever g_lockLarge says now
 	uint32 pad[3];		// 48 bytes keep the blocks 16-byte aligned
 };
+static_assert(sizeof(LargeHeader) == 48, "heap-align.h and the 16-byte alignment of a large block assume the 48-byte header");
 const uint32 kMagic = 0x4C524745;	// "LRGE"
 const uint32 kPage = 4096;
 
@@ -354,7 +356,7 @@ void *__wrap_calloc(size_t n, size_t size) {
 
 void *__wrap_memalign(size_t alignment, size_t size) {
 	void *p = nullptr;
-	if (g_largeOk && size >= kLargeBlock && alignment <= sizeof(LargeHeader))
+	if (g_largeOk && size >= kLargeBlock && DOS::largeBlockSatisfies(alignment, sizeof(LargeHeader), kPage))
 		p = largeAlloc(size);
 	if (p)
 		return p;
