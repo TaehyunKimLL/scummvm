@@ -28,9 +28,9 @@ TREMOR_COMMIT=820fb3237ea81af44c9cc468c8b4e20128e3e5ad
 TREMOR_URL=https://gitlab.xiph.org/xiph/tremor/-/archive/$TREMOR_COMMIT/tremor-$TREMOR_COMMIT.tar.gz
 # DOS_MARCH=i486 (build-dos.sh): the codecs a 486 build links are built for the 486 as well.
 case "$DOS_MARCH" in
-	"") CFLAGS_DOS="-O2 -march=i586 -mtune=pentium" ;;
-	i486) CFLAGS_DOS="-O2 -march=i486 -mtune=pentium" ;;
-	*) echo "build-deps.sh: DOS_MARCH is empty or i486" >&2; exit 1 ;;
+"") CFLAGS_DOS="-O2 -march=i586 -mtune=pentium" ;;
+i486) CFLAGS_DOS="-O2 -march=i486 -mtune=pentium" ;;
+*) echo "build-deps.sh: DOS_MARCH is empty or i486" >&2; exit 1 ;;
 esac
 TREMOR_OBJS="block codebook floor0 floor1 info mapping0 mdct registry res012 sharedbook synthesis vorbisfile window"
 
@@ -109,7 +109,8 @@ build_codecs() (
 	# source as libvorbisidec.a; codec_internal.h includes codebook.h.
 	cp "$work/tremor/codec_internal.h" "$work/tremor/codebook.h" "$codecs/include/tremor/"
 	cp "$work/tremor/COPYING" "$codecs/share/licenses/TREMOR.TXT"
-	echo "${DOS_MARCH:-i586}" > "$codecs/MARCH.TXT"	# checked by build-dos.sh scumm
+	# checked by build-dos.sh scumm
+	echo "${DOS_MARCH:-i586}" > "$codecs/MARCH.TXT"
 	ls -l "$codecs/lib"/*.a
 )
 

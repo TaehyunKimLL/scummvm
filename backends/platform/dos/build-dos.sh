@@ -32,8 +32,8 @@ case "$out/" in
 esac
 if [ "$edition" = stage ]; then
 	: "${DOS_BUILD:?build-dos.sh stage: set DOS_BUILD to the folder with the sci, scumm, agi and play builds}"
-	# The codecs are built for one march (build-deps.sh): the 486 ones live in their own folder, and a stamp file (MARCH.TXT; a
-# folder without one is the Pentium build) is checked so that a 486 SCUMM.EXE never links Pentium codecs or the other way.
+	# The codecs are built for one march (build-deps.sh). The 486 ones live in their own folder, and a stamp file (MARCH.TXT;
+# a folder without one is the Pentium build) is checked, so a 486 SCUMM.EXE never links Pentium codecs or the other way.
 codec_march="${DOS_MARCH:-i586}"
 codecs="${DOS_CODECS:-$HOME/opt/codecs-dos${DOS_MARCH:+-$DOS_MARCH}}"
 	for f in sci/scummvm.exe scumm/scummvm.exe agi/scummvm.exe play/PLAY.EXE; do
