@@ -140,20 +140,22 @@ inline BlasterConfig parseBlaster(const char *s) {
 
 		uint32 v = 0;
 		switch (tag) {
+		// A value no Sound Blaster has is ignored (the field keeps its earlier value, as SDL3's reading does for a duplicate
+		// token): a port is 0x200-0x2F0 in steps of 16, an IRQ 0-15, the 8-bit DMA channel 0, 1 or 3, the 16-bit one 5-7.
 		case 'A':
-			if (BlasterDetail::parseHex(digits, v))
+			if (BlasterDetail::parseHex(digits, v) && v >= 0x200 && v <= 0x2F0 && (v & 0xF) == 0)
 				cfg.port = (uint16)v;
 			break;
 		case 'I':
-			if (BlasterDetail::parseDec(digits, v))
+			if (BlasterDetail::parseDec(digits, v) && v <= 15)
 				cfg.irq = (int)v;
 			break;
 		case 'D':
-			if (BlasterDetail::parseDec(digits, v))
+			if (BlasterDetail::parseDec(digits, v) && (v == 0 || v == 1 || v == 3))
 				cfg.dma = (int)v, cfg.dmaSet = true;
 			break;
 		case 'H':
-			if (BlasterDetail::parseDec(digits, v))
+			if (BlasterDetail::parseDec(digits, v) && v >= 5 && v <= 7)
 				cfg.hdma = (int)v;
 			break;
 		case 'P':
@@ -170,6 +172,18 @@ inline BlasterConfig parseBlaster(const char *s) {
 	}
 
 	return cfg;
+}
+
+/**
+ * The PIC line a card's BLASTER IRQ arrives on: IRQ 2 is the slave cascade, cards that say I2 raise IRQ 9 (what SDL3 hooks).
+ */
+inline int blasterIrqLine(int irq) {
+	return irq == 2 ? 9 : irq;
+}
+
+/** The interrupt vector of PIC line @p line (0-15). */
+inline int irqVector(int line) {
+	return line < 8 ? 8 + line : 0x70 + line - 8;
 }
 
 } // End of namespace DOS

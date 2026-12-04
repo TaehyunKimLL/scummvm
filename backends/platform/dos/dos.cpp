@@ -546,7 +546,7 @@ void OSystem_DOS::mixerSelftest() {
 	// back), where under a mutex on the main thread -- interrupts off --
 	// none may come in. Counted in front of SDL3's handler.
 	const DOS::BlasterConfig blaster = DOS::parseBlaster(getenv("BLASTER"));
-	const int sbVector = blaster.irq < 8 ? 8 + blaster.irq : 0x70 + blaster.irq - 8;
+	const int sbVector = DOS::irqVector(DOS::blasterIrqLine(blaster.irq));
 	_go32_dpmi_seginfo sbOld, sbChain;
 	sbChain.pm_offset = (unsigned long)sbIrqCount;
 	sbChain.pm_selector = _go32_my_cs();
@@ -753,7 +753,7 @@ void pagefaultSelftestStart(int kb, int hz) {
 	const char *blasterEnv = getenv("BLASTER");
 	if (blasterEnv) {
 		const DOS::BlasterConfig blaster = DOS::parseBlaster(blasterEnv);
-		t.sbVector = blaster.irq < 8 ? 8 + blaster.irq : 0x70 + blaster.irq - 8;
+		t.sbVector = DOS::irqVector(DOS::blasterIrqLine(blaster.irq));
 		t.sbChain.pm_offset = (unsigned long)sbIrqCount;
 		t.sbChain.pm_selector = _go32_my_cs();
 		lockSelftestIrqCode();
