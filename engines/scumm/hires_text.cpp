@@ -36,7 +36,7 @@ namespace Scumm {
 const char *const ScummHiResText::kDefaultMap = "data:hires_text/maps/korean-default.map";
 
 ScummHiResText::ScummHiResText() : _active(false), _files(nullptr), _ownFiles(false), _faces(nullptr),
-	_target(Graphics::kHiResTargetClut8), _format(Graphics::PixelFormat::createFormatCLUT8()), _coverageWarnings(0), _log(false) {
+	_target(Graphics::kHiResTargetClut8), _format(Graphics::PixelFormat::createFormatCLUT8()), _coverageWarnings(0), _log(false), _guiActive(false), _guiMerge(false), _planeLimit(0) {
 	memset(_palette, 0, sizeof(_palette));
 	memset(_counts, 0, sizeof(_counts));
 }
@@ -183,8 +183,15 @@ bool ScummHiResText::renderGlyph(int id, uint32 cp, const Common::Rect &place, c
 		const int pw = MAX(w, 128), ph = MAX(h, 128);
 		_fgPlane.free();
 		_shadowPlane.free();
-		if (!_fgPlane.create(pw, ph, 1) || !_shadowPlane.create(pw, ph, 1))
+		const bool fgFails = _planeLimit > 0 && pw * ph > _planeLimit; // tests: no memory for the first plane
+		const bool shadowFails = _planeLimit < 0;                       // tests: the first allocated, the second not
+		if (fgFails || !_fgPlane.create(pw, ph, 1) || shadowFails || !_shadowPlane.create(pw, ph, 1)) {
+			// both or none: a later call must not find one plane big enough and the other missing
+			_fgPlane.free();
+			_shadowPlane.free();
+			warning("Hi-res text: no memory for a %dx%d glyph: drawn by the game's font", pw, ph);
 			return false;
+		}
 	}
 	out.reset(clip);
 	out.fgIndex = fgIndex;
@@ -232,6 +239,29 @@ HiResS2::HiResOutput ScummHiResText::getOutput() const {
 	out.format = _format;
 	out.paletteRGB = _palette;
 	return out;
+}
+
+void ScummHiResText::saveForGui(bool merge) {
+	_guiCells = _cells;
+	_guiActive = true;
+	_guiMerge = merge;
+}
+
+bool ScummHiResText::restoreAfterGui() {
+	if (!_guiActive)
+		return false;
+	_cells = _guiCells;
+	_guiCells.clear();
+	_guiActive = _guiMerge = false;
+	_merge.clear();
+	return true;
+}
+
+void ScummHiResText::forgetCells(bool all, int keepScreen) {
+	_cells.clearExcept(all ? -1 : keepScreen);
+	_guiCells.clear();
+	_guiActive = _guiMerge = false;
+	_merge.clear();
 }
 
 byte *ScummHiResText::getStripBuffer(uint32 bytes) {

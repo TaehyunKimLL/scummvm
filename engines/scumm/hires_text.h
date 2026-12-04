@@ -91,10 +91,26 @@ public:
 	bool renderGlyph(int id, uint32 cp, const Common::Rect &place, const Common::Rect &clip, byte fgIndex, int shadowIndex,
 	                 int shadowKind, HiResS2::GlyphLayer &out);
 
+	/** Tests: glyph planes larger than @p pixels fail to allocate; negative: the second plane fails; 0: no limit. */
+	void setPlaneLimitForTests(int pixels) { _planeLimit = pixels; }
+	bool hasPlanes() const { return _fgPlane.exists() && _shadowPlane.exists(); }
+
 	void setPalette(const byte *rgb, int first, int num);
 	const byte *getPaletteRGB() const { return _palette; }
 	HiResS2::HiResOutput getOutput() const;
 	HiResS2::HiResCellStore &getCells() { return _cells; }
+	/**
+	 * An original GUI comes up (saveSurfacesPreGUI()): the cells are kept for restoreAfterGui(); with @p merge the saved
+	 * text shows through the composite where the GUI has not drawn (getMergeBuffer()).
+	 */
+	void saveForGui(bool merge);
+	/** The GUI went: the cells from before it; false when none were kept. */
+	bool restoreAfterGui();
+	bool guiMerge() const { return _guiActive && _guiMerge; }
+	/** The text surface the composite reads while the GUI is up (sized by the caller). */
+	Common::Array<byte> &getMergeBuffer() { return _merge; }
+	/** Room change, load (@p all false: the verb screen's cells stay, they check themselves), restart (@p all). */
+	void forgetCells(bool all, int keepScreen);
 	/** A scratch buffer of at least @p bytes for the composite (kept). */
 	byte *getStripBuffer(uint32 bytes);
 
@@ -124,6 +140,10 @@ private:
 	Graphics::TextPlane _fgPlane, _shadowPlane; ///< scratch: one glyph at scale 1
 	byte _palette[256 * 3];
 	HiResS2::HiResCellStore _cells;
+	HiResS2::HiResCellStore _guiCells;
+	bool _guiActive, _guiMerge;
+	int _planeLimit;
+	Common::Array<byte> _merge;
 	Common::Array<byte> _strip;
 	uint32 _counts[kDestCount];
 };

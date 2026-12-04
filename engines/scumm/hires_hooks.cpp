@@ -43,8 +43,13 @@ void ScummEngine::setupHiResText() {
 	const bool modeOk = _renderMode != Common::kRenderCGA && _renderMode != Common::kRenderCGA_BW &&
 	                    _renderMode != Common::kRenderHercA && _renderMode != Common::kRenderHercG &&
 	                    _renderMode != Common::kRenderEGA;
-	if (!modeOk || !HiResS2::eligible(_game.version, _game.platform, _koreanUtf8, true))
+	if (!modeOk || !HiResS2::eligible(_game.version, _game.platform, _koreanUtf8, true)) {
+		// Say why, once: a Korean target that stays at 1x is otherwise silent.
+		debug(1, "Hi-res text: off (%s)", !_koreanUtf8 ? "not a Korean UTF-8 target" :
+		      (_game.version < 4 || _game.version > 6) ? "SCUMM v4-v6 only" :
+		      !modeOk ? "CGA, EGA or Hercules render mode" : "not a DOS game");
 		return;
+	}
 	ScummHiResText *h = new ScummHiResText();
 	Common::Array<Common::String> notes;
 	const uint32 offered = Graphics::hiResTargetsOffered(_system->getSupportedFormats());
@@ -56,7 +61,7 @@ void ScummEngine::setupHiResText() {
 	}
 	for (uint i = 0; i < notes.size(); ++i)
 		debug(1, "Hi-res text: %s", notes[i].c_str());
-	debug(1, "Hi-res text: %s", _hiResText ? "on, 2x" : "off (korean.fnt at 1x)");
+	debug(1, "Hi-res text: %s", _hiResText ? "on, 2x" : "off (hires_text=false or no map and no face: korean.fnt at 1x)");
 }
 
 bool ScummEngine::hiResInitGraphics(int width, int height) {
@@ -90,9 +95,8 @@ bool ScummEngine::hiResCopyRect(VirtScreen *vs, int srcX, int srcTop, int dstX, 
 	if (!_hiResText || _textSurfaceMultiplier != 2)
 		return false;
 	// Screen transitions (scrollEffect(), dissolveEffect()) send a 1x rect to another place: the same composite, the text
-	// surface of the destination.
-	if (width <= 0 || height <= 0 || srcX < 0 || srcTop < 0 || srcTop + height > vs->h || dstX < 0 || dstY < 0 ||
-	    (dstX + width) * 2 > _textSurface.w || (dstY + height) * 2 > _textSurface.h)
+	// surface of the destination. The rect is cut to the screen's logical width (a padded pitch is not read).
+	if (!HiResS2::clipCopy(srcX, srcTop, dstX, dstY, width, height, vs->w, vs->h, _textSurface.w / 2, _textSurface.h / 2))
 		return true;
 	const int x = dstX, y = dstY, top = srcTop;
 	const HiResS2::HiResOutput out = _hiResText->getOutput();
@@ -105,8 +109,30 @@ bool ScummEngine::hiResCopyRect(VirtScreen *vs, int srcX, int srcTop, int dstX, 
 	s.vsPixels = (const byte *)vs->getBasePtr(0, 0);
 	s.vsPitch = vs->pitch;
 	s.vsW = vs->pitch;
-	s.vsH = vs->h;
+	s.vsH = hiResBufferRows(vs);
 	s.text = (const byte *)_textSurface.getPixels();
+	// An original GUI is up: the text saved before it shows where the GUI has not drawn (upstream stamps it at 1x).
+	const VirtScreen &main = _virtscr[kMainVirtScreen];
+	const bool merge = _hiResText->guiMerge() && _tempTextSurface && _tempMainSurface && main.h;
+	if (merge) {
+		Common::Array<byte> &m = _hiResText->getMergeBuffer();
+		const uint32 bytes = _textSurface.pitch * _textSurface.h;
+		if (m.size() != bytes) {
+			m.resize(bytes);
+			memcpy(m.begin(), _textSurface.getPixels(), bytes);
+			HiResS2::mergeSavedText(m.begin(), _textSurface.pitch, Common::Rect(_textSurface.w, _textSurface.h), _tempTextSurface,
+			                        _textSurface.pitch, (const byte *)main.getBasePtr(main.xstart, 0), main.pitch, _tempMainSurface,
+			                        main.w, (main.topline - _screenTop) * 2, main.h);
+		}
+		// the rows of this rect, and of the cells that may reach into it
+		Common::Rect rows(0, MAX(0, dstY * 2 - 64), _textSurface.w, MIN<int>(_textSurface.h, (dstY + height) * 2 + 64));
+		for (int r = rows.top; r < rows.bottom; ++r)
+			memcpy(m.begin() + r * _textSurface.pitch, _textSurface.getBasePtr(0, r), _textSurface.w);
+		HiResS2::mergeSavedText(m.begin(), _textSurface.pitch, rows, _tempTextSurface, _textSurface.pitch,
+		                        (const byte *)main.getBasePtr(main.xstart, 0), main.pitch, _tempMainSurface, main.w,
+		                        (main.topline - _screenTop) * 2, main.h);
+		s.text = m.begin();
+	}
 	s.textPitch = _textSurface.pitch;
 	s.textW = _textSurface.w;
 	s.textH = _textSurface.h;
@@ -122,6 +148,30 @@ bool ScummEngine::hiResCopyRect(VirtScreen *vs, int srcX, int srcTop, int dstX, 
 		_system->copyRectToScreen(buf, width * 2 * bpp, x * 2, (y + k) * 2, width * 2, s.h * 2);
 	}
 	return true;
+}
+
+int ScummEngine::hiResBufferRows(const VirtScreen *vs) const {
+	// initVirtScreen(): a scrolling screen (the main one of v4-v6) has four more rows for xstart (one linear buffer)
+	return vs->h + ((vs->number == kMainVirtScreen && _game.version < 7) ? 4 : 0);
+}
+
+bool ScummEngine::hiResSaveGUI(bool overMain) {
+	if (!_hiResText)
+		return false;
+	_hiResText->saveForGui(overMain);
+	return true;
+}
+
+void ScummEngine::hiResRestoreGUI() {
+	if (_hiResText && _hiResText->restoreAfterGui())
+		for (int v = kMainVirtScreen; v <= kVerbVirtScreen; ++v)
+			if (_virtscr[v].h)
+				markRectAsDirty((VirtScreenNumber)v, 0, _virtscr[v].w, 0, _virtscr[v].h);
+}
+
+void ScummEngine::hiResForgetCells(bool all) {
+	if (_hiResText)
+		_hiResText->forgetCells(all, kVerbVirtScreen);
 }
 
 bool ScummEngine::hiResSetPalette(const byte *colors, int first, int num) {
@@ -150,9 +200,7 @@ bool ScummEngine::hiResUpdateCursor(const byte *cursor, int width, int height, i
 	const int w = width * s, h = height * s;
 	if (!_hiResText->rgb()) {
 		Common::Array<byte> big(w * h);
-		for (int y = 0; y < h; ++y)
-			for (int x = 0; x < w; ++x)
-				big[y * w + x] = cursor[(y / s) * width + x / s];
+		HiResS2::scaleCursor(cursor, width, height, s, big.begin());
 		const Graphics::PixelFormat clut8 = Graphics::PixelFormat::createFormatCLUT8();
 		CursorMan.replaceCursor(big.begin(), w, h, hotspotX * s, hotspotY * s, transColor, &clut8);
 		return true;
@@ -232,11 +280,23 @@ bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs
 		Common::Rect clip(x2, lineTop2, x2 + _width * HiResS2::kScale, lineTop2 + (lineH + (_height - _origHeight)) * HiResS2::kScale);
 		clip.clip(Common::Rect(ts.w, ts.h));
 		HiResS2::GlyphLayer layer;
-		if (clip.isEmpty() || !h->renderGlyph(_curId, cp, place, clip, _color, _shadowColor, shadowKind, layer))
+		if (clip.isEmpty())
 			return true;
+		if (!h->renderGlyph(_curId, cp, place, clip, _color, _shadowColor, shadowKind, layer)) {
+			// no face set or no memory: the game's glyph, doubled (renderGlyph() said why)
+			if (is2byte)
+				HiResS2::drawBits1Doubled(tp, ts.pitch, ts.w, ts.h, x2, y2, _charPtr, _origWidth, _origHeight, _color);
+			else
+				HiResS2::drawBitsNDoubled(tp, ts.pitch, ts.w, ts.h, x2, y2, _charPtr, _bitsPerPixel, _origWidth, _origHeight,
+				                          _vm->_charsetColorMap);
+			return true;
+		}
 		layer.stamp(tp + clip.top * ts.pitch + clip.left, ts.pitch, clip.width(), clip.height(), 0, 0);
 		if (h->rgb())
 			h->getCells().addTextCell(layer, tp, ts.pitch, ts.w, ts.h);
+		// the face's box may reach past the 1x rect printChar() marked (a one-byte character's line box)
+		const int scr = _vm->_screenTop - vs->topline;
+		_vm->markRectAsDirty(vs->number, clip.left / 2, (clip.right + 1) / 2, clip.top / 2 + scr, (clip.bottom + 1) / 2 + scr);
 		return true;
 	}
 
@@ -250,9 +310,10 @@ bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs
 	const int bx = _left + vs->xstart;
 	const int by = _top - vs->topline;
 	const int lineTop = by - _offsY;
-	Common::Rect box(bx, MIN(by, lineTop), bx + _width, MAX(by + _height, lineTop + lineH + (_height - _origHeight)));
-	box.clip(Common::Rect(vs->pitch, vs->h));
-	if (box.isEmpty())
+	Common::Rect box(bx, MAX(0, MIN(by, lineTop)), bx + _width, MIN<int>(vs->h, MAX(by + _height, lineTop + lineH + (_height - _origHeight))));
+	// A scrolled room: x = _left + xstart may pass the pitch, the buffer is linear (HiResS2::fitsBuffer()).
+	const int rows = _vm->hiResBufferRows(vs);
+	if (!HiResS2::fitsBuffer(box, vs->pitch, rows))
 		return false;
 	const int bw = box.width(), bh = box.height();
 	Common::Array<byte> before(bw * bh), after(bw * bh);
@@ -273,7 +334,9 @@ bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs
 	debug(6, "Hi-res text: U+%04X charset %d screen %d box %d,%d %dx%d left %d right %d", cp, _curId, vs->number, box.left, box.top,
 	      box.width(), box.height(), _left, _right);
 	if (h->renderGlyph(_curId, cp, place, HiResS2::scaleRect(box), _color, _shadowColor, shadowKind, layer))
-		h->getCells().addScreenCell(vs->number, box, before.begin(), after.begin(), layer, pix, vs->pitch, vs->pitch, vs->h);
+		h->getCells().addScreenCell(vs->number, box, before.begin(), after.begin(), layer, pix, vs->pitch, vs->pitch, rows);
+	// the face's box may reach past the 1x rect printChar() marked (a one-byte character's line box)
+	_vm->markRectAsDirty(vs->number, box.left - vs->xstart, box.right - vs->xstart, box.top, box.bottom);
 	return true;
 }
 

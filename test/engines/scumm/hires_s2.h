@@ -115,6 +115,126 @@ public:
 		TS_ASSERT(!eligible(5, Common::kPlatformMacintosh, true, true));
 		TS_ASSERT(!eligible(5, Common::kPlatformDOS, false, true)); // not a Korean UTF-8 target (English)
 		TS_ASSERT(!eligible(5, Common::kPlatformDOS, true, false)); // hires_text=false
+		TS_ASSERT(eligible(6, Common::kPlatformUnknown, true, true)); // upstream reads unknown as DOS (Korean DOTT CD)
+	}
+
+	// A scrolling screen is one linear buffer: x passes the pitch, the rows hold the four extra rows of xstart.
+	void test_fitsBufferIsLinear() {
+		TS_ASSERT(fitsBuffer(Common::Rect(330, 10, 340, 22), 320, 144 + 4));  // a glyph of a scrolled room, x >= pitch
+		TS_ASSERT(fitsBuffer(Common::Rect(315, 0, 325, 12), 320, 148));       // straddling the pitch
+		TS_ASSERT(fitsBuffer(Common::Rect(0, 144, 1280, 145), 320, 148));      // up to the buffer's last byte
+		TS_ASSERT(!fitsBuffer(Common::Rect(0, 144, 1281, 145), 320, 148));     // one past
+		TS_ASSERT(!fitsBuffer(Common::Rect(-1, 0, 5, 5), 320, 148));
+		TS_ASSERT(!fitsBuffer(Common::Rect(0, 0, 0, 5), 320, 148));
+	}
+
+	// A screen cell drawn at buffer x >= pitch (a scrolled room) is composited from that strip like any other.
+	void test_screenCellPastThePitch() {
+		enum { P = 4, R = 4 }; // a 4 pixel wide screen whose strip starts at buffer x 4 (xstart = pitch)
+		byte vs[P * (R + 2)];
+		memset(vs, 3, sizeof(vs));
+		byte text[8 * 4];
+		memset(text, kTransparent, sizeof(text));
+		const Common::Rect box(5, 0, 7, 2); // buffer x 5..6 = screen x 1..2 of row 0, linear offset 5..6 (row 1, x 1..2)
+		byte before[4], after[4];
+		memset(before, 3, 4);
+		vs[5] = 9;
+		for (int i = 0; i < 4; ++i)
+			after[i] = vs[(i / 2) * P + 5 + i % 2];
+		const int xy[] = { 10, 0, -1 };
+		HiResCellStore cells;
+		cells.addScreenCell(0, box, before, after, layerOf(box, 9, 255, xy), vs, P, P, R + 2);
+		TS_ASSERT_EQUALS(cells.size(), 1u);
+		HiResStrip st;
+		st.src = vs + 4; // getPixels(0, 0) with xstart 4
+		st.srcPitch = P;
+		st.bx = 4;
+		st.by = 0;
+		st.vsPixels = vs;
+		st.vsPitch = P;
+		st.vsW = P;
+		st.vsH = R + 2;
+		st.text = text;
+		st.textPitch = 8;
+		st.textW = 8;
+		st.textH = 4;
+		st.w = 4;
+		st.h = 2;
+		byte out[8 * 4];
+		cells.composite(st, clut8(), out, 8);
+		// the ink at buffer x 5 (screen x 1) is replaced by the background, the hi-res pixel (10, 0) -> output x 2 drawn
+		TS_ASSERT_EQUALS(out[2], 9);
+		TS_ASSERT_EQUALS(out[3], 3);
+		TS_ASSERT_EQUALS(out[8 + 2], 3);
+		TS_ASSERT_EQUALS(cells.size(), 1u);
+	}
+
+	// Transitions: the source rect is cut to the screen's logical width (a padded pitch is never read) and the screen.
+	void test_clipCopy() {
+		int w = 8, h = 8;
+		TS_ASSERT(clipCopy(316, 0, 316, 0, w, h, 320, 144, 320, 200));
+		TS_ASSERT_EQUALS(w, 4); // 316 + 8 would read 4 bytes of padding past the logical width
+		TS_ASSERT_EQUALS(h, 8);
+		w = 8, h = 8;
+		TS_ASSERT(clipCopy(0, 140, 0, 196, w, h, 320, 144, 320, 200));
+		TS_ASSERT_EQUALS(h, 4);
+		w = 8, h = 8;
+		TS_ASSERT(!clipCopy(320, 0, 0, 0, w, h, 320, 144, 320, 200));
+		w = 8, h = 8;
+		TS_ASSERT(!clipCopy(-1, 0, 0, 0, w, h, 320, 144, 320, 200));
+		w = 0, h = 8;
+		TS_ASSERT(!clipCopy(0, 0, 0, 0, w, h, 320, 144, 320, 200));
+	}
+
+	// An original GUI over a line of text: the saved text shows where the GUI has not drawn, nowhere else.
+	void test_mergeSavedText() {
+		byte text[8 * 4], saved[8 * 4];
+		memset(text, kTransparent, sizeof(text));
+		memset(saved, kTransparent, sizeof(saved));
+		saved[0 * 8 + 1] = 7; // over screen pixel (0, 0): untouched by the GUI
+		saved[2 * 8 + 5] = 7; // over screen pixel (2, 1): the GUI drew there
+		saved[3 * 8 + 0] = 7; // a row above the screen's top (screenTop2x 0 here: none)
+		text[3 * 8 + 0] = 4;  // text drawn during the GUI stays
+		byte now[4 * 2] = { 1, 1, 1, 1, 1, 1, 6, 1 }, was[4 * 2] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+		mergeSavedText(text, 8, Common::Rect(0, 0, 8, 4), saved, 8, now, 4, was, 4, 0, 2);
+		TS_ASSERT_EQUALS(text[0 * 8 + 1], 7);
+		TS_ASSERT_EQUALS(text[2 * 8 + 5], kTransparent);
+		TS_ASSERT_EQUALS(text[3 * 8 + 0], 4);
+		// rows above the screen's top are not merged
+		byte t2[8 * 4];
+		memset(t2, kTransparent, sizeof(t2));
+		mergeSavedText(t2, 8, Common::Rect(0, 0, 8, 4), saved, 8, now, 4, was, 4, 2, 1);
+		TS_ASSERT_EQUALS(t2[0 * 8 + 1], kTransparent);
+	}
+
+	void test_scaleCursor() {
+		const byte c[2 * 1] = { 1, 2 };
+		byte d[4 * 2];
+		scaleCursor(c, 2, 1, 2, d);
+		const byte want[8] = { 1, 1, 2, 2, 1, 1, 2, 2 };
+		TS_ASSERT_SAME_DATA(d, want, 8);
+	}
+
+	// Room change and load keep the verb screen's cells (they check themselves); restart drops all.
+	void test_clearExceptKeepsOneScreen() {
+		Screen sc(3);
+		HiResCellStore cells;
+		const int xy[] = { 4, 2, -1 };
+		const int xy2[] = { 8, 2, -1 };
+		addCell(cells, sc, 2, 1, 2, 1, 9, xy, 0);
+		addCell(cells, sc, 4, 1, 4, 1, 9, xy2, 2);
+		GlyphLayer l;
+		l.reset(Common::Rect(12, 0, 14, 2));
+		l.fg[0] = 255;
+		l.stamp(sc.text + 12, 16, 2, 2, 0, 0);
+		cells.addTextCell(l, sc.text, 16, 16, 8);
+		TS_ASSERT_EQUALS(cells.size(), 3u);
+		cells.clearExcept(2);
+		TS_ASSERT_EQUALS(cells.size(), 1u);
+		TS_ASSERT_EQUALS(cells.screenCells(2), 1u);
+		cells.clearExcept(-1);
+		TS_ASSERT_EQUALS(cells.size(), 0u);
+		TS_ASSERT_EQUALS(cells.bytesHeld(), 0u);
 	}
 
 	void test_placeGlyphCentresInTheBox() {
@@ -402,6 +522,69 @@ public:
 		TS_ASSERT(t.drawsWithFace(2, 'A', false));     // [font.2] range.basic-latin=same
 		TS_ASSERT(!t.drawsWithFace(2, '^', false));    // range.U+005E=original: DOTT's glyph
 		TS_ASSERT(!t.drawsWithFace(2, 0xFA, false));   // a charset glyph byte (MI1's separator)
+	}
+
+	// The two glyph planes are allocated together or not at all; a failure is no glyph (the caller draws the game's).
+	void test_planeAllocationIsAllOrNothing() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", scummMap());
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		const Common::Rect box(0, 0, 22, 26);
+		GlyphLayer l;
+		t.setPlaneLimitForTests(-1); // the first plane allocates, the second does not
+		TS_ASSERT(!t.renderGlyph(0, 0xAC00, box, box, 15, 0, 0, l));
+		TS_ASSERT(!t.hasPlanes());   // not one plane left behind
+		TS_ASSERT(!t.renderGlyph(0, 0xAC00, box, box, 15, 0, 0, l)); // and again: no half state to fall into
+		TS_ASSERT(!t.hasPlanes());
+		t.setPlaneLimitForTests(16);  // too small for the first
+		TS_ASSERT(!t.renderGlyph(0, 0xAC00, box, box, 15, 0, 0, l));
+		TS_ASSERT(!t.hasPlanes());
+		t.setPlaneLimitForTests(0);
+		TS_ASSERT(t.renderGlyph(0, 0xAC00, box, box, 15, 0, 0, l));
+		TS_ASSERT(t.hasPlanes());
+		TS_ASSERT(l.hasShadow);
+	}
+
+	// An original GUI: the cells are kept and come back with the restored surfaces (AA edges again on RGB).
+	void test_guiKeepsTheCells() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", scummMap());
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		Screen sc(3);
+		GlyphLayer l;
+		l.reset(Common::Rect(4, 2, 8, 4));
+		l.fg[0] = 255;
+		l.fg[1] = 85;
+		l.stamp(sc.text + 2 * 16 + 4, 16, 4, 2, 0, 0);
+		t.getCells().addTextCell(l, sc.text, 16, 16, 8);
+		t.saveForGui(true);
+		TS_ASSERT(t.guiMerge());
+		byte saved[16 * 8];
+		memcpy(saved, sc.text, sizeof(saved));
+		memset(sc.text, kTransparent, sizeof(sc.text)); // restoreCharsetBg() during the pause
+		HiResOutput rgb;
+		byte pal[256 * 3];
+		memset(pal, 255, sizeof(pal));
+		rgb.format = Graphics::PixelFormat(2, 5, 6, 5, 0, 11, 5, 0, 0);
+		rgb.paletteRGB = pal;
+		uint16 out[16 * 8];
+		t.getCells().composite(sc.strip(), rgb, (byte *)out, 32);
+		TS_ASSERT_EQUALS(t.getCells().size(), 0u); // the live store lost it
+		memcpy(sc.text, saved, sizeof(saved));       // restoreSurfacesPostGUI()
+		TS_ASSERT(t.restoreAfterGui());
+		TS_ASSERT(!t.guiMerge());
+		TS_ASSERT_EQUALS(t.getCells().size(), 1u);
+		TS_ASSERT(t.getCells().holds(0, sc.strip()));
+		TS_ASSERT(!t.restoreAfterGui()); // once
+		// a load during the GUI: everything from before it is forgotten
+		t.saveForGui(true);
+		t.forgetCells(false, 2);
+		TS_ASSERT(!t.restoreAfterGui());
+		TS_ASSERT_EQUALS(t.getCells().size(), 0u);
 	}
 
 	void test_renderGlyphPlacesDecoratesAndClips() {

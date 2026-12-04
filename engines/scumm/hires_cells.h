@@ -60,6 +60,31 @@ static const byte kTransparent = 0xFD;
 /** Whether a game takes 2x hi-res text: a Korean target whose text is UTF-8, SCUMM v4-v6, DOS, the option on. */
 bool eligible(int version, Common::Platform platform, bool koreanUtf8, bool enabled);
 
+/**
+ * Whether @p box (1x buffer pixels) lies inside a screen buffer of @p rows rows of @p pitch bytes. The buffer of a scrolling
+ * screen is linear (VirtScreen::getPixels() adds xstart, up to four pitches): x may pass the pitch.
+ */
+bool fitsBuffer(const Common::Rect &box, int pitch, int rows);
+
+/**
+ * The rect a transition copies (scrollEffect(), dissolveEffect()) cut to the screen's @p vsW x @p vsH logical pixels at
+ * the source and the @p screenW x @p screenH screen at the destination (1x); false when nothing is left.
+ */
+bool clipCopy(int srcX, int srcTop, int dstX, int dstY, int &width, int &height, int vsW, int vsH, int screenW, int screenH);
+
+/**
+ * While an original GUI is up (saveSurfacesPreGUI()), the text saved before it shows where the GUI has not drawn: in
+ * hi-res rows @p rows of @p text (the 2x text surface), a transparent pixel takes @p saved's pixel when the 1x screen pixel
+ * under it (@p screenNow, @p screenRows rows; text row y is screen row (y - @p screenTop2x) / 2) is still @p screenSaved's. This replaces upstream's 1x stamp of the
+ * text surface into the main screen, which is wrong at 2x.
+ */
+void mergeSavedText(byte *text, int textPitch, const Common::Rect &rows, const byte *saved, int savedPitch,
+                    const byte *screenNow, int nowPitch, const byte *screenSaved, int savedScreenPitch, int screenTop2x,
+                    int screenRows);
+
+/** A @p w x @p h CLUT8 cursor @p scale times (@p dst: w * scale x h * scale bytes). */
+void scaleCursor(const byte *src, int w, int h, int scale, byte *dst);
+
 /** @p r at kScale. */
 inline Common::Rect scaleRect(const Common::Rect &r) {
 	return Common::Rect(r.left * kScale, r.top * kScale, r.right * kScale, r.bottom * kScale);
@@ -122,7 +147,7 @@ struct HiResStrip {
 	int srcPitch;
 	int bx, by;              ///< the screen buffer position of src
 	const byte *vsPixels;    ///< the whole screen buffer, for the screen cells' checks
-	int vsPitch, vsW, vsH;
+	int vsPitch, vsW, vsH;   ///< vsH: rows of the buffer (a scrolling screen has more than it shows)
 	const byte *text;        ///< the whole 2x text surface
 	int textPitch, textW, textH;
 	int tx, ty;              ///< the text-surface pixel at the strip's top left (2x)
@@ -152,13 +177,15 @@ public:
 	void addTextCell(const GlyphLayer &layer, const byte *text, int textPitch, int textW, int textH);
 	/**
 	 * A glyph whose 1x signature upstream drew into screen @p screen inside @p box (1x buffer pixels; the layer's area
-	 * is its hi-res box): @p before and @p after are box.width() x box.height() pixels; @p vs (pitch @p vsPitch,
-	 * @p vsW x @p vsH) the whole buffer now. A signature without ink is not kept. Cells of the screen it overlaps that
+	 * is its hi-res box): @p before and @p after are box.width() x box.height() pixels; @p vs (@p vsH rows of @p vsPitch,
+	 * fitsBuffer()) the whole buffer now. A signature without ink is not kept. Cells of the screen it overlaps that
 	 * were changed under it before it was drawn, have the same box or have no undamaged ink left are dropped.
 	 */
 	void addScreenCell(int screen, const Common::Rect &box, const byte *before, const byte *after, const GlyphLayer &layer,
 	                   const byte *vs, int vsPitch, int vsW, int vsH);
 	void clear();
+	/** Drops every cell but the screen cells of @p keepScreen (-1: every cell). */
+	void clearExcept(int keepScreen);
 
 	uint size() const { return _cells.size(); }
 	/** Bytes the cells hold (pixels and coverage). */

@@ -1808,6 +1808,10 @@ public:
 	bool hiResCopyRect(VirtScreen *vs, int srcX, int srcTop, int dstX, int dstY, int width, int height);
 	bool hiResSetPalette(const byte *colors, int first, int num);
 	bool hiResUpdateCursor(const byte *cursor, int width, int height, int hotspotX, int hotspotY, int transColor);
+	bool hiResSaveGUI(bool overMain);
+	void hiResRestoreGUI();
+	void hiResForgetCells(bool all);
+	int hiResBufferRows(const VirtScreen *vs) const;
 	/** The character whose first byte @p c was read at buf[pos - 1]: a code point (UTF-8) or c + trail * 256 (CP949). */
 	int nextCJKChar(int c, const byte *buf, int &pos);
 	/** UTF-8 text: the charset glyph U+0080..U+00FF at @p p, else -1 (always -1 for CP949 text). */

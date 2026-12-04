@@ -29,8 +29,49 @@ namespace Scumm {
 namespace HiResS2 {
 
 bool eligible(int version, Common::Platform platform, bool koreanUtf8, bool enabled) {
-	// v4-v6 DOS games draw with CharsetRendererClassic (v3 has its own renderer, v7/v8 keep the CP949 path).
-	return enabled && koreanUtf8 && version >= 4 && version <= 6 && platform == Common::kPlatformDOS;
+	// v4-v6 DOS games draw with CharsetRendererClassic (v3 has its own renderer, v7/v8 keep the CP949 path). An unknown
+	// platform is DOS for upstream (the Korean DOTT CD entry of scumm-md5.h has none).
+	return enabled && koreanUtf8 && version >= 4 && version <= 6 &&
+	       (platform == Common::kPlatformDOS || platform == Common::kPlatformUnknown);
+}
+
+bool fitsBuffer(const Common::Rect &box, int pitch, int rows) {
+	// A scrolling screen is one linear buffer: pixel (x, y) is at y * pitch + x, x up to several pitches (xstart).
+	return !box.isEmpty() && box.left >= 0 && box.top >= 0 && pitch > 0 &&
+	       (int64)(box.bottom - 1) * pitch + box.right <= (int64)pitch * rows;
+}
+
+bool clipCopy(int srcX, int srcTop, int dstX, int dstY, int &width, int &height, int vsW, int vsH, int screenW, int screenH) {
+	if (srcX < 0 || srcTop < 0 || dstX < 0 || dstY < 0 || width <= 0 || height <= 0)
+		return false;
+	width = MIN(width, MIN(vsW - srcX, screenW - dstX));
+	height = MIN(height, MIN(vsH - srcTop, screenH - dstY));
+	return width > 0 && height > 0;
+}
+
+void mergeSavedText(byte *text, int textPitch, const Common::Rect &rows, const byte *saved, int savedPitch,
+                    const byte *screenNow, int nowPitch, const byte *screenSaved, int savedScreenPitch, int screenTop2x,
+                    int screenRows) {
+	for (int y = rows.top; y < rows.bottom; ++y) {
+		if (y < screenTop2x)
+			continue;
+		const int sy = (y - screenTop2x) / kScale;
+		if (sy >= screenRows)
+			continue;
+		byte *t = text + y * textPitch;
+		const byte *sv = saved + y * savedPitch;
+		const byte *now = screenNow + sy * nowPitch;
+		const byte *was = screenSaved + sy * savedScreenPitch;
+		for (int x = rows.left; x < rows.right; ++x)
+			if (t[x] == kTransparent && sv[x] != kTransparent && now[x / kScale] == was[x / kScale])
+				t[x] = sv[x];
+	}
+}
+
+void scaleCursor(const byte *src, int w, int h, int scale, byte *dst) {
+	for (int y = 0; y < h * scale; ++y)
+		for (int x = 0; x < w * scale; ++x)
+			dst[y * w * scale + x] = src[(y / scale) * w + x / scale];
 }
 
 void placeGlyph(const Common::Rect &box, int advance, int ascent, int descent, int &x, int &baseline) {
@@ -164,7 +205,7 @@ bool HiResCellStore::holds(uint i, const HiResStrip &s) const {
 
 bool HiResCellStore::holds(const Cell &c, const HiResStrip &s) const {
 	const Common::Rect &b = c.box;
-	if (c.text ? (!s.text || b.right > s.textW || b.bottom > s.textH) : (!s.vsPixels || b.right > s.vsW || b.bottom > s.vsH))
+	if (c.text ? (!s.text || b.right > s.textW || b.bottom > s.textH) : (!s.vsPixels || !fitsBuffer(b, s.vsPitch, s.vsH)))
 		return false;
 	for (int y = b.top; y < b.bottom; ++y)
 		for (int x = b.left; x < b.right; ++x)
@@ -204,7 +245,7 @@ void HiResCellStore::addTextCell(const GlyphLayer &layer, const byte *text, int 
 
 void HiResCellStore::addScreenCell(int screen, const Common::Rect &box, const byte *before, const byte *after,
                                    const GlyphLayer &layer, const byte *vs, int vsPitch, int vsW, int vsH) {
-	if (box.isEmpty() || box.left < 0 || box.top < 0 || box.right > vsW || box.bottom > vsH)
+	if (box.isEmpty() || !fitsBuffer(box, vsPitch, vsH))
 		return;
 	const uint n = box.width() * box.height();
 	if (!memcmp(before, after, n))
@@ -249,6 +290,15 @@ void HiResCellStore::addScreenCell(int screen, const Common::Rect &box, const by
 void HiResCellStore::clear() {
 	_cells.clear();
 	_bytes = 0;
+}
+
+void HiResCellStore::clearExcept(int keepScreen) {
+	for (uint i = 0; i < _cells.size();) {
+		if (!_cells[i].text && _cells[i].screen == keepScreen)
+			++i;
+		else
+			drop(i);
+	}
 }
 
 uint HiResCellStore::textCells() const {
