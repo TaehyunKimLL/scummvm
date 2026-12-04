@@ -108,7 +108,7 @@ private:
  * (test/graphics/hires_text_mmx.h). Compiled in when TEXT_COMPOSE_HAVE_MMX is defined (above).
  * mmxSupported(): compiled in and CPUID reports MMX. setUseMMX(true) enables it only if mmxSupported() and the gate
  * (setMMXGate) allows it (returns the resulting state). A refused request is remembered: if a later setMMXGate() allows MMX, it
- * comes on without another setUseMMX(true). the default is off, the scalar table path being the reference. Not
+ * comes on without another setUseMMX(true). The default is off, the scalar table path being the reference. Not
  * thread safe: set it at start-up.
  */
 bool mmxSupported();
