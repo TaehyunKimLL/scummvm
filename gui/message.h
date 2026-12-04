@@ -63,6 +63,7 @@ public:
 
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
 	void reflowLayout() override;
+	int runModal() override;
 
 private:
 	const char *_url;
@@ -89,6 +90,8 @@ public:
 	TimedMessageDialog(const Common::U32String &message, uint32 duration);
 
 	void handleTickle() override;
+	/** They close by themselves: no pop-up that waits for a key (DOS, before the game's mode). */
+	int runModal() override { return Dialog::runModal(); }
 
 protected:
 	uint32 _timer;
@@ -109,6 +112,7 @@ public:
 				  const Common::U32String &countdownMessage = Common::U32String(""));
 
 	void handleTickle() override;
+	int runModal() override { return Dialog::runModal(); }
 
 protected:
 	void updateCountdown();

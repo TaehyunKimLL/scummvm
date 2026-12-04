@@ -38,6 +38,8 @@
 
 #include "backends/platform/dos/dos-loading.h"
 #include "backends/platform/dos/loading-screen.h"
+#include "backends/platform/dos/popup-state.h"
+#include "backends/platform/dos/popup-text.h"
 #include "backends/timer/dos/dos-timer.h"
 #include "common/system.h"
 #include "common/timer.h"
@@ -55,12 +57,13 @@ static bool g_haveFont = false;
 static byte g_font[256 * kLoadGlyphH];
 static Common::TimerManager *g_timers = nullptr;
 static bool g_timerOn = false;
-static volatile bool g_halted = false;
+static HaltState g_hs;
 static bool g_sdlOwnsScreen = false;	// SDL_Quit() will set text mode back (and clear it)
 static int g_savedStdout = -1;
 static void (*g_hook)(void *) = nullptr;
 static void *g_hookParam = nullptr;
 static bool g_inHook = false;
+static Common::StringArray g_popupSeen;	// OK-only texts shown in this run
 
 // The text screen: 80x25, colour text memory at B800h, page 0.
 static const int kCols = 80;
@@ -156,7 +159,7 @@ static bool doubleByteScreen() {
 }
 
 static void textTick(void *) {
-	if (g_stage == kStageText && !g_halted)
+	if (g_stage == kStageText && !g_hs.halted)
 		drawTextBar();
 }
 
@@ -331,7 +334,7 @@ void enter(LoadPhase phase) {
 	const uint32 flags = cli();
 	const LoadPhase before = g_progress.phase();
 	g_progress.enter(phase, now());
-	if (g_stage == kStageText && !g_halted && g_progress.phase() != before) {
+	if (g_stage == kStageText && !g_hs.halted && g_progress.phase() != before) {
 		drawTextLabel();
 		drawTextBar();
 	}
@@ -342,7 +345,7 @@ void setTitle(const Common::String &title) {
 	if (g_stage == kStageOff || title.empty())
 		return;
 	g_title = title;
-	if (g_stage == kStageText && !g_halted) {
+	if (g_stage == kStageText && !g_hs.halted) {
 		const uint32 flags = cli();
 		drawTextName();
 		restoreFlags(flags);
@@ -378,7 +381,8 @@ void finish(const char *why) {
 	const bool graphics = g_stage == kStageGraphics;
 	g_progress.enter(kLoadDone, t);
 	g_stage = kStageOff;
-	g_halted = false;
+	g_hs.reset();
+	g_popupSeen.clear();
 	g_hook = nullptr;
 	if (g_system)
 		g_system->logMessage(LogMessageType::kInfo, Common::String::format(
@@ -387,7 +391,6 @@ void finish(const char *why) {
 }
 
 static char g_lastWarning[80];
-static char g_haltReason[80];
 static const char kHaltWhere[] = "See SCUMMVM.LOG. Enter continues.";
 
 void noteWarning(const char *message) {
@@ -410,26 +413,104 @@ void noteWarning(const char *message) {
 }
 
 void halt(const char *reason) {
-	if (g_stage == kStageOff || g_halted)
+	if (g_stage == kStageOff || g_hs.halted)
 		return;
 	const char *why = reason ? reason : g_lastWarning[0] ? g_lastWarning : "A message could not be shown (no GUI yet).";
-	snprintf(g_haltReason, sizeof(g_haltReason), "Stopped: %s", why);
-	g_halted = true;
+	char text[HaltState::kReasonSize];
+	snprintf(text, sizeof(text), "Stopped: %s", why);
+	g_hs.halt(text);
 	if (g_stage != kStageText)
 		return;
 	const uint32 flags = cli();
 	textRow(kRowLabel, "Stopped.", 0x0C);
-	textRow(kRowHalt, g_haltReason, 0x0C);
+	textRow(kRowHalt, g_hs.reason, 0x0C);
 	textRow(kRowHalt + 1, kHaltWhere, 0x0C);
 	restoreFlags(flags);
 }
 
 bool halted() {
-	return g_stage != kStageOff && g_halted;
+	return g_stage != kStageOff && g_hs.halted;
+}
+
+// The pop-up box in text memory: ASCII border, white on blue, centered.
+static void drawTextPopup() {
+	const PopupLines lines = popupLines(g_hs.text, g_hs.labels, kCols - 8, 21);
+	uint inner = 24;
+	for (uint i = 0; i < lines.size(); ++i)
+		inner = MAX<uint>(inner, lines[i].size());
+	const int w = inner + 4, h = lines.size() + 2;
+	const int left = (kCols - w) / 2, top = MAX(0, (25 - h) / 2);
+	const uint32 flags = cli();
+	for (int r = 0; r < h; ++r) {
+		for (int c = 0; c < w; ++c) {
+			const bool edgeV = c == 0 || c == w - 1, edgeH = r == 0 || r == h - 1;
+			byte ch = ' ';
+			if (edgeV && edgeH)
+				ch = '+';
+			else if (edgeH)
+				ch = '-';
+			else if (edgeV)
+				ch = '|';
+			else if (c >= 2 && c - 2 < (int)lines[r - 1].size())
+				ch = (byte)lines[r - 1][c - 2];
+			poke(top + r, left + c, ch, 0x1F);
+		}
+	}
+	restoreFlags(flags);
+}
+
+static void drawTextHalt() {
+	const uint32 flags = cli();
+	textRow(kRowLabel, "Stopped.", 0x0C);
+	textRow(kRowHalt, g_hs.reason, 0x0C);
+	textRow(kRowHalt + 1, kHaltWhere, 0x0C);
+	restoreFlags(flags);
+}
+
+bool popupBegin(const Common::String &text, const Common::StringArray &labels) {
+	if (g_stage == kStageOff)
+		return false;
+	if (!g_hs.popupBegin(text, labels))	// the bar stops, keys are for the pop-up
+		return false;	// one is open: its text stays
+	if (g_stage == kStageText) {
+		drawTextScreen();
+		drawTextPopup();
+	}
+	return true;
+}
+
+void popupEnd() {
+	if (!g_hs.popupEnd())
+		return;
+	if (g_stage == kStageText) {
+		drawTextScreen();
+		if (g_hs.halted)
+			drawTextHalt();	// the halt under the pop-up stays
+	}
+}
+
+bool popupSeenBefore(const Common::String &text) {
+	for (uint i = 0; i < g_popupSeen.size(); ++i)
+		if (g_popupSeen[i] == text)
+			return true;
+	g_popupSeen.push_back(text);
+	return false;
+}
+
+bool popupActive() {
+	return g_stage != kStageOff && g_hs.popup;
+}
+
+const Common::String &popupText() {
+	return g_hs.text;
+}
+
+const Common::StringArray &popupLabels() {
+	return g_hs.labels;
 }
 
 const char *haltLine(int line) {
-	return line == 0 ? g_haltReason : kHaltWhere;
+	return line == 0 ? g_hs.reason : kHaltWhere;
 }
 
 void stopTextUpdates() {

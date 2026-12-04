@@ -52,6 +52,8 @@
 #include "backends/platform/dos/dos-irq.h"
 #include "backends/platform/dos/dos-memory.h"
 #include "backends/platform/dos/dos-loading.h"
+#include "backends/platform/dos/dos-popup.h"
+#include "backends/platform/dos/popup-text.h"
 #include "backends/platform/dos/dos-silence.h"
 #include "backends/platform/dos/blaster.h"
 #include "common/textconsole.h"
@@ -151,7 +153,10 @@ void logMemInfo(const char *phase) {
 
 }
 
-OSystem_DOS::OSystem_DOS() : _eventSource(nullptr), _nullMixer(nullptr), _statsLogMs(0), _statsNextMs(0) {
+static OSystem_DOS *g_dosSystem = nullptr;
+
+OSystem_DOS::OSystem_DOS() : _eventSource(nullptr), _nullMixer(nullptr), _statsLogMs(0), _statsNextMs(0), _popupSelftest(0) {
+	g_dosSystem = this;
 	// Runs after the timer's teardown (registered later, run earlier).
 	atexit(flushDeferredLogAtExit);
 	_fsFactory = new POSIXFilesystemFactory();
@@ -218,6 +223,10 @@ void OSystem_DOS::initBackend() {
 	ConfMan.registerDefault("dos_frame_buffer", false);
 	ConfMan.registerDefault("dos_timer_selftest", false);
 	ConfMan.registerDefault("dos_mixer_selftest", false);
+	// dos_popup_selftest=N: a pop-up with N (1 to 4) buttons before the game's
+	// mode (the loading screen's text stage); N+10: in its graphics stage. The
+	// choice is logged. Tests the pop-up without a GUI dialog.
+	ConfMan.registerDefault("dos_popup_selftest", 0);
 	// dos_pagefault_selftest=<KB>: a timer proc touches a pageable buffer
 	// of that size (see pagefaultSelftestStart()); -<N>: N% of the free
 	// physical memory at the start; 0 is off.
@@ -852,6 +861,11 @@ void pagefaultSelftestStop() {
 } // End of namespace DOS
 
 bool OSystem_DOS::pollEvent(Common::Event &event) {
+	if (_popupSelftest && DOS::Loading::stage() == DOS::Loading::kStageGraphics && !DOS::Loading::popupActive()) {
+		const int n = _popupSelftest;
+		_popupSelftest = 0;
+		popupSelftest(n);
+	}
 	flushDeferredLog();
 	DOS::pagefaultSelftestPoll();
 	if (_statsLogMs && (int32)(getMillis() - _statsNextMs) >= 0) {
@@ -879,7 +893,21 @@ void OSystem_DOS::logAudioStats(const char *phase) {
 		logMessage(LogMessageType::kInfo, Common::String::format("DOS: audio %s %s\n", phase, DOS::formatAudioStats(st).c_str()).c_str());
 }
 
+void OSystem_DOS::popupSelftest(int buttons) {
+	static const char *const kNames[4] = { "Yes", "No", "Cancel", "Dump" };
+	Common::StringArray b;
+	for (int i = 0; i < buttons && i < 4; ++i)
+		b.push_back(kNames[i]);
+	const int r = popupModal("Selftest pop-up: this text is wrapped by the loading screen,\nand a non-ASCII character is shown as a question mark: \xED\x95\x9C.\n\nChoose a button.", b);
+	logMessage(LogMessageType::kInfo, Common::String::format("DOS: popup selftest (%d buttons): choice %d\n", buttons, r).c_str());
+}
+
 void OSystem_DOS::engineInit() {
+	const int selftest = ConfMan.getInt("dos_popup_selftest");
+	if (selftest >= 1 && selftest <= 4)
+		popupSelftest(selftest);
+	else if (selftest >= 11 && selftest <= 14)
+		_popupSelftest = selftest - 10;
 	DOS::Loading::enter(DOS::kLoadData);
 	((DosGraphicsManager *)_graphicsManager)->engineStarted();
 	DOS::logMemInfo("engine");
@@ -909,6 +937,41 @@ void OSystem_DOS::setWindowCaption(const Common::U32String &caption) {
 	}
 	DOS::Loading::setTitle(name);
 	DOS::Loading::enter(DOS::kLoadEngine);
+}
+
+int OSystem_DOS::popupModal(const Common::String &text, const Common::StringArray &buttons) {
+	if (DOS::Loading::stage() == DOS::Loading::kStageOff || DOS::Loading::popupActive())
+		return -1;	// no loading screen, or a pop-up is open: the normal path
+	// The same OK-only notice (the CD audio one, say) twice in a run is one too many.
+	if (buttons.size() <= 1 && DOS::Loading::popupSeenBefore(text))
+		return 0;
+	if (!DOS::Loading::popupBegin(text, buttons))
+		return -1;
+	debug("DOS: dialog before the game's mode, shown on the loading screen: %s", text.c_str());
+	DosGraphicsManager *gfx = (DosGraphicsManager *)_graphicsManager;
+	gfx->loadingHalted();
+	int choice = -1;
+	while (choice < 0) {
+		Common::Event e;
+		if (!pollEvent(e)) {
+			delayMillis(10);
+			continue;
+		}
+		if (e.type == Common::EVENT_KEYDOWN) {
+			choice = DOS::popupKeyChoice(buttons, e.kbd.keycode, e.kbd.ascii);
+		} else if (e.type == Common::EVENT_QUIT || e.type == Common::EVENT_RETURN_TO_LAUNCHER) {
+			// Not ours to swallow: the event manager sees it again. Cancel.
+			_eventManager->pushEvent(e);
+			choice = buttons.size() ? (int)buttons.size() - 1 : 0;
+		}
+	}
+	DOS::Loading::popupEnd();
+	gfx->loadingHalted();
+	return choice;
+}
+
+int DOS::popupModal(const Common::String &text, const Common::StringArray &buttons) {
+	return g_dosSystem ? g_dosSystem->popupModal(text, buttons) : -1;
 }
 
 Common::MutexInternal *OSystem_DOS::createMutex() {

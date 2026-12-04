@@ -151,7 +151,7 @@ and loom log no OPL line (the v2 SCUMM games and AGI do not use the OPL; Loom st
 - On `-cpu 486` the log has no `DOS: TSC ... per IRQ0 tick` line (the Pentium II logs have it); the games start and run the same.
 - QEMU/TCG only: `DOS: no TSC catch-up: TSC per tick 3149176 then 2958670!` in lsl1ega, lsl1vga, lsl2, qfg1 (the host's timing noise; none under DOSBox-X).
 
-## 5. Finding: Loom stops at load (not a regression; cause found, not fixed)
+## 5. Finding: Loom stops at load (not a regression; cause found; fixed in round 15, see below)
 
 LOOMKO (QEMU Pentium II and 486, DOSBox-X) shows the DOS loading screen with a red `Stopped: #2, size 42300, height =9!` and `See SCUMMVM.LOG. Enter
 continues.`; the first frame comes only after Enter. Cause (temporary diagnostic that logged every `GUI::MessageDialog` text, not committed):
@@ -243,3 +243,63 @@ rendered a face wrongly in any combination tried. Not fixed here: no engine chan
   `./qtbatch.sh pentium2 "w55,sa,kret,w25,sb,kret,w25,sc" [game...]`; font cases: `python3 mkfontmaps.py <pack>/GAMES/KQ1/ko F1 ... G3` then
   `./fontbatch.sh kq1 <pack> KQ1 kq1 --language=ko "w55,sa,kret,w16,sb,w7,sc,w7,sd" F3:rgb565 ...` and `./fontdbx.sh ... 23 F3:rgb565 ...`, then
   `python3 fontgallery.py kq1 F3-rgb565 ...`. DOS command lines are limited to 127 characters: keep the PLAY arguments short.
+
+# Round 15 (2026-12-04): a dialog before the game's mode (Loom finding: fixed)
+
+Branch `ko/dos-popup` (worktree `~/work/scummvm-2026.4-korean-popup`), from `ko-2026.4` at `a5b1c7837c1`.
+
+## What changed
+
+- `GUI::MessageDialog::runModal()` (new override, `gui/message.cpp`; the body is under `#ifdef DOS_DJGPP`) hands its text, extra
+  message and button labels to `DOS::popupModal()` (`backends/platform/dos/dos-popup.h`, in `dos.cpp`). While a loading screen is up
+  (text or graphics stage) the pop-up replaces the halt lines: a box with **the dialog's own text** (single line feeds after long lines are
+  reflowed, word-wrapped to the screen, ASCII, every non-ASCII character `?`) and the choice. The loop reads raw events from the backend
+  (the keymapper is not in the way): OK-only dialogs: `Press Enter to continue.` (Enter, Esc, Space); several buttons: one `[keys] label`
+  line per button, Enter = first (default), Esc = last (cancel), a letter that starts exactly one label (`Y`/`N`), `1`..`9`. The button
+  chosen becomes the dialog's result (`kMessageOK` for the default button, `kMessageAlt + k` for alternate k), so the engine goes on as
+  if the button had been clicked. A quit or return-to-launcher event is pushed back for the event manager and counts as Esc.
+- The wrapping, the key hints and the key mapping are `backends/platform/dos/popup-text.h` (no DJGPP), tested in `test/backends/dos_popup.h`.
+- `Loading::halt(nullptr)` without a dialog (an engine that stops before its first frame, any other `Dialog` that is not a `MessageDialog`) is unchanged: it still shows
+  the last warning. `GUIErrorMessage()` names the window `Error` (a halt with the last warning) and then runs a `MessageDialog`: its pop-up shows the error text.
+- DOS-only guard: an OK-only text that was shown once in this run is not shown again (returns the default result at once).
+- Not done: other dialog classes (a `Dialog` that is not a `MessageDialog`: the launcher, the options, the save/load chooser) still go
+  through `showOverlay()` and the halt screen; there is no keyboard-driven general overlay before M4.
+
+## Results
+
+- LOOMKO, QEMU `-cpu pentium2`: `qemu-popup-loom-pentium2-a.png` is the pop-up with the CD-audio text (7 text lines in the 320x200 mode's box and
+  `Press Enter to continue.`), `-b.png` (after Enter) the Korean level menu `표준레벨 / 연습레벨 / 전문가레벨`, `-c.png` 25 s later. DOSBox-X: the same
+  (`qemu-popup-dbx-loom-a.png`, `-b.png`). The log has one `DOS: dialog before the game's mode ...` line; the font-loader warning is no longer on screen.
+- KQ1 (no pop-up), same steps: reaches the title with the Korean menu (`qemu-popup-kq1-pentium2-c.png`). First-frame `dpmi_free`: 5440 KB (round 14:
+  5448 KB), at start 8596 KB (8608 KB): 8 KB less at the first frame, 12 KB at start (the executable grew by 17 KB: SCI.EXE 5,452,288 bytes
+  against 5,435,904). Loom: 6148 KB against 6156 KB.
+- `irqcheck` of SCI, SCUMM and AGI: clean, same sizes as before (timer 1316 bytes, 2 indirect exits).
+- Not driven: the text-stage pop-up (a dialog before the first mode; Loom's comes in the graphics stage) and a pop-up with several
+  buttons on DOS; both are covered by the host tests of the shared text and key code only.
+- Host tests: `make test` (sci, scumm, agi; `--enable-debug --disable-optimizations`) 1136 tests OK (after the review fixes below), 26 of them the new `DosPopupTestSuite`
+  (wrap at 40/80 columns, `?` per non-ASCII character, long words, empty text, reflow, many buttons, key mapping); the same 1136 OK with
+  `--enable-asan --enable-ubsan` (`-fno-sanitize=vptr`: the engines build without RTTI), no sanitizer report. Mutations that turn
+  the suite red: `<=` to `<` in the wrap, `'?'` to `'_'`, the continuation-byte skip off, Esc not the last button, a long word not cut (hangs the loop).
+
+## Review fixes (same round)
+
+- A pop-up over a halt gives the halt back: `popup-state.h` (`HaltState`, host-tested) keeps the halted flag and reason aside in `popupBegin()`
+  and restores them in `popupEnd()`. An engine that fails before its first frame, then shows its error dialog, stays halted (and `deferring()`
+  stays true) after Enter.
+- `TimedMessageDialog` and `CountdownMessageDialog` keep the normal path (they override `runModal()` back to `Dialog::runModal()`): they
+  close by themselves and a pop-up that waits for a key would stop their timeout.
+- A dialog with a URL does what `handleCommand()` does for its link button (`openUrl()` when the backend has it, result `kMessageOK`).
+- The once-per-run list of OK-only texts is `Loading::popupSeenBefore()`, cleared when the loading screen finishes.
+- A lone CR is a blank (`a\rb` -> `a b`).
+- Test hook, DOS-only, off by default: `--set=dos_popup_selftest=N` shows a pop-up with N (1-4) buttons Yes/No/Cancel/Dump before the first mode
+  (text stage); N+10 in the graphics stage; the choice is logged (`DOS: popup selftest (N buttons): choice K`). QEMU pentium2, KQ1:
+  `=3` text stage, `qemu-popup-text3-pentium2-a.png` (blue box, `[Enter/Y] Yes`, `[N] No`, `[Esc/C] Cancel`), key `n` -> `choice 1`, then KQ1 runs (`-b.png`);
+  `=14` graphics stage, `qemu-popup-gfx4-pentium2-a.png` (`[Enter/Y] Yes`, `[N] No`, `[C] Cancel`, `[Esc/D] Dump`), Esc -> `choice 3`.
+  Re-check after the fixes: Loom `qemu-popup-loom2-pentium2-a/b/c.png` (pop-up, then the Korean level menu), KQ1 `qemu-popup-kq1-2-pentium2-a/b/c.png`
+  (title menu); first-frame `dpmi_free` KQ1 5440 KB (start 8596), Loom 6144 KB; irqcheck clean (timer 1316 bytes, 2 indirect exits).
+- Mutations of the new tests (all red): popupEnd not restoring the halt, the nested-begin guard removed, CR dropped again.
+- Nested pop-ups: `HaltState::popupBegin(text, labels)` refuses a second begin and changes nothing (text, labels, saved halt);
+  `Loading::popupBegin()` and `OSystem_DOS::popupModal()` then return false/-1 and the caller takes the old path; the self-test hook does not
+  fire while a pop-up is open. QEMU pentium2 LOOMKO with `--set=dos_popup_selftest=11`: the CD-audio pop-up first
+  (`qemu-popup-loom3-st11-pentium2-a.png`), Enter, then the self-test pop-up (`-b.png`, log `popup selftest (1 buttons): choice 0`), Enter, the
+  Korean level menu (`-c.png`); without the option `qemu-popup-loom3-pentium2-a/b/c.png` as before.

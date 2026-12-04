@@ -39,6 +39,7 @@
 #include "backends/platform/dos/line-repeat.h"
 #include "backends/platform/dos/loading-caption.h"
 #include "backends/platform/dos/loading-screen.h"
+#include "backends/platform/dos/popup-text.h"
 #include "common/config-manager.h"
 #include "common/debug.h"
 #include "common/file.h"
@@ -779,7 +780,7 @@ void DosGraphicsManager::drawLoadingScreen(bool full) {
 	canvas.fill(fill, loadingColor(kLoadFill));
 	const char *label = DOS::Loading::phaseLabel();
 	canvas.fill(l.label, loadingColor(kLoadBg));
-	if (DOS::Loading::halted()) {
+	if (DOS::Loading::halted() && !DOS::Loading::popupActive()) {
 		// Two lines where the phase was, as wide as the screen allows.
 		const Common::Rect lines(0, l.label.top, s->w, MIN<int>(s->h, l.label.top + 2 * DOS::kLoadGlyphH + 4));
 		canvas.fill(lines, loadingColor(kLoadBg));
@@ -792,6 +793,23 @@ void DosGraphicsManager::drawLoadingScreen(bool full) {
 	} else {
 		const int labelW = strlen(label) * DOS::kLoadGlyphW;
 		canvas.text(l.label.left + (l.label.width() - labelW) / 2, l.label.top, label, font, loadingColor(kLoadDim));
+	}
+	if (DOS::Loading::popupActive()) {
+		// The text of a dialog that cannot be drawn yet: a box on the screen.
+		const int lineH = DOS::kLoadGlyphH + 1;
+		const DOS::PopupLines lines = DOS::popupLines(DOS::Loading::popupText(), DOS::Loading::popupLabels(),
+													  MAX<int>(20, s->w / DOS::kLoadGlyphW - 4), MAX<int>(4, (s->h - 16) / lineH));
+		uint inner = 24;
+		for (uint i = 0; i < lines.size(); ++i)
+			inner = MAX<uint>(inner, lines[i].size());
+		const int bw = MIN<int>(s->w, inner * DOS::kLoadGlyphW + 32), bh = MIN<int>(s->h, lines.size() * lineH + 16);
+		const Common::Rect box((s->w - bw) / 2, (s->h - bh) / 2, (s->w - bw) / 2 + bw, (s->h - bh) / 2 + bh);
+		canvas.fill(box, loadingColor(kLoadBg));
+		canvas.frame(box, loadingColor(kLoadText));
+		canvas.frame(Common::Rect(box.left + 3, box.top + 3, box.right - 3, box.bottom - 3), loadingColor(kLoadText));
+		for (uint i = 0; i < lines.size(); ++i)
+			canvas.text(box.left + 16, box.top + 8 + i * lineH, lines[i].c_str(), font, loadingColor(kLoadText));
+		full = true;
 	}
 	_loadingLastFill = fill.width();
 	_loadingLastLabel = label;

@@ -83,6 +83,9 @@ public:
 	void engineDone() override;
 	void setWindowCaption(const Common::U32String &caption) override;
 
+	/** See DOS::popupModal(). */
+	int popupModal(const Common::String &text, const Common::StringArray &buttons);
+
 	void quit() override;
 	void fatalError() override;
 
@@ -100,7 +103,10 @@ private:
 	Common::EventSource *_eventSource;	///< a DosEventSource
 	NullMixerManager *_nullMixer;	///< _mixerManager, when there is no audio device
 	uint32 _statsLogMs;	///< dos_stats_log in ms; 0 logs only at quit
-	uint32 _statsNextMs;	///< getMillis() of the next periodic reading
+	uint32 _statsNextMs;
+	int _popupSelftest;	///< dos_popup_selftest: buttons of a test pop-up still to show in the graphics stage, else 0
+	void popupSelftest(int buttons);
+	///< getMillis() of the next periodic reading
 };
 
 #endif
