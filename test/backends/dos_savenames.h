@@ -654,6 +654,270 @@ public:
 #endif
 	}
 
+	// ---- raw access that bypasses the index (what a copy from another folder or a lost write looks like) ----
+	static void rawPut(const Common::Path &dir, const Common::String &dosName, const Common::String &text) {
+		DefaultSaveFileManager b(dir);
+		Common::OutSaveFile *out = b.openForSaving(dosName, false);
+		if (out) {
+			out->writeString(text);
+			out->finalize();
+			delete out;
+		}
+	}
+	static Common::String rawGet(const Common::Path &dir, const Common::String &dosName) {
+		DefaultSaveFileManager b(dir);
+		Common::InSaveFile *in = b.openRawFile(dosName);
+		if (!in)
+			return "<none>";
+		Common::String r = in->readString(0, 2000);
+		delete in;
+		return r;
+	}
+	static void rawRemove(const Common::Path &dir, const Common::String &dosName) {
+		DefaultSaveFileManager b(dir);
+		b.removeSavefile(dosName);
+	}
+
+	// A: a hashed save copied in from another folder (the index lacks it): its owner loads, finds, resaves and removes it.
+	// B: the index rewrite never landed (old index restored). C: the first long save of an empty folder with the index lost
+	// right after the file was made. D: a stale entry plus a short target that saves that very 8.3 name.
+	void test_copiedInAndLostWritesHeal() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		const Common::String longName = "kq1-rgb565.001", dos = DOS::dosPattern(longName);
+		// A
+		wipe(dir);
+		rawPut(dir, dos, "copied-in");
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT_EQUALS(m.listSavefiles("*").size(), 1u);
+			TS_ASSERT(m.exists(longName));
+			TS_ASSERT_EQUALS(get(m, longName), "copied-in");
+			TS_ASSERT(put(m, longName, "resaved"));	// heals: now indexed
+		}
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT_EQUALS(m.listSavefiles("kq1-rgb*.001").size(), 1u);	// wildcard finds it by its engine name again
+			TS_ASSERT_EQUALS(get(m, longName), "resaved");
+			TS_ASSERT(m.removeSavefile(longName));
+			TS_ASSERT(!m.exists(longName));
+		}
+		// A2: copied-in unknown file, removed by its owner without a resave
+		wipe(dir);
+		rawPut(dir, dos, "copied-in");
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT(m.removeSavefile(longName));
+		}
+		// B: the second save's index write is lost
+		wipe(dir);
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT(put(m, "lsl1sci-en.001", "en-1"));
+		}
+		const Common::String oldIndex = rawGet(dir, "saveidx.txt");
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT(put(m, "lsl1sci-ko.001", "ko-1"));
+		}
+		rawRemove(dir, "saveidx.txt");
+		rawPut(dir, "saveidx.txt", oldIndex);	// the rewrite is lost
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT_EQUALS(get(m, "lsl1sci-ko.001"), "ko-1");
+			TS_ASSERT(m.exists("lsl1sci-ko.001"));
+			TS_ASSERT(put(m, "lsl1sci-ko.001", "ko-2"));
+			TS_ASSERT_EQUALS(get(m, "lsl1sci-en.001"), "en-1");
+		}
+		// C: the file exists, the index does not (power cut between them)
+		wipe(dir);
+		rawPut(dir, dos, "first");
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT(m.exists(longName));
+			TS_ASSERT(put(m, longName, "again"));
+			TS_ASSERT_EQUALS(get(m, longName), "again");
+		}
+		// D: a stale entry (its file is gone) and a short target saving that literal DOS name
+		wipe(dir);
+		rawPut(dir, "saveidx.txt", dos + "\t" + longName + "\n");
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT(put(m, dos, "short-target"));	// allowed: the long owner's file does not exist
+			TS_ASSERT_EQUALS(get(m, dos), "short-target");
+		}
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT_EQUALS(m.listSavefiles(dos).size(), 1u);
+			TS_ASSERT(m.openForSaving(longName, false) == nullptr);	// the short save now owns the name (evidence: entry + file)
+			TS_ASSERT_EQUALS(get(m, dos), "short-target");
+		}
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	// An index written by an older build (with its #end line) still reads.
+	void test_olderIndexWithEndMarkerStillReads() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		wipe(dir);
+		const Common::String longName = "kq1-rgb565.001", dos = DOS::dosPattern(longName);
+		rawPut(dir, dos, "old");
+		rawPut(dir, "saveidx.txt", dos + "\t" + longName + "\n#end\n");
+		{
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT_EQUALS(m.listSavefiles("kq1-rgb*.001").size(), 1u);
+			TS_ASSERT_EQUALS(get(m, longName), "old");
+		}
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	// Randomized model, 3000 operations a seed, 24 seeds: a real colliding pair, a plain short save on its DOS name, a long
+	// extension, copied-in saves (file without an index entry), lost index rewrites and a deleted index. The oracle is the
+	// evidence rule (an entry naming another owner whose file exists refuses; anything else is allowed). Counted: lockouts (an
+	// own name refused for the file it owns), wrong results against the oracle, and the allowed takeovers of an unknown
+	// (copied-in or lost-rewrite) file by another name.
+	void test_randomModelAcrossSeeds() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		Common::String a, b;
+		TS_ASSERT(collidingPair(a, b));
+		Common::StringArray names;
+		names.push_back(a);
+		names.push_back(b);
+		names.push_back(DOS::dosPattern(a));
+		names.push_back("lsl1sci-en.001");
+		names.push_back("lsl1sci-ko.001");
+		names.push_back("kq1sv.001");
+		names.push_back("short.save1");
+		names.push_back("short.save2");
+		uint totalOps = 0, wrong = 0, lockouts = 0, takeovers = 0, refusals = 0;
+		for (uint seed = 1; seed <= 24; ++seed) {
+			wipe(dir);
+			Common::HashMap<Common::String, Common::String> idx;	// model of the index file: dos -> engine (lower)
+			Common::HashMap<Common::String, Common::String> file;	// dos -> content ("<engine lower>|n" or "copied")
+			Common::HashMap<Common::String, Common::String> tagOf;	// dos -> engine lower that wrote it ("" = copied in)
+			uint32 rs = seed * 7919;
+			DOS::SaveFileManager *m = new DOS::SaveFileManager(dir);
+			for (int n = 0; n < 3000; ++n) {
+				++totalOps;
+				rs = rs * 1103515245 + 12345;
+				const uint r = (rs >> 16) % 100;
+				rs = rs * 1103515245 + 12345;
+				const Common::String name = names[(rs >> 16) % names.size()];
+				Common::String low = name;
+				low.toLowercase();
+				Common::String d = DOS::dosPattern(name);
+				d.toLowercase();
+				if (r < 3) {	// copy in a file for a name: no index entry, only where none exists
+					delete m;
+					if (!file.contains(d)) {
+						rawPut(dir, d, "copied");
+						file[d] = "copied";
+						tagOf[d] = "";
+					}
+					m = new DOS::SaveFileManager(dir);
+					continue;
+				}
+				if (r < 5) {	// the next save's index rewrite is lost: modelled as save, then the old index text back
+					const Common::String oldText = rawGet(dir, "saveidx.txt");
+					const Common::HashMap<Common::String, Common::String> oldIdx = idx;
+					const bool refused = idx.contains(d) && idx[d] != low && file.contains(d);
+					Common::OutSaveFile *out = m->openForSaving(name, false);
+					TS_ASSERT_EQUALS(out == nullptr, refused);
+					if (out) {
+						out->writeString(low + "|lost");
+						out->finalize();
+						delete out;
+						file[d] = low + "|lost";
+						tagOf[d] = low;
+						delete m;
+						rawRemove(dir, "saveidx.txt");
+						if (oldText != "<none>")
+							rawPut(dir, "saveidx.txt", oldText);
+						idx = oldIdx;
+						m = new DOS::SaveFileManager(dir);
+					}
+					continue;
+				}
+				if (r < 6) {	// the index is deleted
+					delete m;
+					rawRemove(dir, "saveidx.txt");
+					idx.clear();
+					m = new DOS::SaveFileManager(dir);
+					continue;
+				}
+				const bool refused = idx.contains(d) && idx[d] != low && file.contains(d);
+				switch (r % 4) {
+				case 0: {
+					const Common::String text = Common::String::format("%s|%d", low.c_str(), n);
+					const bool ok = put(*m, name, text);
+					if (ok == refused)
+						++wrong;
+					if (refused)
+						++refusals;
+					if (ok) {
+						if (file.contains(d) && tagOf[d] != low && !tagOf[d].empty() == false)
+							++takeovers;	// took over a copied-in (unknown) file
+						else if (file.contains(d) && tagOf[d] != low && !idx.contains(d))
+							++takeovers;	// took over a file whose index entry was lost
+						file[d] = text;
+						tagOf[d] = low;
+						idx[d] = low;
+					}
+					break;
+				}
+				case 1: {
+					const Common::String want = !refused && file.contains(d) ? file[d] : "<none>";
+					const Common::String got = get(*m, name);
+					if (got != want)
+						++wrong;
+					if (refused == false && file.contains(d) && got == "<none>")
+						++lockouts;
+					break;
+				}
+				case 2:
+					if (m->exists(name) != (!refused && file.contains(d))) {
+						++wrong;
+						if (!refused && file.contains(d))
+							++lockouts;
+					}
+					break;
+				default: {
+					const bool ok = m->removeSavefile(name);
+					const bool want = !refused && file.contains(d);
+					if (ok != want) {
+						++wrong;
+						if (want)
+							++lockouts;
+					}
+					if (want) {
+						file.erase(d);
+						tagOf.erase(d);
+						idx.erase(d);
+					}
+					break;
+				}
+				}
+			}
+			delete m;
+		}
+		TS_ASSERT_EQUALS(totalOps, 72000u);
+		TS_ASSERT_EQUALS(wrong, 0u);
+		TS_ASSERT_EQUALS(lockouts, 0u);
+		TS_ASSERT(refusals > 0);	// the colliding pair really was exercised
+		TS_WARN(Common::String::format("savenames model: ops=%u wrong=%u lockouts=%u refusals=%u takeovers=%u", totalOps, wrong, lockouts, refusals, takeovers).c_str());
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
 	// The save manager end to end on a real folder: the engine's long name is written, listed in a NEW session (a new
 	// manager over the folder), loaded, found and removed by that same long name - SCI restores by the name it listed.
 	void test_longTargetSurvivesASession() {

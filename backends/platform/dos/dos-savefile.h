@@ -98,18 +98,24 @@ private:
  * operation goes to the default manager under the name DOS gives it (dosPattern(): a long base becomes 4 characters and a
  * hash, see dos-savenames.h), so targets never share a file.
  *
- * A listing must still answer wildcard patterns against the ENGINE's names ("kq1-ko-*.sav", "qfg1-*": SCI's file search
- * and the QFG1 -> QFG2 import). The hashed name cannot be inverted, so every save written under a mapped name is entered
- * in SAVEIDX.TXT in the save folder ("dosname<TAB>enginename" lines). The index is advisory: an entry counts only when
- * its file exists and dosPattern(engine name) is that file's name (a stale, truncated or corrupt line is dropped); a
- * missing or torn index loses the engine names of wildcard listings only, never a save (exact names still map). The
- * collision guards (a name never touches another target's file) apply only while the index is known complete: it ends
- * with a \"#end\" line, or the folder held no save when first looked at. It is written
- * in place on DOS (no rename over an existing file on 8.3 FAT) and atomically where the host has it.
+ * SAVEIDX.TXT in the save folder ("dosname<TAB>enginename" lines; a plain short save is entered as dosname<TAB>dosname) is
+ * the one place that remembers who a DOS file belongs to: a wildcard listing needs the engine names (SCI's file search,
+ * the QFG1 -> QFG2 import), and two names that hash onto one file must not touch each other's save. The rules rest on
+ * evidence only:
+ *   - an operation is refused when the index has an entry for that DOS name naming a DIFFERENT engine name AND that
+ *     owner's file exists (positive evidence of another owner);
+ *   - everything else is allowed: a file with no entry came from outside (copied in) or lost its index write, and any name
+ *     that maps to it may use it; the next save by a name enters it in the index (the owner heals it, a different name takes
+ *     it over: the residual risk is a copied-in long save being overwritten by a name that maps to it);
+ *   - an entry whose file is gone is stale and is replaced by the next save of that DOS name;
+ *   - one index write per change (the entry and the rest of the index together), and entries are validated on reading
+ *     (dosPattern(engine) must be the DOS name): a torn or corrupt line is dropped, a missing index is just empty, and old
+ *     indexes with a "#end" line still read.
+ * The index is written in place on DOS (no rename over an existing file on 8.3 FAT) and atomically where the host has it.
  */
 class SaveFileManager : public DefaultSaveFileManager {
 public:
-	SaveFileManager(const Common::Path &dir) : DefaultSaveFileManager(dir), _indexLoaded(false), _complete(false), _indexMissing(true) {}
+	SaveFileManager(const Common::Path &dir) : DefaultSaveFileManager(dir), _indexLoaded(false) {}
 
 	Common::OutSaveFile *openForSaving(const Common::String &filename, bool compress = true) override {
 		// The lookups and the file's creation (FAT: ~30 ms on a P75) are
@@ -229,19 +235,16 @@ private:
 		a.push_back(s);
 	}
 
-	// Whether the file of DOS name @p dos belongs to an engine name other than @p engine, so that this name must not touch it.
-	// Judged only while the index is known COMPLETE (it was read with its end marker, or the folder held no save when it was
-	// first looked at): a missing, cut or torn index must never lock a target out of its own saves, and then every name
-	// simply maps (a lost index loses wildcard listings, never a save).
+	// Positive evidence that the file of DOS name @p dos belongs to an engine name other than @p engine: the index names a
+	// different (valid) owner and that owner's file exists. Without it the name may use the file (see the class comment).
 	bool ownedByAnother(const Common::String &dos, const Common::String &engine) {
 		loadIndex();
-		if (!_complete || dos.equalsIgnoreCase(indexName()))
+		if (dos.equalsIgnoreCase(indexName()))
 			return false;
 		IndexMap::const_iterator it = _index.find(dos);
-		if (it != _index.end() && dosPattern(it->_value).equalsIgnoreCase(dos))
-			return !it->_value.equalsIgnoreCase(engine) && DefaultSaveFileManager::exists(dos);
-		// No (valid) entry: a file of that name is a plain 8.3 save of a short target, owned by the name it is stored under.
-		return !dos.equalsIgnoreCase(engine) && DefaultSaveFileManager::exists(dos);
+		if (it == _index.end() || !dosPattern(it->_value).equalsIgnoreCase(dos))
+			return false;
+		return !it->_value.equalsIgnoreCase(engine) && DefaultSaveFileManager::exists(dos);
 	}
 
 	void loadIndex() {
@@ -249,22 +252,13 @@ private:
 			return;
 		_indexLoaded = true;
 		_index.clear();
-		_complete = false;
 		Common::InSaveFile *in = DefaultSaveFileManager::openRawFile(indexName());
-		if (!in) {
-			// No index: complete (and empty) only in a folder with no save at all; else its saves are unindexed, unknown.
-			const Common::StringArray all = DefaultSaveFileManager::listSavefiles("*");
-			_complete = all.empty();
-			_indexMissing = true;
+		if (!in)
 			return;
-		}
-		_indexMissing = false;
 		while (!in->eos() && !in->err()) {
 			const Common::String line = in->readLine();
-			if (line == "#end") {
-				_complete = true;	// the writer's last line: the file was written to its end
-				continue;
-			}
+			if (line.empty() || line[0] == '#')
+				continue;	// "#end" of older indexes
 			const size_t tab = line.findFirstOf('\t');
 			if (tab == Common::String::npos || tab == 0 || tab + 1 >= line.size())
 				continue;	// a torn or corrupt line is dropped
@@ -283,22 +277,17 @@ private:
 		Common::String text;
 		for (IndexMap::const_iterator it = _index.begin(); it != _index.end(); ++it)
 			text += it->_key + "\t" + it->_value + "\n";
-		if (_complete)
-			text += "#end\n";	// an index known incomplete stays without the marker: rewriting it does not make it whole
 		w->writeString(text);
 		w->finalize();
 		delete w;
-		_indexMissing = false;
 		updateSavefilesList(_noLocked);	// the folder changed under the default manager's cache
 	}
 
+	// Enter (or replace: a stale entry, an unknown file adopted) the owner of DOS file @p dos; one index write.
 	void noteMapping(const Common::String &dos, const Common::String &engine) {
-		loadIndex();
-		if (_indexMissing && _complete) {	// the first save of an empty folder: the (empty, complete) index starts here
-			saveIndex();
-		}
-		if (dos.equalsIgnoreCase(engine))
+		if (dos.equalsIgnoreCase(indexName()))
 			return;
+		loadIndex();
 		IndexMap::const_iterator it = _index.find(dos);
 		if (it != _index.end() && it->_value == engine)
 			return;
@@ -317,8 +306,6 @@ private:
 
 	IndexMap _index;
 	bool _indexLoaded;
-	bool _complete;
-	bool _indexMissing;
 	Common::StringArray _noLocked;
 };
 
