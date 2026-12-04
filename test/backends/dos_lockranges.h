@@ -63,6 +63,37 @@ public:
 		TS_ASSERT_EQUALS(r2.calls.size(), 0u);
 	}
 
+	// The no-list fallback: pages the host refuses count as failed, also when it took some.
+	void test_fallbackCountsEveryRefusedPage() {
+		const unsigned long page = 4096, begin = 0x1000, end = begin + 10 * page;
+		unsigned long ok, bad;
+		// all taken in one lock
+		DOS::lockRangeByPages(begin, end, page, [](unsigned long, unsigned long) { return true; }, ok, bad);
+		TS_ASSERT_EQUALS(ok, 10 * page);
+		TS_ASSERT_EQUALS(bad, 0ul);
+		// the host refuses a range lock and the pages at index 3 and 7
+		auto some = [&](unsigned long b, unsigned long n) {
+			if (n != page)
+				return false;
+			const unsigned long idx = (b - begin) / page;
+			return idx != 3 && idx != 7;
+		};
+		DOS::lockRangeByPages(begin, end, page, some, ok, bad);
+		TS_ASSERT_EQUALS(ok, 8 * page);
+		TS_ASSERT_EQUALS(bad, 2 * page);	// was 0 before: g_lockedAllComplete said true
+		// not one page
+		DOS::lockRangeByPages(begin, end, page, [](unsigned long, unsigned long) { return false; }, ok, bad);
+		TS_ASSERT_EQUALS(ok, 0ul);
+		TS_ASSERT_EQUALS(bad, 10 * page);
+		// a range that is not a whole number of pages: the last piece is the remainder
+		DOS::lockRangeByPages(begin, begin + 2 * page + 100, page, [](unsigned long, unsigned long n) { return n == page; }, ok, bad);
+		TS_ASSERT_EQUALS(ok, 2 * page);
+		TS_ASSERT_EQUALS(bad, 100ul);
+		// empty range
+		DOS::lockRangeByPages(begin, begin, page, [](unsigned long, unsigned long) { return false; }, ok, bad);
+		TS_ASSERT_EQUALS(ok + bad, 0ul);
+	}
+
 	void test_fallbackEndIsPageOfBreak() {
 		TS_ASSERT_EQUALS(DOS::lockFallbackEnd(0x10000, 4096), 0x10000ul);
 		TS_ASSERT_EQUALS(DOS::lockFallbackEnd(0x10001, 4096), 0x11000ul);

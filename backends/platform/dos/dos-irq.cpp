@@ -215,20 +215,12 @@ bool lockAll(const char *why) {
 	              kImageStart, [](unsigned long b, unsigned long n) { return lockLinear(b, n); }, lockedLong, failedLong, blockCount);
 	uint32 lockedBytes = lockedLong, failedBytes = failedLong, blocks = blockCount;
 	if (!blocks) {
-		// No block list to go by: the whole range, else page by page,
-		// where a page that is no one's fails as well as one that could
-		// not be locked; neither is counted.
+		// No block list to go by: the whole range, else page by page; every refused page is a failure.
 		const uintptr end = lockFallbackEnd(top, kPage);	// the page of the break belongs to the block it lies in
-		if (lockLinear(kImageStart, end - kImageStart)) {
-			lockedBytes = end - kImageStart;
-		} else {
-			for (uintptr a = kImageStart; a < end; a += kPage)
-				if (lockLinear(a, kPage))
-					lockedBytes += kPage;
-			// Not one page took: that is a failure, not a heap of no one's pages (else lockAll() would claim success).
-			if (!lockedBytes)
-				failedBytes = end - kImageStart;
-		}
+		unsigned long lockedLong, failedLong;
+		lockRangeByPages(kImageStart, end, kPage, [](unsigned long b, unsigned long n) { return lockLinear(b, n); }, lockedLong, failedLong);
+		lockedBytes = lockedLong;
+		failedBytes = failedLong;
 	}
 	uint32 largeBlocks, largeBytes;
 	const bool largeOk = dosHeapLockLargeBlocks(largeBlocks, largeBytes);

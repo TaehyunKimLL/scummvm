@@ -30,7 +30,28 @@ void lockBlockList(const Entry *list, const Size *size, unsigned count, unsigned
 	}
 }
 
-// The fallback without a block list: the break rounded up to the page that holds it (a block ends on a page).
+// The fallback without a block list: [begin, end) in one lock, else page by page. Every page the host refuses counts as
+// failed (a host that locks some pages and refuses the rest is not "locked all"), every page it takes as locked.
+template<class Lock>
+void lockRangeByPages(unsigned long begin, unsigned long end, unsigned long page, Lock &&lock,
+                      unsigned long &lockedBytes, unsigned long &failedBytes) {
+	lockedBytes = failedBytes = 0;
+	if (begin >= end)
+		return;
+	if (lock(begin, end - begin)) {
+		lockedBytes = end - begin;
+		return;
+	}
+	for (unsigned long a = begin; a < end; a += page) {
+		const unsigned long n = end - a < page ? end - a : page;
+		if (lock(a, n))
+			lockedBytes += n;
+		else
+			failedBytes += n;
+	}
+}
+
+// The end of that range: the break rounded up to the page that holds it (a block ends on a page).
 inline unsigned long lockFallbackEnd(unsigned long top, unsigned long page) {
 	return (top + page - 1) & ~(page - 1);
 }
