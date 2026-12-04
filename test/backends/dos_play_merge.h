@@ -359,11 +359,11 @@ public:
 		std::vector<std::string> none, withPath;
 		withPath.push_back("--path=E:\\KQ1");
 		const std::string ini = "GAMES\\KQ1";
-		TS_ASSERT_EQUALS(Play::languageSearchPath("D:/P/GAMES/KQ1", none, &ini, "D:/P"), "D:/P/GAMES/KQ1");
-		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, &ini, "D:/P"), "D:/P/GAMES/KQ1");
-		TS_ASSERT_EQUALS(Play::languageSearchPath("", withPath, &ini, "D:/P"), "E:\\KQ1");	// the argument wins
-		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, nullptr, "D:/P"), "");
+		TS_ASSERT_EQUALS(Play::languageSearchPath("D:/P/GAMES/KQ1", none, &ini, "C:/SCUMMVM"), "D:/P/GAMES/KQ1");
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, &ini, "C:/SCUMMVM"), "C:/SCUMMVM/GAMES/KQ1");	// against the home: the engine runs there
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", withPath, &ini, "C:/SCUMMVM"), "E:\\KQ1");	// the argument wins
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, nullptr, "C:/SCUMMVM"), "");
 		const std::string abs = "E:\\ELSE\\.\\X";
-		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, &abs, "D:/P"), "E:/ELSE/X");
+		TS_ASSERT_EQUALS(Play::languageSearchPath("", none, &abs, "C:/SCUMMVM"), "E:/ELSE/X");
 	}
 };

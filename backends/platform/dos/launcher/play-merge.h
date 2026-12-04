@@ -230,14 +230,15 @@ inline std::string gamePathOf(const std::string &gameDir, const std::vector<std:
 
 /**
  * The folder whose language subfolders --language is checked against: the engine's --path of @p args, else @p gameDir (the
- * pack's GAMES\\ID), else the target's own path= of the pack INI (@p iniPath, relative to @p pack). Empty when none.
+ * pack's GAMES\\ID), else the target's own path= of the pack INI (@p iniPath). The engine runs after PLAY changed to the
+ * home folder and reads a relative path= from there, so it is resolved against @p home. Empty when none.
  */
 inline std::string languageSearchPath(const std::string &gameDir, const std::vector<std::string> &args, const std::string *iniPath,
-                                      const std::string &pack, DriveCwdFn driveCwd = nullptr) {
+                                      const std::string &home, DriveCwdFn driveCwd = nullptr) {
 	const std::string path = gamePathOf(gameDir, args);
 	if (!path.empty() || !iniPath || iniPath->empty())
 		return path;
-	return absolutePath(pack, iniPath->c_str(), driveCwd);
+	return absolutePath(home, iniPath->c_str(), driveCwd);
 }
 
 /**

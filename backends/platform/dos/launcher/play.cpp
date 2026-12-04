@@ -414,7 +414,7 @@ int play(DirGuard &guard, const std::string &home, const std::string &pack, cons
 	if (!lang.empty()) {
 		// The game folder the engine will get (a --path of the arguments, else GAMES\ID of the pack).
 		// A --path of the arguments, else GAMES\\ID, else the target's own path= of the pack INI.
-		const std::string langPath = Play::languageSearchPath(gameDir, extra, packIni.get(target, "path"), pack, driveCwd);
+		const std::string langPath = Play::languageSearchPath(gameDir, extra, packIni.get(target, "path"), home, driveCwd);
 		const std::vector<std::string> folders = languageFolders(langPath);
 		const std::string *packLang = packIni.get(target, "language");
 		const std::string packCode = packLang ? *packLang : std::string();
