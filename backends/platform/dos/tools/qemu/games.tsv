@@ -1,0 +1,23 @@
+# game	pack folder (under ~/work/tmp/qt-packs/GAME)	PLAY id	PLAY args (language, target)	engine
+camelot	CAMELOT	CAMELOT	--language=ko camelot	sci
+kq1	KQ1	KQ1	--language=ko kq1	sci
+kq4	KQ4	KQ4	--language=ko kq4	sci
+lb1	LB1	LB1	--language=ko lb1	sci
+lb2	LB2	LB2	--language=ko lb2	sci
+lsl1ega	LSL1EGA	LSL1EGA	--language=ko lsl1ega	sci
+lsl1vga	LSL1VGA	LSL1VGA	--language=ko lsl1vga	sci
+lsl2	LSL2	LSL2	--language=ko lsl2	sci
+pq2	PQ2	PQ2	--language=ko pq2	sci
+qfg1	QFG1	QFG1	--language=ko qfg1	sci
+qfg1ega	QFG1EGA	QFG1EGA	--language=ko qfg1ega	sci
+qfg2	QFG2	QFG2	--language=ko qfg2	sci
+sq4	SQ4	SQ4	--language=ko sq4	sci
+lsl1agi	LSL1AGI	LSL1AGI	--language=ko lsl1agi	agi
+mi1	MI1	MI1KO	mi1ko	scumm
+mi2	MI2	MI2	mi2ko	scumm
+mm	MM	MMKO	mmko	scumm
+zak	ZAK	ZAKKO	zakko	scumm
+indy3	INDY3	INDY3	i3ko	scumm
+indy4	INDY4	INDY4	i4ko	scumm
+loom	LOOM	LOOMKO	loomko	scumm
+dott	DOTT	DOTTKO	dottko	scumm
