@@ -142,3 +142,47 @@ hi-res path, the backend's 640x400 surfaces); faces cost 0.3-0.5 MB (several siz
 - The DOS SCUMM.EXE measured predates `0a253aa7dd1` (transitions); memory is unaffected by that commit.
 - Loom CD (v4) is in S2's scope; its notice dialog (P7 section 5) still stops the DOS build at load.
 - Owner review of the looks (decoration per shadow byte, face sizes per charset box) and sign-off before merging.
+
+## 8. Review round (Opus, Codex: approve with changes) and fixes
+
+Each finding was reproduced with this branch's scripts (`~/work/tmp/p6b/bin`, runs in `~/work/tmp/p6b/runs`), fixed in
+`240313292bf` (code and unit tests) and `62205e9bf10` (census), and run again. Screenshots `~/work/tmp/ko-screenshots/s2r-*.png`.
+
+| # | Finding | Verdict, fix, evidence |
+|---|---|---|
+| 1 | `drawPixel` doubled x on the banner whenever m = 2 (FM-Towns' 640-wide banner); the DOS banner is 320x12: border writes past the buffer, double borders, banner text 1 px up | **reproduced**: the review's ASan build, MI1, Esc, F8: `heap-buffer-overflow ... drawPixel <- drawLine` (`runs/mi1-f8-oldasan`). **Fixed**: the scale follows the banner's own width (`vs->w >= _screenWidth * 2`), the text offset too (`gfx_gui.cpp`). ASan+UBSan build, same steps plus pause and F5, clut8 and rgb565: 0 reports; single borders, `Are you sure` whole (`s2r-mi1-SNR-rgb565-*`). Loom v4 pause and restart banners in Korean, 0 reports (`s2r-loom-*`) |
+| 2 | `saveSurfacesPreGUI` stamped the 2x text surface into the 1x main screen as 1x rows (stretched Hangul under a pause banner or a menu); after it, RGB text cells were gone | **reproduced** (the review's `mi1-pause-sheet.png`, kept as `s2r-opus-mi1-pause-before-fix.png`). **Fixed**: with hi-res text the stamp is skipped (`hiResSaveGUI()`), the composite shows the saved text where the 1x main screen is still what it was before the GUI (`HiResS2::mergeSavedText`), and `restoreSurfacesPostGUI` brings the cells of before the GUI back (`hiResRestoreGUI()`). Runs: MI1 pause and F5 menu, MI2 pause and the original menu with a line up, DOTT pause with a line up, S1 / clut8 / rgb565 (`s2r-mi2c-*`, `s2r-dott-*`): the line shows beside the banner or menu as in S1, no garbage, the line continues after; unit test `test_guiKeepsTheCells`. A save with a line up was not made (the menu's save list needs a typed name) |
+| 3 | platform `unk` (the Korean DOTT CD entry) left hi-res silently off | **reproduced** (review's `dott-unk`). **Fixed**: Unknown is DOS as upstream reads it; DOTT `platform=unk`: `Hi-res text: on, 2x`, 640x400 RGB565 (`s2r-dott-unk-0`); every 1x case logs `Hi-res text: off (<why>)` (EGA render mode: `off (CGA, EGA or Hercules render mode)`) |
+| 4 | screen cells clipped to the pitch; in a scrolled room `_left + xstart` passes it | **code fixed, not shown on screen**: the buffer is linear (`initVirtScreen` gives the main screen four more rows for xstart), cells use `fitsBuffer()` (offsets, not x < pitch); unit tests `test_fitsBufferIsLinear`, `test_screenCellPastThePitch`. No run reached a wide room with `drawString` text |
+| 5 | `hiResCopyRect` did not bound `srcX + width` | **fixed**: `clipCopy()` cuts the source to the logical width and the screen; `test_clipCopy` (padded pitch) |
+| 6 | one glyph plane could stay allocated without the other | **fixed**: all or nothing, a warning, and the character falls back to the game's glyph doubled; `test_planeAllocationIsAllOrNothing` simulates the second allocation failing |
+| 7 | a cell lives while any ink pixel holds: stale output possible after a screen is replaced | **fixed by clearing**: `startScene` and `loadState` drop every cell but the verb screen's (those check themselves and the verbs are often not redrawn), `restart` drops all; `test_clearExceptKeepsOneScreen`. The partial-damage rule stays (it is what cuts a glyph where upstream cuts it); its residual risk is a cell whose ink is partly overdrawn in the same colours within one room |
+| 8 | the census could not see these sites | **fixed**: `test_multiplierSites` counts every line naming `_textSurfaceMultiplier`, `_tempTextSurface` and `kBannerVirtScreen` (list below) and the new hooks |
+| 9 | a face-drawn one-byte character may draw outside the 1x rect `printChar` marks dirty | **fixed**: `drawHiResChar` marks the area it drew (text and screen destinations) |
+
+Sites of `_textSurfaceMultiplier` / `_tempTextSurface` / an m = 2 assumption, judged for a 2x DOS screen:
+
+- FM-Towns only (not reached on DOS): `gfx.cpp` 372-373 (banner init), 618, 1254-1255, 1597-1608 (inside the Towns layer
+  block), 2354 (`_townsPaletteFlags`), 356 and `scumm.cpp` 4288 (`_townsScreen`), `gfx_gui.cpp` 242-256, 561, 580, 625-635,
+  1563-1575, 1626-1634, `charset.cpp` 1023-1030 (v3 renderer), 1549 (TownsV3), 2310-2315 (TownsClassic), `scumm.cpp` 2072-2073,
+  `gfx_towns.cpp` all.
+- Scaled correctly at m = 2: `gfx.cpp` 674 and 4817 (`m`), 1259-1260 (fixed in S2), 1267-1274, 1539-1540, 1617-1618, 4464,
+  5004 (shake), `charset.cpp` 1319, `script_v5.cpp` 2501, `scumm.cpp` 1493-1494, 1737, 1829, `cursor.cpp` 1286-1287 (built-in
+  cursor drawn at m), `input.cpp` 249 and `saveload.cpp` 1731 (mouse at m = 2), `charset.cpp` 59/86/148 and `scumm.cpp`
+  1294/1444 (assignments).
+- Fixed in this round: `gfx.cpp` drawPixel (banner width), `gfx_gui.cpp` 528 (banner text offset), the stamp of
+  `_tempTextSurface` in `saveSurfacesPreGUI` (skipped with hi-res text); the other `_tempTextSurface` lines are byte copies of
+  the whole surface (correct at any m) and frees.
+
+After the fixes: `make test` **1138 tests OK** (1129 + 9 new). Mutation checks of the new code (`mutate2.sh`): **8 of 8
+killed** (banner scale by m, no merge mask, 2-D buffer bounds, no width clip, half-allocated planes, nothing forgotten on
+room change, Unknown not DOS, GUI cells not restored). ASan+UBSan game runs after the fixes (MI1 F8 + pause + F5, MI2 dialogue
++ original menu, DOTT dialogue + pause, Loom pause + restart banner; clut8 and rgb565/rgb555): 0 reports.
+
+Not run: a scrolled room with `drawString` text, the scroll and dissolve transitions on screen, a language switch (a SCUMM
+target's language is fixed; the Korean text path has no switch during play), a save made with a line up.
+
+DOS after the fixes (SCUMM.EXE of `62205e9bf10`, 5,877,760 bytes stripped, +4.6 KB; QEMU Pentium II as in section 5): MI1 def
+clut8 first-frame `dpmi_free` **5068 KB** (5076 before), SNB rgb565 **3904 KB** (3916 before); credits and the lookout
+dialogue drawn (`s2r-qemu-mi1r-*-pentium2-{b,c}.png`). During an original GUI the merged text surface costs one more 256 KB
+buffer (allocated only while the GUI is up).
