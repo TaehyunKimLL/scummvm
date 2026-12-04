@@ -201,15 +201,15 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 				}
 				s = s * 1103515245 + 12345;
 				const int n = (s >> 16) % 1024;
-				int mode = 0;
+				int blk = 0;
 				for (int k = 0; k < n; ++k) {
 					s = s * 1103515245 + 12345;
 					if (k % 4 == 0)
-						mode = (s >> 20) % 4;
+						blk = (s >> 20) % 4;
 					dst[k] = (uint16)(s >> 8);
 					idx[k] = (byte)(s >> 5);
-					cv[k] = mode == 0 ? 0 : mode == 1 ? 255 : (byte)(s >> 12);
-					if (mode == 3 && (s & 0x100))
+					cv[k] = blk == 0 ? 0 : blk == 1 ? 255 : (byte)(s >> 12);
+					if (blk == 3 && (s & 0x100))
 						cv[k] = (byte)(s & 1 ? 255 : 0);
 				}
 				bad += checkRow(f[i], dst, idx, cv, n, pal);
@@ -262,8 +262,11 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 		Off off;
 		if (!enable(mode))
 			return;
-		uint nf;
-		const PF *f = formats(nf);
+		// The five formats, ARGB4444 (4-bit alpha, Blend16 takes it) and one Blend16 refuses (7-bit red: loss 1).
+		static const PF f[7] = { PF(2, 5, 6, 5, 0, 11, 5, 0, 0), PF(2, 5, 5, 5, 0, 10, 5, 0, 0), PF(2, 5, 5, 5, 1, 10, 5, 0, 15),
+		                         PF(2, 5, 5, 5, 1, 11, 6, 1, 0), PF(2, 5, 6, 5, 0, 0, 5, 11, 0), PF(2, 4, 4, 4, 4, 8, 4, 0, 12),
+		                         PF(2, 7, 5, 4, 0, 9, 4, 0, 0) };
+		const uint nf = 7;
 		uint32 s = 7;
 		uint64 checked = 0;
 		uint32 bad = 0;
@@ -274,7 +277,7 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 					s = s * 1103515245 + 12345;
 					pal[k] = (byte)(s >> 16);
 				}
-				const int off = rep % 4;
+				const int phase = rep % 4;
 				s = s * 1103515245 + 12345;
 				const int n = (s >> 16) % 70;
 				uint16 buf[8 + 70 + 8], orig[8 + 70 + 8];
@@ -291,9 +294,9 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 					s = s * 1103515245 + 12345;
 					buf[k] = orig[k] = (uint16)(s >> 8);
 				}
-				Graphics::TextCompose::composeSpan((byte *)(buf + 4 + off), f[i], idx, cv, n, pal, Graphics::TextCompose::kBlend);
+				Graphics::TextCompose::composeSpan((byte *)(buf + 4 + phase), f[i], idx, cv, n, pal, Graphics::TextCompose::kBlend);
 				for (int k = 0; k < 86; ++k) {
-					const int j = k - 4 - off;
+					const int j = k - 4 - phase;
 					const uint16 want = j >= 0 && j < n ? (uint16)refPixel(f[i], orig[k], pal, idx[j], cv[j]) : orig[k];
 					if (buf[k] != want)
 						++bad;
@@ -326,6 +329,7 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 			for (int row = 0; row < 3000; ++row) {
 				uint16 a[300], b[300], d0[300];
 				byte idx[300], cv[300];
+				memset(d0, 0, sizeof d0);
 				s = s * 1103515245 + 12345;
 				const int n = 1 + (s >> 16) % 299;
 				const int sets = 1 + (s >> 8) % 4; // few distinct colours/coverages: the slots are hit, then replaced
@@ -463,7 +467,7 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 					for (int k = 0; k < 80; ++k) {
 						uint32 want = bpp == 2 ? READ_UINT16(d0 + 2 * k) : READ_UINT32(d0 + 4 * k);
 						const uint32 got = bpp == 2 ? READ_UINT16(a + 2 * k) : READ_UINT32(a + 4 * k);
-						const uint32 off = bpp == 2 ? READ_UINT16(b + 2 * k) : READ_UINT32(b + 4 * k);
+						const uint32 plain = bpp == 2 ? READ_UINT16(b + 2 * k) : READ_UINT32(b + 4 * k);
 						if (k < n && cv[k]) {
 							const byte *c = pal + idx[k] * 3;
 							if (cm == Graphics::TextCompose::kThreshold)
@@ -472,7 +476,7 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 								want = cv[k] == 255 ? fm[fi].RGBToColor(c[0], c[1], c[2])
 								                    : Graphics::TextCompose::blendPixel(fm[fi], want, c[0], c[1], c[2], cv[k]);
 						}
-						if (got != want || off != want)
+						if (got != want || plain != want)
 							++bad;
 					}
 					checked += n;
@@ -520,6 +524,11 @@ class HiResTextMMXTestSuite : public CxxTest::TestSuite {
 	static bool allow() { return true; }
 
 public:
+	// First in the suite (cxxtest runs in declaration order): nothing has turned MMX on yet.
+	void test_defaultOff() {
+		TS_ASSERT(!Graphics::TextCompose::useMMX());
+	}
+
 	void test_everyPixelEveryCoverage() {
 		run_everyPixelEveryCoverage(0);
 		run_everyPixelEveryCoverage(1);

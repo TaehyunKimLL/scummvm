@@ -18,5 +18,16 @@ g++ $flags -o "$work/runner32" "$work/runner.cpp" "$src/graphics/hires_text/text
 	"$src/graphics/hires_text/text_plane.cpp" "$src/graphics/hires_text/banded_plane.cpp" \
 	"$src/test/graphics/hires_text_mmx_m32_stubs.cpp"
 g++ $flags -c -o "$work/text_compose.o" "$src/graphics/hires_text/text_compose.cpp"
-echo "m32: MMX instructions in text_compose.o: $(objdump -d "$work/text_compose.o" | grep -cE '\b(pmullw|paddw|psrlw|psllw|pcmpeqw|punpcklbw|emms)\b'), emms: $(objdump -d "$work/text_compose.o" | grep -c '\bemms\b'), xmm uses: $(objdump -d "$work/text_compose.o" | grep -c '%xmm')"
+# The codegen is part of the test: MMX instructions only in composeBlend16MMX, an emms in it, nothing in xmm registers.
+dis="$work/text_compose.dis"
+objdump -d "$work/text_compose.o" > "$dis"
+mmxn="$(grep -cE '%mm[0-7]|\bemms\b' "$dis" || true)"
+emms="$(grep -c '\bemms\b' "$dis" || true)"
+xmm="$(grep -c '%xmm' "$dis" || true)"
+outside="$(awk '/^[0-9a-f]+ <.*>:/{f=$2} /%mm[0-7]|\<emms\>/{if (f !~ /composeBlend16MMX/) n++} END{print n+0}' "$dis")"
+echo "m32: MMX instruction lines: $mmxn, emms: $emms, xmm uses: $xmm, MMX lines outside composeBlend16MMX: $outside"
+if [ "$xmm" -ne 0 ] || [ "$emms" -eq 0 ] || [ "$mmxn" -eq 0 ] || [ "$outside" -ne 0 ]; then
+	echo "m32: codegen check FAILED" >&2
+	exit 1
+fi
 "$work/runner32"
