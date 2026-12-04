@@ -79,7 +79,7 @@ const size_t kLargeBlock = 256 * 1024;
 
 // In front of every large block; its address is page aligned, so the
 // pointer handed out is sizeof(LargeHeader) bytes into a page -- a cheap
-// first test. 32 bytes keep the blocks 16-byte aligned.
+// first test. 48 bytes keep the blocks 16-byte aligned.
 struct LargeHeader {
 	uint32 magic;
 	uint32 handle;
@@ -88,6 +88,8 @@ struct LargeHeader {
 	LargeHeader *next, *prev;	// every live block, for dosHeapLockLargeBlocks()
 	uint32 linear;		// the block's linear address (DPMI's)
 	uint32 blockSize;	// the DPMI block's size, header included
+	uint32 locked;		// this block was locked by us: unlocked before it is freed, whatever g_lockLarge says now
+	uint32 pad[3];		// 48 bytes keep the blocks 16-byte aligned
 };
 const uint32 kMagic = 0x4C524745;	// "LRGE"
 const uint32 kPage = 4096;
@@ -121,18 +123,21 @@ LargeHeader *largeHeader(void *ptr) {
 	return h;
 }
 
-bool lockLarge(const LargeHeader *h) {
+bool lockLarge(LargeHeader *h) {
 	__dpmi_meminfo m;
 	m.handle = 0;
 	m.address = h->linear;
 	m.size = h->blockSize;
-	return __dpmi_lock_linear_region(&m) == 0;
+	if (__dpmi_lock_linear_region(&m) != 0)
+		return false;
+	h->locked = 1;
+	return true;
 }
 
 // Returns a block to the DPMI host; one that lockAll() locked is unlocked first (a block that stays locked after its free
 // leaks the host's lock state on hosts that count locks).
 void freeBlockOf(const LargeHeader *h, uint32 handle) {
-	if (g_lockLarge) {
+	if (h->locked) {
 		__dpmi_meminfo m;
 		m.handle = 0;
 		m.address = h->linear;
@@ -190,6 +195,8 @@ void *largeAlloc(size_t size) {
 	h->check = kMagic ^ h->handle ^ h->size;
 	h->linear = mi.address;
 	h->blockSize = mi.size;
+	h->locked = 0;
+	h->pad[0] = h->pad[1] = h->pad[2] = 0;
 	// Locked before anyone can see it; failing that, the caller takes
 	// the (locked) sbrk heap instead.
 	if (g_lockLarge && !lockLarge(h)) {
