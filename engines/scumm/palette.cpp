@@ -1769,6 +1769,8 @@ void ScummEngine::updatePalette() {
 			paletteColors[i] = levels[(paletteColors[i] >> 5) & 0x07];
 	}
 
+	if (hiResSetPalette(paletteColors, first, num)) // an RGB hi-res screen composites through the palette
+		return;
 	_system->getPaletteManager()->setPalette(paletteColors, first, num);
 
 	if (_macGui)

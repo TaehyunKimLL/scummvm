@@ -1798,6 +1798,15 @@ public:
 	bool hasTranslationBundle() const { return _existLanguageFile; }
 	/** Korean text is UTF-8 inside the engine (v1-v6; korean_text.h). */
 	bool _koreanUtf8 = false;
+	/** 2x hi-res Korean text of a v4-v6 DOS game (hires_text.h); null when off. The hiRes* calls are its upstream hooks. */
+	class ScummHiResText *_hiResText = nullptr;
+	void setupHiResText();
+	void freeHiResText();
+	bool hiResInitGraphics(int width, int height);
+	void hiResScreenReady();
+	bool hiResDrawStrip(VirtScreen *vs, int x, int y, int top, int width, int height);
+	bool hiResSetPalette(const byte *colors, int first, int num);
+	bool hiResUpdateCursor(const byte *cursor, int width, int height, int hotspotX, int hotspotY, int transColor);
 	/** The character whose first byte @p c was read at buf[pos - 1]: a code point (UTF-8) or c + trail * 256 (CP949). */
 	int nextCJKChar(int c, const byte *buf, int &pos);
 	/** UTF-8 text: the charset glyph U+0080..U+00FF at @p p, else -1 (always -1 for CP949 text). */

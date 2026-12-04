@@ -1,0 +1,243 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "common/debug.h"
+#include "common/ptr.h"
+#include "common/stream.h"
+#include "common/textconsole.h"
+
+#include "graphics/hires_text/font_map.h"
+#include "graphics/hires_text/id_plan.h"
+#include "graphics/hires_text/svfchain.h"
+#include "graphics/hires_text/svfface.h"
+
+#include "scumm/hires_text.h"
+
+namespace Scumm {
+
+const char *const ScummHiResText::kDefaultMap = "data:hires_text/maps/korean-default.map";
+
+ScummHiResText::ScummHiResText() : _active(false), _files(nullptr), _ownFiles(false), _faces(nullptr),
+	_target(Graphics::kHiResTargetClut8), _format(Graphics::PixelFormat::createFormatCLUT8()), _coverageWarnings(0), _log(false) {
+	memset(_palette, 0, sizeof(_palette));
+	memset(_counts, 0, sizeof(_counts));
+}
+
+ScummHiResText::~ScummHiResText() {
+	dropSets();
+	delete _faces;
+	if (_ownFiles)
+		delete _files;
+}
+
+void ScummHiResText::dropSets() {
+	for (Common::HashMap<int, Graphics::HiResFontSet *>::iterator it = _sets.begin(); it != _sets.end(); ++it)
+		delete it->_value;
+	_sets.clear();
+	_plans.clear();
+}
+
+bool ScummHiResText::setup(const Common::Path &gameDir, const Common::String &langFolder, uint32 offeredTargets,
+                           Common::Array<Common::String> &notes) {
+	Common::Array<Common::String> warnings;
+	const Graphics::HiResOptions options = Graphics::readHiResOptions(warnings);
+	notes.push_back(warnings);
+	Graphics::HiResFiles *files = new Graphics::HiResDiskFiles();
+	const bool ok = setup(files, options, gameDir, langFolder, offeredTargets, notes);
+	_ownFiles = true; // setup() kept @p files in _files, whatever it returned
+	return ok;
+}
+
+bool ScummHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptions &options, const Common::Path &gameDir,
+                           const Common::String &langFolder, uint32 offeredTargets, Common::Array<Common::String> &notes) {
+	_files = files;
+	_ownFiles = false;
+	Graphics::HiResMapQualifiers q;
+	q.engine = "scumm";
+	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, *_files, _pick, notes)) {
+		if (!options.enabled || (options.mapSet && options.map.empty()))
+			return false;
+		// No map of the game's own: the engine's (the last face of every chain is NEODG16A).
+		Graphics::HiResOptions fallback = options;
+		fallback.mapSet = true;
+		fallback.map = kDefaultMap;
+		if (!Graphics::pickHiResMap(fallback, gameDir, langFolder, q, *_files, _pick, notes))
+			return false;
+		notes.push_back(Common::String("using ") + kDefaultMap);
+	}
+	_faces = new Graphics::HiResFaceCache(*_files, (uint32)options.wholeKb * 1024);
+	Common::String note;
+	_target = Graphics::resolveRenderTarget(options, &_pick.map, anyCoverageFace(notes), offeredTargets, note);
+	if (!note.empty())
+		notes.push_back(note);
+	loadTargetSections(notes);
+	_log = options.log;
+	_active = true;
+	notes.push_back(Common::String("render target ") + Graphics::HiResFontMap::targetName(_target));
+	return true;
+}
+
+void ScummHiResText::loadTargetSections(Common::Array<Common::String> &notes) {
+	Graphics::HiResMapQualifiers q;
+	q.engine = "scumm";
+	q.target = _target;
+	Common::ScopedPtr<Common::SeekableReadStream> s(_files->open(_pick.path));
+	Graphics::HiResMap map;
+	if (s && Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map))
+		_pick.map = map;
+	else
+		notes.push_back("the map did not load again with the target's sections");
+	for (uint i = 0; i < _pick.map.warnings.size(); ++i)
+		notes.push_back(_pick.map.warnings[i]);
+}
+
+void ScummHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::Array<Common::String> &notes) {
+	if (!_active)
+		return;
+	_format = format;
+	const Graphics::HiResRenderTarget got = Graphics::hiResTargetOf(format);
+	if (got == Graphics::kHiResTargetAuto || got == _target || _target == Graphics::kHiResTargetClut8)
+		return;
+	notes.push_back(Common::String("the backend gave a ") + Graphics::HiResFontMap::targetName(got) + " screen, not " +
+	                Graphics::HiResFontMap::targetName(_target) + ": the text follows the screen");
+	_target = got;
+	dropSets();
+	loadTargetSections(notes);
+}
+
+bool ScummHiResText::anyCoverageFace(Common::Array<Common::String> &notes) {
+	bool any = false;
+	for (Graphics::HiResFaceNames::const_iterator it = _pick.map.faces.begin(); it != _pick.map.faces.end(); ++it) {
+		Graphics::SvfFace *face = _faces->get(it->_value, _pick.map.loadModeFor(it->_value), notes);
+		any = any || (face && face->getBpp() > 1);
+	}
+	return any;
+}
+
+const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
+	if (!_active)
+		return nullptr;
+	if (_sets.contains(id))
+		return _sets[id];
+	Common::Array<Common::String> warnings;
+	Graphics::HiResFontSet *set = new Graphics::HiResFontSet();
+	_plans[id] = Graphics::compileIdPlan(_pick.map, id, warnings);
+	if (!set->build(_plans[id], _pick.map, *_faces, warnings)) {
+		delete set;
+		set = nullptr;
+	}
+	// A face with coverage on a CLUT8 screen is stamped at coverage >= 128 (its edges are cut): said once.
+	for (uint c = 0; set && !rgb() && !_coverageWarnings && c < set->getChainCount(); ++c)
+		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !_coverageWarnings; ++f)
+			if (set->getChain(c)->getFace(f)->getBpp() > 1) {
+				++_coverageWarnings;
+				warning("Hi-res text, charset %d: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; "
+				        "give the map a [font:clut8] section with a 1 bpp face", id);
+			}
+	for (uint i = 0; i < warnings.size(); ++i)
+		warning("Hi-res text, charset %d: %s", id, warnings[i].c_str());
+	debug(1, "Hi-res text: font set for charset %d: %s", id, set ? "faces" : "the game's font");
+	_sets[id] = set;
+	return set;
+}
+
+bool ScummHiResText::drawsWithFace(int id, uint32 cp, bool twoByte) {
+	const Graphics::HiResFontSet *set = getFontSet(id);
+	if (!set)
+		return false;
+	const int c = set->route(cp);
+	if (c < 0)
+		return false;
+	if (twoByte)
+		return true;
+	// One byte: Basic Latin only (0x80-0xFF are glyphs of the game's charset), routed by a range rule, and only what a
+	// face really has.
+	return cp >= 0x20 && cp < 0x7F && _plans[id].faceRules.lookup(cp) >= 0 && set->getChain(c)->has(cp);
+}
+
+bool ScummHiResText::renderGlyph(int id, uint32 cp, const Common::Rect &place, const Common::Rect &clip, byte fgIndex,
+                                 int shadowIndex, int shadowKind, HiResS2::GlyphLayer &out) {
+	const Graphics::HiResFontSet *set = getFontSet(id);
+	const int w = clip.width(), h = clip.height();
+	if (!set || w <= 0 || h <= 0)
+		return false;
+	if (!_fgPlane.exists() || _fgPlane.getWidth() < w || _fgPlane.getHeight() < h) {
+		const int pw = MAX(w, 128), ph = MAX(h, 128);
+		_fgPlane.free();
+		_shadowPlane.free();
+		if (!_fgPlane.create(pw, ph, 1) || !_shadowPlane.create(pw, ph, 1))
+			return false;
+	}
+	out.reset(clip);
+	out.fgIndex = fgIndex;
+	int x, baseline;
+	HiResS2::placeGlyph(place, set->getAdvance(cp), set->getAscent(), set->getDescent(), x, baseline);
+	x -= clip.left;
+	baseline -= clip.top;
+	const Common::Rect pclip(0, 0, w, h);
+
+	Common::Point offs[HiResS2::kMaxDecoration];
+	const uint n = shadowIndex >= 0 ? HiResS2::decorationOffsets(shadowKind, offs) : 0;
+	if (n) {
+		out.hasShadow = true;
+		out.shadowIndex = (byte)shadowIndex;
+		out.shadow.resize(w * h);
+		for (uint i = 0; i < n; ++i)
+			set->drawChar(cp, x + offs[i].x, baseline + offs[i].y, _shadowPlane, 1, &pclip);
+		for (int y = 0; y < h; ++y)
+			for (int px = 0; px < w; ++px)
+				out.shadow[y * w + px] = _shadowPlane.getCoverage(px, y);
+		_shadowPlane.clearRect(pclip);
+	}
+	set->drawChar(cp, x, baseline, _fgPlane, 1, &pclip);
+	for (int y = 0; y < h; ++y)
+		for (int px = 0; px < w; ++px)
+			out.fg[y * w + px] = _fgPlane.getCoverage(px, y);
+	_fgPlane.clearRect(pclip);
+
+	// hires_text_log: each character no face has (drawn as the missing box) once, for the harness's coverage diff
+	const int c = set->route(cp);
+	if (_log && c >= 0 && !set->getChain(c)->has(cp) && !_missLogged.contains(cp)) {
+		_missLogged[cp] = true;
+		warning("Hi-res text: no face has U+%04X", cp);
+	}
+	return true;
+}
+
+void ScummHiResText::setPalette(const byte *rgb, int first, int num) {
+	for (int i = first; i < first + num && i < 256; ++i, rgb += 3)
+		memcpy(_palette + i * 3, rgb, 3);
+}
+
+HiResS2::HiResOutput ScummHiResText::getOutput() const {
+	HiResS2::HiResOutput out;
+	out.format = _format;
+	out.paletteRGB = _palette;
+	return out;
+}
+
+byte *ScummHiResText::getStripBuffer(uint32 bytes) {
+	if (_strip.size() < bytes)
+		_strip.resize(bytes);
+	return _strip.begin();
+}
+
+} // End of namespace Scumm

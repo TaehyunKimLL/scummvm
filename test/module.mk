@@ -91,7 +91,7 @@ endif
 
 ifeq ($(ENABLE_SCUMM), STATIC_PLUGIN)
 	TESTS += $(srcdir)/test/engines/scumm/*.h
-	TEST_LIBS += engines/scumm/libscumm.a common/libcommon.a
+	TEST_LIBS += engines/scumm/libscumm.a graphics/libgraphics.a common/libcommon.a
 endif
 
 ifeq ($(ENABLE_TWINE), STATIC_PLUGIN)
