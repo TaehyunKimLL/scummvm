@@ -38,6 +38,8 @@ public:
 		TS_ASSERT_EQUALS(DOS::engineName("kq1-rgb565.###", listed), "kq1-rgb565.001");
 		TS_ASSERT_EQUALS(DOS::engineName("kq1-rgb565.###", DOS::dosPattern("kq1-rgb565.001")), "kq1-rgb565.001");
 		TS_ASSERT_EQUALS(DOS::engineName("kq1sv.###", "KQ1SV.001"), "KQ1SV.001");	// short names are left as listed
+		TS_ASSERT_EQUALS(DOS::engineName("short.save1", "SHORT.SAV"), "short.save1");	// a cut extension comes back (no index)
+		TS_ASSERT_EQUALS(DOS::engineName("short.save1", "OTHER.SAV"), "OTHER.SAV");
 		TS_ASSERT_EQUALS(DOS::engineName("k*.###", "KQ1SV.001"), "KQ1SV.001");	// a wildcard base cannot be mapped
 	}
 
@@ -872,6 +874,47 @@ public:
 		TS_ASSERT_EQUALS(lockouts, 0u);
 		TS_WARN(Common::String::format("savenames crlf index: %u variants x 5 names, lockouts=%u", cases, lockouts).c_str());
 		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	// ScummVM keeps ONE manager while the save path changes (per-game savepath, the options dialog): the index follows the
+	// folder. Saving in folder B after working in A must not write A's entries into B's SAVEIDX.TXT.
+	void test_oneManagerTwoSavePaths() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path a("test/dos-savenames-tmp", '/'), b("test/dos-savenames-tmp-b", '/');
+		Common::FSNode(b).createDirectory();
+		ConfMan.setPath("savepath", a, Common::ConfigManager::kApplicationDomain);
+		wipe(a);
+		ConfMan.setPath("savepath", b, Common::ConfigManager::kApplicationDomain);
+		wipe(b);
+		const Common::String nameA = "lsl1sci-en.001", nameB = "kq1-rgb565.001";
+		ConfMan.setPath("savepath", b, Common::ConfigManager::kApplicationDomain);
+		{
+			DOS::SaveFileManager mb(b);
+			TS_ASSERT(put(mb, nameB, "in-b"));	// B has its own index entry
+		}
+		DOS::SaveFileManager m(a);	// the one long-lived manager
+		ConfMan.setPath("savepath", a, Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT(put(m, nameA, "in-a"));
+		TS_ASSERT_EQUALS(m.listSavefiles("lsl1sci-*").size(), 1u);
+		ConfMan.setPath("savepath", b, Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT_EQUALS(m.listSavefiles("kq1-rgb*").size(), 1u);	// B's index is read, not A's
+		TS_ASSERT_EQUALS(m.listSavefiles("lsl1sci-*").size(), 0u);
+		TS_ASSERT(put(m, "monkey2-ko.s01", "second-in-b"));
+		ConfMan.setPath("savepath", a, Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT_EQUALS(m.listSavefiles("lsl1sci-*").size(), 1u);
+		const Common::String idxA = rawGet(a, "saveidx.txt");	// the raw helpers read the CURRENT save path
+		ConfMan.setPath("savepath", b, Common::ConfigManager::kApplicationDomain);
+		const Common::String idxB = rawGet(b, "saveidx.txt");
+		TS_ASSERT(idxA.contains("lsl1sci-en.001") && !idxA.contains("kq1-rgb565") && !idxA.contains("monkey2"));
+		TS_ASSERT(idxB.contains("kq1-rgb565.001") && idxB.contains("monkey2-ko.s01") && !idxB.contains("lsl1sci"));
+		ConfMan.setPath("savepath", a, Common::ConfigManager::kApplicationDomain);
+		wipe(a);
+		ConfMan.setPath("savepath", b, Common::ConfigManager::kApplicationDomain);
+		wipe(b);
+		ConfMan.setPath("savepath", a, Common::ConfigManager::kApplicationDomain);
 		Common::uninstall_null_g_system();
 #endif
 	}

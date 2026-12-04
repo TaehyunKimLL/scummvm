@@ -250,9 +250,14 @@ private:
 	}
 
 	void loadIndex() {
-		if (_indexLoaded)
+		// The save path changes between games (per-game savepath, the options dialog) while this one manager lives on: the index
+		// belongs to the folder it was read from, and is read again for another (else a save in the new folder would write the
+		// old folder's entries into its SAVEIDX.TXT).
+		const Common::Path here = getSavePath();
+		if (_indexLoaded && here == _indexDir)
 			return;
 		_indexLoaded = true;
+		_indexDir = here;
 		_index.clear();
 		Common::InSaveFile *in = DefaultSaveFileManager::openRawFile(indexName());
 		if (!in)
@@ -331,6 +336,7 @@ private:
 
 	IndexMap _index;
 	bool _indexLoaded;
+	Common::Path _indexDir;
 	Common::StringArray _noLocked;
 };
 

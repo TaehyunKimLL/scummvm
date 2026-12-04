@@ -101,6 +101,10 @@ inline Common::String dosPattern(const Common::String &pattern) {
 }
 
 inline Common::String engineName(const Common::String &pattern, const Common::String &listed) {
+	// A pattern without a wildcard names one save: when it maps onto the listed file, that file is it (this restores a
+	// cut extension, "short.save1" listed as SHORT.SAV, when no index remembers it).
+	if (!hasWildcard(pattern) && dosPattern(pattern).equalsIgnoreCase(listed))
+		return pattern;
 	const size_t pdot = pattern.findLastOf('.'), ldot = listed.findLastOf('.');
 	if (pdot == Common::String::npos || ldot == Common::String::npos)
 		return listed;
