@@ -111,6 +111,8 @@ const char *haltLine(int line);
  */
 bool popupBegin(const Common::String &text, const Common::StringArray &labels);
 void popupEnd();
+/** Whether @p text was shown (or asked for) before in this run; records it. Forgotten when the loading screen finishes. */
+bool popupSeenBefore(const Common::String &text);
 bool popupActive();
 const Common::String &popupText();
 const Common::StringArray &popupLabels();

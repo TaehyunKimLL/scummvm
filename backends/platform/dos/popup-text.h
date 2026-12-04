@@ -56,8 +56,6 @@ inline PopupLines popupWrap(const Common::String &text, uint cols) {
 		const byte c = (byte)text[i];
 		if (c >= 0x80 && c < 0xC0 && i > 0 && (byte)text[i - 1] >= 0x80)
 			continue;	// a UTF-8 continuation byte: its character is one '?'
-		if (c == '\r')
-			continue;
 		s += c >= 0x80 ? '?' : (c == '\n') ? '\n' : (c < 0x20 || c == 0x7F) ? ' ' : (char)c;
 	}
 	uint start = 0;

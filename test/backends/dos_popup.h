@@ -20,6 +20,7 @@
 
 
 #include <cxxtest/TestSuite.h>
+#include "backends/platform/dos/popup-state.h"
 #include "backends/platform/dos/popup-text.h"
 
 // The pop-up of a GUI dialog before the game's mode: wrapping, button list, keys.
@@ -234,5 +235,61 @@ public:
 		TS_ASSERT_EQUALS(DOS::popupLabel("~O~K"), "OK");
 		TS_ASSERT_EQUALS(DOS::popupLabel("\xEC\x95\x88"), "");
 		TS_ASSERT_EQUALS(DOS::popupLabel("OK \xEC\x95\x88"), "OK ?");
+	}
+
+	void test_lone_cr_is_a_blank() {
+		const DOS::PopupLines l = DOS::popupWrap("a\rb", 40);
+		TS_ASSERT_EQUALS(l.size(), 1u);
+		TS_ASSERT_EQUALS(l[0], "a b");
+		TS_ASSERT_EQUALS(DOS::popupWrap("a\r\nb", 40).size(), 2u);
+	}
+
+	void test_popup_without_a_halt_leaves_none() {
+		DOS::HaltState h;
+		h.popupBegin();
+		TS_ASSERT(h.halted && h.popup);
+		TS_ASSERT(h.popupEnd());
+		TS_ASSERT(!h.halted && !h.popup);
+		TS_ASSERT(!h.popupEnd());
+	}
+
+	void test_popup_over_a_halt_gives_the_halt_back() {
+		// The engine failed before its first frame (halted, with a reason), then its error dialog.
+		DOS::HaltState h;
+		TS_ASSERT(h.halt("Stopped: no game data"));
+		h.popupBegin();
+		TS_ASSERT(h.halted && h.popup);
+		TS_ASSERT(!h.halt("Stopped: other"));	// a halt during the pop-up changes nothing
+		TS_ASSERT_EQUALS(Common::String(h.reason), "Stopped: no game data");
+		TS_ASSERT(h.popupEnd());
+		TS_ASSERT(h.halted);
+		TS_ASSERT(!h.popup);
+		TS_ASSERT_EQUALS(Common::String(h.reason), "Stopped: no game data");
+		TS_ASSERT(!h.halt("Stopped: again"));	// and it is still a halt
+	}
+
+	void test_halt_then_reset() {
+		DOS::HaltState h;
+		h.halt("x");
+		h.popupBegin();
+		h.reset();
+		TS_ASSERT(!h.halted && !h.popup && !h.savedHalted);
+		TS_ASSERT(h.halt("y"));
+	}
+
+	void test_nested_begin_keeps_the_first_save() {
+		DOS::HaltState h;
+		h.halt("r");
+		h.popupBegin();
+		h.popupBegin();
+		h.popupEnd();
+		TS_ASSERT(h.halted);
+		TS_ASSERT_EQUALS(Common::String(h.reason), "r");
+		// Without a halt: the second begin must not take the pop-up's own halted flag for a halt.
+		DOS::HaltState g;
+		g.popupBegin();
+		g.popupBegin();
+		g.popupEnd();
+		TS_ASSERT(!g.halted);
 	}
 };

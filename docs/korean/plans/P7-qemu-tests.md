@@ -259,8 +259,8 @@ Branch `ko/dos-popup` (worktree `~/work/scummvm-2026.4-korean-popup`), from `ko-
   chosen becomes the dialog's result (`kMessageOK` for the default button, `kMessageAlt + k` for alternate k), so the engine goes on as
   if the button had been clicked. A quit or return-to-launcher event is pushed back for the event manager and counts as Esc.
 - The wrapping, the key hints and the key mapping are `backends/platform/dos/popup-text.h` (no DJGPP), tested in `test/backends/dos_popup.h`.
-- `Loading::halt(nullptr)` without a dialog (an engine that stops before its first frame, `GUIErrorMessage()`'s window caption, any
-  other `Dialog` that is not a `MessageDialog`) is unchanged: it still shows the last warning.
+- `Loading::halt(nullptr)` without a dialog (an engine that stops before its first frame, any other `Dialog` that is not a `MessageDialog`) is unchanged: it still shows
+  the last warning. `GUIErrorMessage()` names the window `Error` (a halt with the last warning) and then runs a `MessageDialog`: its pop-up shows the error text.
 - DOS-only guard: an OK-only text that was shown once in this run is not shown again (returns the default result at once).
 - Not done: other dialog classes (a `Dialog` that is not a `MessageDialog`: the launcher, the options, the save/load chooser) still go
   through `showOverlay()` and the halt screen; there is no keyboard-driven general overlay before M4.
@@ -276,7 +276,25 @@ Branch `ko/dos-popup` (worktree `~/work/scummvm-2026.4-korean-popup`), from `ko-
 - `irqcheck` of SCI, SCUMM and AGI: clean, same sizes as before (timer 1316 bytes, 2 indirect exits).
 - Not driven: the text-stage pop-up (a dialog before the first mode; Loom's comes in the graphics stage) and a pop-up with several
   buttons on DOS; both are covered by the host tests of the shared text and key code only.
-- Host tests: `make test` (sci, scumm, agi; `--enable-debug --disable-optimizations`) 1131 tests OK, 21 of them the new `DosPopupTestSuite`
-  (wrap at 40/80 columns, `?` per non-ASCII character, long words, empty text, reflow, many buttons, key mapping); the same 1131 OK with
+- Host tests: `make test` (sci, scumm, agi; `--enable-debug --disable-optimizations`) 1136 tests OK (after the review fixes below), 26 of them the new `DosPopupTestSuite`
+  (wrap at 40/80 columns, `?` per non-ASCII character, long words, empty text, reflow, many buttons, key mapping); the same 1136 OK with
   `--enable-asan --enable-ubsan` (`-fno-sanitize=vptr`: the engines build without RTTI), no sanitizer report. Mutations that turn
   the suite red: `<=` to `<` in the wrap, `'?'` to `'_'`, the continuation-byte skip off, Esc not the last button, a long word not cut (hangs the loop).
+
+## Review fixes (same round)
+
+- A pop-up over a halt gives the halt back: `popup-state.h` (`HaltState`, host-tested) keeps the halted flag and reason aside in `popupBegin()`
+  and restores them in `popupEnd()`. An engine that fails before its first frame, then shows its error dialog, stays halted (and `deferring()`
+  stays true) after Enter.
+- `TimedMessageDialog` and `CountdownMessageDialog` keep the normal path (they override `runModal()` back to `Dialog::runModal()`): they
+  close by themselves and a pop-up that waits for a key would stop their timeout.
+- A dialog with a URL does what `handleCommand()` does for its link button (`openUrl()` when the backend has it, result `kMessageOK`).
+- The once-per-run list of OK-only texts is `Loading::popupSeenBefore()`, cleared when the loading screen finishes.
+- A lone CR is a blank (`a\rb` -> `a b`).
+- Test hook, DOS-only, off by default: `--set=dos_popup_selftest=N` shows a pop-up with N (1-4) buttons Yes/No/Cancel/Dump before the first mode
+  (text stage); N+10 in the graphics stage; the choice is logged (`DOS: popup selftest (N buttons): choice K`). QEMU pentium2, KQ1:
+  `=3` text stage, `qemu-popup-text3-pentium2-a.png` (blue box, `[Enter/Y] Yes`, `[N] No`, `[Esc/C] Cancel`), key `n` -> `choice 1`, then KQ1 runs (`-b.png`);
+  `=14` graphics stage, `qemu-popup-gfx4-pentium2-a.png` (`[Enter/Y] Yes`, `[N] No`, `[C] Cancel`, `[Esc/D] Dump`), Esc -> `choice 3`.
+  Re-check after the fixes: Loom `qemu-popup-loom2-pentium2-a/b/c.png` (pop-up, then the Korean level menu), KQ1 `qemu-popup-kq1-2-pentium2-a/b/c.png`
+  (title menu); first-frame `dpmi_free` KQ1 5440 KB (start 8596), Loom 6144 KB; irqcheck clean (timer 1316 bytes, 2 indirect exits).
+- Mutations of the new tests (all red): popupEnd not restoring the halt, the nested-begin guard removed, CR dropped again.

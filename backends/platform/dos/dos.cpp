@@ -155,7 +155,7 @@ void logMemInfo(const char *phase) {
 
 static OSystem_DOS *g_dosSystem = nullptr;
 
-OSystem_DOS::OSystem_DOS() : _eventSource(nullptr), _nullMixer(nullptr), _statsLogMs(0), _statsNextMs(0) {
+OSystem_DOS::OSystem_DOS() : _eventSource(nullptr), _nullMixer(nullptr), _statsLogMs(0), _statsNextMs(0), _popupSelftest(0) {
 	g_dosSystem = this;
 	// Runs after the timer's teardown (registered later, run earlier).
 	atexit(flushDeferredLogAtExit);
@@ -223,6 +223,10 @@ void OSystem_DOS::initBackend() {
 	ConfMan.registerDefault("dos_frame_buffer", false);
 	ConfMan.registerDefault("dos_timer_selftest", false);
 	ConfMan.registerDefault("dos_mixer_selftest", false);
+	// dos_popup_selftest=N: a pop-up with N (1 to 4) buttons before the game's
+	// mode (the loading screen's text stage); N+10: in its graphics stage. The
+	// choice is logged. Tests the pop-up without a GUI dialog.
+	ConfMan.registerDefault("dos_popup_selftest", 0);
 	// dos_pagefault_selftest=<KB>: a timer proc touches a pageable buffer
 	// of that size (see pagefaultSelftestStart()); -<N>: N% of the free
 	// physical memory at the start; 0 is off.
@@ -857,6 +861,11 @@ void pagefaultSelftestStop() {
 } // End of namespace DOS
 
 bool OSystem_DOS::pollEvent(Common::Event &event) {
+	if (_popupSelftest && DOS::Loading::stage() == DOS::Loading::kStageGraphics) {
+		const int n = _popupSelftest;
+		_popupSelftest = 0;
+		popupSelftest(n);
+	}
 	flushDeferredLog();
 	DOS::pagefaultSelftestPoll();
 	if (_statsLogMs && (int32)(getMillis() - _statsNextMs) >= 0) {
@@ -884,7 +893,21 @@ void OSystem_DOS::logAudioStats(const char *phase) {
 		logMessage(LogMessageType::kInfo, Common::String::format("DOS: audio %s %s\n", phase, DOS::formatAudioStats(st).c_str()).c_str());
 }
 
+void OSystem_DOS::popupSelftest(int buttons) {
+	static const char *const kNames[4] = { "Yes", "No", "Cancel", "Dump" };
+	Common::StringArray b;
+	for (int i = 0; i < buttons && i < 4; ++i)
+		b.push_back(kNames[i]);
+	const int r = popupModal("Selftest pop-up: this text is wrapped by the loading screen,\nand a non-ASCII character is shown as a question mark: \xED\x95\x9C.\n\nChoose a button.", b);
+	logMessage(LogMessageType::kInfo, Common::String::format("DOS: popup selftest (%d buttons): choice %d\n", buttons, r).c_str());
+}
+
 void OSystem_DOS::engineInit() {
+	const int selftest = ConfMan.getInt("dos_popup_selftest");
+	if (selftest >= 1 && selftest <= 4)
+		popupSelftest(selftest);
+	else if (selftest >= 11 && selftest <= 14)
+		_popupSelftest = selftest - 10;
 	DOS::Loading::enter(DOS::kLoadData);
 	((DosGraphicsManager *)_graphicsManager)->engineStarted();
 	DOS::logMemInfo("engine");
@@ -920,16 +943,10 @@ int OSystem_DOS::popupModal(const Common::String &text, const Common::StringArra
 	if (DOS::Loading::stage() == DOS::Loading::kStageOff)
 		return -1;
 	// The same OK-only notice (the CD audio one, say) twice in a run is one too many.
-	static Common::StringArray seen;
-	if (buttons.size() <= 1) {
-		for (uint i = 0; i < seen.size(); ++i)
-			if (seen[i] == text)
-				return 0;
-	}
+	if (buttons.size() <= 1 && DOS::Loading::popupSeenBefore(text))
+		return 0;
 	if (!DOS::Loading::popupBegin(text, buttons))
 		return -1;
-	if (buttons.size() <= 1)
-		seen.push_back(text);
 	debug("DOS: dialog before the game's mode, shown on the loading screen: %s", text.c_str());
 	DosGraphicsManager *gfx = (DosGraphicsManager *)_graphicsManager;
 	gfx->loadingHalted();

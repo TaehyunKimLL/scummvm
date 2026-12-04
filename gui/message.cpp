@@ -171,8 +171,13 @@ int MessageDialog::runModal() {
 		if (_buttons.empty())
 			return kMessageOK;
 		const uint32 cmd = _buttons[choice]->getCmd();
-		if (cmd == kDefaultCmd || _url)
+		if (cmd == kDefaultCmd)
 			return kMessageOK;
+		if (_url) {	// as handleCommand() does for the link button
+			if (g_system->hasFeature(OSystem::kFeatureOpenUrl))
+				g_system->openUrl(_url);
+			return kMessageOK;
+		}
 		return kMessageAlt + cmd - kAltCmd;
 	}
 #endif
