@@ -436,6 +436,224 @@ public:
 #endif
 	}
 
+	// ---- helpers for the real-manager cases ----
+	static Common::Path saveDir() {
+		const Common::Path dir("test/dos-savenames-tmp", '/');
+		Common::FSNode dirNode(dir);
+		if (!dirNode.exists())
+			dirNode.createDirectory();
+		ConfMan.setPath("savepath", dir, Common::ConfigManager::kApplicationDomain);
+		return dir;
+	}
+	static void wipe(const Common::Path &dir) {
+		DOS::SaveFileManager m(dir);
+		const Common::StringArray old = m.listSavefiles("*");
+		for (uint i = 0; i < old.size(); ++i)
+			m.removeSavefile(old[i]);
+		m.removeSavefile("saveidx.txt");
+	}
+	static bool put(DOS::SaveFileManager &m, const Common::String &name, const Common::String &text) {
+		Common::OutSaveFile *out = m.openForSaving(name, false);
+		if (!out)
+			return false;
+		out->writeString(text);
+		out->finalize();
+		delete out;
+		return true;
+	}
+	static Common::String get(DOS::SaveFileManager &m, const Common::String &name) {
+		Common::InSaveFile *in = m.openForLoading(name);
+		if (!in)
+			return "<none>";
+		Common::String r = in->readString(0, 200);
+		delete in;
+		return r;
+	}
+	// Two engine names of one prefix with one DOS name (found by search).
+	static bool collidingPair(Common::String &a, Common::String &b) {
+		Common::HashMap<Common::String, Common::String> seen;
+		uint32 rs = 4242;
+		for (int i = 0; i < 40000; ++i) {
+			Common::String n("abcd-");
+			for (int k = 0; k < 6; ++k) {
+				rs = rs * 1103515245 + 12345;
+				n += (char)('a' + (rs >> 16) % 26);
+			}
+			n += ".001";
+			const Common::String d = DOS::dosPattern(n);
+			if (seen.contains(d)) {
+				a = seen[d];
+				b = n;
+				return true;
+			}
+			seen[d] = n;
+		}
+		return false;
+	}
+
+	// The index lost (deleted), cut to 10 bytes, or torn before its end marker must never lock a target out of its own saves.
+	void test_lostIndexNeverRefusesOwnSaves() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		const char *names[] = { "lsl1sci-ko.001", "kq1-rgb565.001", "monkey2-ko.s01", "qfg1-ko-hero.sav", "longtarget-name-x.002" };
+		for (int variant = 0; variant < 3; ++variant) {
+			wipe(dir);
+			{
+				DOS::SaveFileManager m(dir);
+				for (uint i = 0; i < ARRAYSIZE(names); ++i)
+					TS_ASSERT(put(m, names[i], Common::String(names[i]) + "|v1"));
+			}
+			{	// damage the index
+				DOS::SaveFileManager m(dir);
+				Common::InSaveFile *in = m.openRawFile("saveidx.txt");
+				TS_ASSERT(in != nullptr);
+				Common::String text;
+				if (in) {
+					text = in->readString(0, 2000);
+					delete in;
+				}
+				m.removeSavefile("saveidx.txt");
+				if (variant == 1) {
+					TS_ASSERT(put(m, "saveidx.txt", Common::String(text.c_str(), 10)));
+				} else if (variant == 2) {
+					TS_ASSERT(put(m, "saveidx.txt", Common::String(text.c_str(), text.size() - 5)));	// "#end\n" torn off
+				}
+			}
+			DOS::SaveFileManager m(dir);
+			for (uint i = 0; i < ARRAYSIZE(names); ++i) {
+				TS_ASSERT_EQUALS(get(m, names[i]), Common::String(names[i]) + "|v1");
+				TS_ASSERT(m.exists(names[i]));
+				TS_ASSERT(put(m, names[i], Common::String(names[i]) + "|v2"));	// not refused
+				TS_ASSERT_EQUALS(get(m, names[i]), Common::String(names[i]) + "|v2");
+			}
+			for (uint i = 0; i < ARRAYSIZE(names); ++i)
+				TS_ASSERT(m.removeSavefile(names[i]));
+		}
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	// With a complete index, a colliding name (or a long name onto a plain 8.3 save) can neither read, find, remove, rename nor
+	// copy the owner's file.
+	void test_collidingNameTouchesNothingOfTheOwner() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		Common::String a, b;
+		TS_ASSERT(collidingPair(a, b));
+		if (a.empty()) {
+			Common::uninstall_null_g_system();
+			return;
+		}
+		for (int plain = 0; plain < 2; ++plain) {
+			wipe(dir);
+			// plain: the owner is a short target's save stored under the DOS name itself; else a's own hashed save
+			const Common::String owner = plain ? DOS::dosPattern(a) : a, other = plain ? a : b;
+			{
+				DOS::SaveFileManager m(dir);
+				TS_ASSERT(put(m, owner, "owner-data"));
+			}
+			DOS::SaveFileManager m(dir);
+			TS_ASSERT(m.openForSaving(other, false) == nullptr);
+			TS_ASSERT_EQUALS(get(m, other), "<none>");
+			TS_ASSERT(!m.exists(other));
+			TS_ASSERT(!m.removeSavefile(other));
+			TS_ASSERT(!m.renameSavefile(other, "elsewhere.001"));
+			TS_ASSERT(!m.copySavefile(other, "elsewhere.001"));
+			TS_ASSERT(!m.renameSavefile("elsewhere.001", other));
+			TS_ASSERT(!m.exists("elsewhere.001"));
+			TS_ASSERT_EQUALS(get(m, owner), "owner-data");	// untouched, still listed
+			TS_ASSERT(m.exists(owner));
+			TS_ASSERT_EQUALS(m.listSavefiles(owner).size(), 1u);
+		}
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	// Independent model, 3000 random operations over names that include a real colliding pair and a plain short save, with the
+	// index intact: no wrong load, no lost save, no overwrite of another owner, no wrongly refused own save.
+	void test_randomOperationsAgainstAModel() {
+#if NULL_OSYSTEM_IS_AVAILABLE && defined(DOS_SAVE_MANAGER_TEST)
+		Common::install_null_g_system();
+		const Common::Path dir = saveDir();
+		wipe(dir);
+		Common::String a, b;
+		TS_ASSERT(collidingPair(a, b));
+		Common::StringArray names;
+		names.push_back(a);
+		names.push_back(b);
+		names.push_back(DOS::dosPattern(a));	// a plain short save on the colliding DOS name
+		names.push_back("lsl1sci-en.001");
+		names.push_back("lsl1sci-ko.001");
+		names.push_back("kq1sv.001");
+		names.push_back("monkey2-ko.s01");
+		names.push_back("short.save1");
+		Common::HashMap<Common::String, Common::String> ownerOf;	// lower-case DOS name -> engine name (lower case)
+		Common::HashMap<Common::String, Common::String> contentOf;	// DOS name -> content
+		uint wrong = 0, ops = 0;
+		uint32 rs = 31337;
+		DOS::SaveFileManager *m = new DOS::SaveFileManager(dir);
+		for (int n = 0; n < 3000; ++n) {
+			rs = rs * 1103515245 + 12345;
+			if ((rs >> 20) % 97 == 0) {	// a new session now and then
+				delete m;
+				m = new DOS::SaveFileManager(dir);
+			}
+			rs = rs * 1103515245 + 12345;
+			const Common::String name = names[(rs >> 16) % names.size()];
+			Common::String low = name;
+			low.toLowercase();
+			Common::String dos = DOS::dosPattern(name);
+			dos.toLowercase();
+			const bool mine = !ownerOf.contains(dos) || ownerOf[dos] == low;
+			rs = rs * 1103515245 + 12345;
+			++ops;
+			switch ((rs >> 16) % 4) {
+			case 0: {
+				const Common::String text = Common::String::format("%s#%d", name.c_str(), n);
+				const bool ok = put(*m, name, text);
+				if (ok != mine)
+					++wrong;
+				if (mine) {
+					ownerOf[dos] = low;
+					contentOf[dos] = text;
+				}
+				break;
+			}
+			case 1: {
+				const Common::String want = mine && contentOf.contains(dos) && ownerOf.contains(dos) ? contentOf[dos] : "<none>";
+				if (get(*m, name) != want)
+					++wrong;
+				break;
+			}
+			case 2:
+				if (m->exists(name) != (mine && ownerOf.contains(dos)))
+					++wrong;
+				break;
+			default: {
+				const bool ok = m->removeSavefile(name);
+				const bool want = mine && ownerOf.contains(dos);
+				if (ok != want)
+					++wrong;
+				if (want) {
+					ownerOf.erase(dos);
+					contentOf.erase(dos);
+				}
+				break;
+			}
+			}
+		}
+		delete m;
+		TS_ASSERT_EQUALS(wrong, 0u);
+		TS_ASSERT_EQUALS(ops, 3000u);
+		wipe(dir);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
 	// The save manager end to end on a real folder: the engine's long name is written, listed in a NEW session (a new
 	// manager over the folder), loaded, found and removed by that same long name - SCI restores by the name it listed.
 	void test_longTargetSurvivesASession() {

@@ -102,30 +102,25 @@ private:
  * and the QFG1 -> QFG2 import). The hashed name cannot be inverted, so every save written under a mapped name is entered
  * in SAVEIDX.TXT in the save folder ("dosname<TAB>enginename" lines). The index is advisory: an entry counts only when
  * its file exists and dosPattern(engine name) is that file's name (a stale, truncated or corrupt line is dropped); a
- * missing index loses the engine names of wildcard listings only, never a save (exact names still map). It is written
+ * missing or torn index loses the engine names of wildcard listings only, never a save (exact names still map). The
+ * collision guards (a name never touches another target's file) apply only while the index is known complete: it ends
+ * with a \"#end\" line, or the folder held no save when first looked at. It is written
  * in place on DOS (no rename over an existing file on 8.3 FAT) and atomically where the host has it.
  */
 class SaveFileManager : public DefaultSaveFileManager {
 public:
-	SaveFileManager(const Common::Path &dir) : DefaultSaveFileManager(dir), _indexLoaded(false) {}
+	SaveFileManager(const Common::Path &dir) : DefaultSaveFileManager(dir), _indexLoaded(false), _complete(false), _indexMissing(true) {}
 
 	Common::OutSaveFile *openForSaving(const Common::String &filename, bool compress = true) override {
 		// The lookups and the file's creation (FAT: ~30 ms on a P75) are
 		// work of their own: yield on either side of them.
 		g_system->delayMillis(0);
 		const Common::String dos = dosPattern(filename);
-		// A hash collision: this DOS name already belongs to another target's save (per the index, file present). Refuse
-		// instead of overwriting it.
-		loadIndex();
-		if (indexMapsValidly(dos) && !_index.find(dos)->_value.equalsIgnoreCase(filename) && DefaultSaveFileManager::exists(dos)) {
-			warning("DOS: save name %s would overwrite %s (same DOS name %s): not saved", filename.c_str(),
-			        _index.find(dos)->_value.c_str(), dos.c_str());
-			return nullptr;
-		}
-		// An unindexed file of that DOS name is a plain 8.3 save of a short target ("kq1-u6f4.001"): a long name that hashes
-		// onto it must not overwrite it either.
-		if (!dos.equalsIgnoreCase(filename) && !indexMapsValidly(dos) && DefaultSaveFileManager::exists(dos)) {
-			warning("DOS: save name %s would overwrite the existing save %s: not saved", filename.c_str(), dos.c_str());
+		// A hash collision (or a plain 8.3 save of a short target on that name): not this name's file, refuse instead of
+		// overwriting it. Only while the index is known complete (see ownedByAnother()).
+		if (ownedByAnother(dos, filename)) {
+			warning("DOS: save name %s would overwrite another target's save (same DOS name %s): not saved", filename.c_str(),
+			        dos.c_str());
 			return nullptr;
 		}
 		Common::OutSaveFile *const sf = DefaultSaveFileManager::openForSaving(dos, compress);
@@ -137,15 +132,23 @@ public:
 	}
 
 	Common::InSaveFile *openForLoading(const Common::String &filename) override {
-		return DefaultSaveFileManager::openForLoading(dosPattern(filename));
+		const Common::String dos = dosPattern(filename);
+		if (ownedByAnother(dos, filename))
+			return nullptr;
+		return DefaultSaveFileManager::openForLoading(dos);
 	}
 
 	Common::InSaveFile *openRawFile(const Common::String &filename) override {
-		return DefaultSaveFileManager::openRawFile(dosPattern(filename));
+		const Common::String dos = dosPattern(filename);
+		if (ownedByAnother(dos, filename))
+			return nullptr;
+		return DefaultSaveFileManager::openRawFile(dos);
 	}
 
 	bool removeSavefile(const Common::String &filename) override {
 		const Common::String dos = dosPattern(filename);
+		if (ownedByAnother(dos, filename))
+			return false;
 		const bool ok = DefaultSaveFileManager::removeSavefile(dos);
 		if (ok)
 			forgetMapping(dos);
@@ -153,7 +156,10 @@ public:
 	}
 
 	bool exists(const Common::String &filename) override {
-		return DefaultSaveFileManager::exists(dosPattern(filename));
+		const Common::String dos = dosPattern(filename);
+		if (ownedByAnother(dos, filename))
+			return false;
+		return DefaultSaveFileManager::exists(dos);
 	}
 
 	// Two engine names that DOS keeps as one file must never be copied or renamed onto each other: the copy would
@@ -164,6 +170,8 @@ public:
 			return exists(oldName);
 		if (dosPattern(oldName).equalsIgnoreCase(dosPattern(newName)))
 			return false;
+		if (ownedByAnother(dosPattern(oldName), oldName) || ownedByAnother(dosPattern(newName), newName))
+			return false;
 		return DefaultSaveFileManager::renameSavefile(oldName, newName, compress);
 	}
 
@@ -171,6 +179,8 @@ public:
 		if (oldName.equalsIgnoreCase(newName))
 			return exists(oldName);
 		if (dosPattern(oldName).equalsIgnoreCase(dosPattern(newName)))
+			return false;
+		if (ownedByAnother(dosPattern(oldName), oldName) || ownedByAnother(dosPattern(newName), newName))
 			return false;
 		return DefaultSaveFileManager::copySavefile(oldName, newName, compress);
 	}
@@ -219,16 +229,42 @@ private:
 		a.push_back(s);
 	}
 
+	// Whether the file of DOS name @p dos belongs to an engine name other than @p engine, so that this name must not touch it.
+	// Judged only while the index is known COMPLETE (it was read with its end marker, or the folder held no save when it was
+	// first looked at): a missing, cut or torn index must never lock a target out of its own saves, and then every name
+	// simply maps (a lost index loses wildcard listings, never a save).
+	bool ownedByAnother(const Common::String &dos, const Common::String &engine) {
+		loadIndex();
+		if (!_complete || dos.equalsIgnoreCase(indexName()))
+			return false;
+		IndexMap::const_iterator it = _index.find(dos);
+		if (it != _index.end() && dosPattern(it->_value).equalsIgnoreCase(dos))
+			return !it->_value.equalsIgnoreCase(engine) && DefaultSaveFileManager::exists(dos);
+		// No (valid) entry: a file of that name is a plain 8.3 save of a short target, owned by the name it is stored under.
+		return !dos.equalsIgnoreCase(engine) && DefaultSaveFileManager::exists(dos);
+	}
+
 	void loadIndex() {
 		if (_indexLoaded)
 			return;
 		_indexLoaded = true;
 		_index.clear();
+		_complete = false;
 		Common::InSaveFile *in = DefaultSaveFileManager::openRawFile(indexName());
-		if (!in)
+		if (!in) {
+			// No index: complete (and empty) only in a folder with no save at all; else its saves are unindexed, unknown.
+			const Common::StringArray all = DefaultSaveFileManager::listSavefiles("*");
+			_complete = all.empty();
+			_indexMissing = true;
 			return;
+		}
+		_indexMissing = false;
 		while (!in->eos() && !in->err()) {
 			const Common::String line = in->readLine();
+			if (line == "#end") {
+				_complete = true;	// the writer's last line: the file was written to its end
+				continue;
+			}
 			const size_t tab = line.findFirstOf('\t');
 			if (tab == Common::String::npos || tab == 0 || tab + 1 >= line.size())
 				continue;	// a torn or corrupt line is dropped
@@ -247,16 +283,22 @@ private:
 		Common::String text;
 		for (IndexMap::const_iterator it = _index.begin(); it != _index.end(); ++it)
 			text += it->_key + "\t" + it->_value + "\n";
+		if (_complete)
+			text += "#end\n";	// an index known incomplete stays without the marker: rewriting it does not make it whole
 		w->writeString(text);
 		w->finalize();
 		delete w;
+		_indexMissing = false;
 		updateSavefilesList(_noLocked);	// the folder changed under the default manager's cache
 	}
 
 	void noteMapping(const Common::String &dos, const Common::String &engine) {
+		loadIndex();
+		if (_indexMissing && _complete) {	// the first save of an empty folder: the (empty, complete) index starts here
+			saveIndex();
+		}
 		if (dos.equalsIgnoreCase(engine))
 			return;
-		loadIndex();
 		IndexMap::const_iterator it = _index.find(dos);
 		if (it != _index.end() && it->_value == engine)
 			return;
@@ -275,6 +317,8 @@ private:
 
 	IndexMap _index;
 	bool _indexLoaded;
+	bool _complete;
+	bool _indexMissing;
 	Common::StringArray _noLocked;
 };
 
