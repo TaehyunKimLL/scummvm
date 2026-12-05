@@ -44,7 +44,9 @@ render_target = clut8 ; key = value
 ```
 
 - Section: one to three fields `platform[:engine[:game]]`, each trimmed and compared ignoring case. The game field matches the
-  game id (`gameid`, e.g. `kq1sci`) or the target name (the ConfMan domain, e.g. `kq1ko`). More than three fields, a field
+  game id (`gameid`, e.g. `kq1sci`) or the target name (the ConfMan domain, e.g. `kq1ko`). Because of the second, a row without
+  an engine field (`[*:*:kq1sci]`) also hits an unrelated target named `kq1sci` of another engine: give game rows their engine
+  (`[dos:sci:kq1sci]`), as the shipped file's comments say. More than three fields, a field
   with a blank, `[` or `]` inside, or a missing `]` is a bad section: a warning, and its lines are skipped up to the next
   section.
 - Platform ids (what `hiResPlatform()` says): `dos` (set by the DOS backend), else from the compiler: `windows`, `macos`,
@@ -89,14 +91,18 @@ The rows are not pushed into ConfMan; both readers ask the same function:
   `explicit` there is still `ConfMan.hasKey("render_target")`, so a file row is a default: it does not cancel SCI's
   `rgb_rendering`/`palette_mods` (decision 19), an explicit `render_target` does.
 - The table (`hiResActiveDefaults()`) is loaded at the first call and loaded again when the active domain, the
-  `hires_text_defaults` value or `extrapath` changed since: once per game start in practice (the launcher reads nothing;
-  `getSupportedFormats()` and the engine see the same table for the same domain).
+  `hires_text_defaults` value or `extrapath` changed since, and after `hiResForgetDefaults()`, which `base/main.cpp runGame()`
+  calls for every game started (one line, review fix 2026-12-05): without it, target A, back to the launcher, the file edited,
+  A again kept the old table, because the launcher reads nothing and the state key was the same. So the file is read once
+  per game start, and `getSupportedFormats()` and the engine see the same table during a game.
+- SCI and AGI decide their text mode before `readHiResOptions()` from `hires_text`; they read it through
+  `hiResTextEnabled()` (`hiResSetting()` too), so a file row `hires_text=false` turns the mode off there as well.
 
 Why not register the resolved rows as ConfMan defaults at game launch (`base/main.cpp runGame` next to
 `registerDefaultSettings`): ConfMan has no `unregisterDefault`, so the rows of one game would stay registered for the next
-game started from the launcher (or need a reset path in upstream code), and a chained game changes the domain without passing
-`runGame`'s setup. A lookup keyed by the active domain has no such state, needs no upstream change in `base/` or `common/`,
-and is the same code on every platform (Linux, Windows, DOS). The DOS backend only names its platform at init
+game started from the launcher (or need a reset path in upstream code). A lookup keyed by the active domain has no such state,
+needs only the one forget call in `base/main.cpp`, nothing in `common/`, and is the same code on every platform (Linux,
+Windows, DOS). The DOS backend only names its platform at init
 (`hiResSetPlatform("dos")`, replacing `hiResRegisterPlatformDefaults`).
 
 ## 5. Shipped file and harness
@@ -172,7 +178,9 @@ QEMU, full package (round 18: stage + the 147 DATA files of `~/work/tmp/v3run-do
 | LSL1 AGI | same file | CLUT8 | 7860 | | |
 | KQ1 | a broken file (every line bad) | 640x400 CLUT8 | 4840 | | |
 
-The cost of the file: 8-24 KB of `dpmi_free` (the code above, the table and the read), within 20 KB of round 18. The broken file
+The cost of the file: 8-24 KB of `dpmi_free` against the base build (the code above, the table and the read): KQ1 and MI2 are
+within 20 KB of round 18; LSL1 AGI is 20 KB below round 18 with the shipped file (7864 vs 7884) and 24 KB below it with the
+game-row file (7860). The broken file
 logs one warning per bad line with `data:hires_text/defaults.ini:LINE:`, then `... is not valid; using the built-in defaults`,
 and the game runs on the built-in rows. A KQ1 dialogue glyph box has 2 colours with the shipped file, the `--set` run and the
 broken file, 4 with the game row (AA). Screenshots: `~/work/tmp/ko-screenshots/defaults-dos-*.png`.
@@ -183,3 +191,26 @@ defaults.ini`; base = `a9b9b3b409c` built the same way): KQ1 title menu and firs
 With `hires_text_defaults=` a file adding `[*:sci] hires_text_font=bitmap`: KQ1 switches to the bitmap map (CLUT8, its
 `[render] target`), MI1 is unchanged (frame 3 identical to the shipped-file run). No defaults warning in any native log.
 Screenshots: `~/work/tmp/ko-screenshots/defaults-native-*.png`.
+
+## 9. Review fixes (2026-12-05)
+
+Opus review (approve with changes, all low):
+
+1. Stale table on a second start of the same target: `base/main.cpp runGame()` now calls `hiResForgetDefaults()` (section 4).
+   Test `test_forgetReadsAnEditedFile` writes the file, starts "A", returns to the launcher, rewrites it and shows the cached
+   value without and the new value with the forget call. The runGame line itself is compiled (native, DOS) but not exercised
+   by a test or a run.
+2. Tests for six surviving mutants: the cache key without the active domain or without `extrapath`
+   (`test_activeDefaultsFollowTheDomainAndItsPath`, `test_activeDefaultsFollowExtrapath`, fixtures
+   `test/graphics/hires_defaults/e1|e2/hires_text/defaults.ini`), the game folder not passed to the loader (a relative
+   `hires_text_defaults` through the real ConfMan `path`), game weight 3 (a game row without engine against a later
+   `[dos:sci]` row), a bad section not counted (a file of `[dos:sci` alone is invalid), warnings not de-duplicated
+   (`hiResDefaultsWarningCount()`, `test_warningsOncePerRun`).
+3. `hires_text` for SCI's and AGI's text-mode decision goes through `hiResTextEnabled()` (`hiResSetting()`); SCUMM had no
+   reader of its own. `test_hiresTextEnabledReadsTheFile`.
+4. The target-name match of the game field is documented with the advice to give game rows their engine (shipped file,
+   section 2, `hires-map-v3.md`).
+5. `hiResPlatformTargetDefault()` removed (tests use the lookup on the built-in rows); section 8's memory sentence corrected.
+
+Host: 1221 tests OK; ASan+UBSan 1221 OK, no report. Mutations: 22 (the 15 above plus the six of point 2 and
+`hiResTextEnabled()` reading ConfMan only), every one killed.
