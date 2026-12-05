@@ -129,6 +129,20 @@ String DebugCmd::run(const String &line, Array<Event> &out) {
 		return err.getCode() == kNoError ? String("ok") : String::format("error %d %s", (int)err.getCode(), err.getDesc().c_str());
 	}
 	if (cmd == "shot") {
+		if (g_system->isOverlayVisible()) {
+			// The GUI (a game's save dialog, the Global Main Menu) is on the overlay: write that, not the game screen.
+			// Its transparent parts come out black; the game screen is not part of it (a "shot" without the dialog follows).
+			Graphics::Surface ov;
+			ov.create(g_system->getOverlayWidth(), g_system->getOverlayHeight(), g_system->getOverlayFormat());
+			g_system->grabOverlay(ov);
+			Graphics::Surface *c = ov.convertTo(Graphics::PixelFormat::createFormatRGB24());
+			DumpFile f;
+			bool ok = f.open(Path(rest.c_str(), '/')) && Image::writePNG(f, *c);
+			c->free();
+			delete c;
+			ov.free();
+			return ok ? "ok overlay" : "error cannot write " + rest;
+		}
 		Graphics::Surface *s = g_system->lockScreen();
 		if (!s)
 			return "error no screen";
