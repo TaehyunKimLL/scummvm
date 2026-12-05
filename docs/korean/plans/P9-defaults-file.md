@@ -91,7 +91,7 @@ The rows are not pushed into ConfMan; both readers ask the same function:
   `explicit` there is still `ConfMan.hasKey("render_target")`, so a file row is a default: it does not cancel SCI's
   `rgb_rendering`/`palette_mods` (decision 19), an explicit `render_target` does.
 - The table (`hiResActiveDefaults()`) is loaded at the first call and loaded again when the active domain, the
-  `hires_text_defaults` value or `extrapath` changed since, and after `hiResForgetDefaults()`, which `base/main.cpp runGame()`
+  `hires_text_defaults` value, the game folder (`path`, where a relative override is read) or `extrapath` changed since, and after `hiResForgetDefaults()`, which `base/main.cpp runGame()`
   calls for every game started (one line, review fix 2026-12-05): without it, target A, back to the launcher, the file edited,
   A again kept the old table, because the launcher reads nothing and the state key was the same. So the file is read once
   per game start, and `getSupportedFormats()` and the engine see the same table during a game.
@@ -214,3 +214,9 @@ Opus review (approve with changes, all low):
 
 Host: 1221 tests OK; ASan+UBSan 1221 OK, no report. Mutations: 22 (the 15 above plus the six of point 2 and
 `hiResTextEnabled()` reading ConfMan only), every one killed.
+
+Codex review (approve with changes, one P2): the cache key now holds the game folder (`path`) too, where a relative
+`hires_text_defaults` is read; `test_activeDefaultsFollowTheDomainAndItsPath` changes only `path` of one domain, and
+`test_activeDefaultsFollowTheDomainsExtrapath` keeps the active domain in the key needed (a command-line extrapath hides the
+domains' own from `ConfMan.get()`, not from the folders searched). Host 1222 OK; ASan+UBSan 1222 OK, no report; mutations 23
+(plus "the game folder left out of the key"), every one killed.

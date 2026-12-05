@@ -263,7 +263,9 @@ const HiResDefaultRules &hiResActiveDefaults() {
 		return *g_override;
 	const Common::String ref = ConfMan.hasKey("hires_text_defaults") ? ConfMan.get("hires_text_defaults")
 	                                                                  : Common::String(kHiResDefaultsFile);
-	const Common::String state = ConfMan.getActiveDomainName() + '\n' + ref + '\n' + ConfMan.get("extrapath") + '\n' +
+	const Common::Path gameDir = ConfMan.getPath("path");	// a relative hires_text_defaults is in the game folder
+	const Common::String state = ConfMan.getActiveDomainName() + '\n' + ref + '\n' + gameDir.toString('/') + '\n' +
+	                             ConfMan.get("extrapath") + '\n' +
 	                             ConfMan.get("extrapath", Common::ConfigManager::kApplicationDomain);
 	if (g_loadedFor && g_rows && *g_loadedFor == state)
 		return *g_rows;
@@ -273,7 +275,7 @@ const HiResDefaultRules &hiResActiveDefaults() {
 		g_warned = new Common::Array<Common::String>();
 	HiResDiskFiles files;
 	Common::Array<Common::String> warnings;
-	hiResLoadDefaults(files, ref, ConfMan.getPath("path"), *g_rows, warnings);
+	hiResLoadDefaults(files, ref, gameDir, *g_rows, warnings);
 	for (uint i = 0; i < warnings.size(); ++i) {
 		bool seen = false;
 		for (uint j = 0; j < g_warned->size() && !seen; ++j)

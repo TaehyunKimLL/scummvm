@@ -403,6 +403,26 @@ public:
 #endif
 	}
 
+	// The table follows the active domain when only the domains' own extrapaths differ (a command-line extrapath hides them
+	// from ConfMan.get(), not from the data folders searched).
+	void test_activeDefaultsFollowTheDomainsExtrapath() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		const Common::Path dir = tree().join("test/graphics/hires_defaults");
+		ConfMan.set("extrapath", dir.toString(), Common::ConfigManager::kTransientDomain);	// no hires_text/ there
+		ConfMan.addGameDomain("dfg1");
+		ConfMan.set("engineid", "sci", "dfg1");
+		ConfMan.set("extrapath", dir.join("e1").toString(), "dfg1");
+		ConfMan.addGameDomain("dfg2");
+		ConfMan.set("engineid", "sci", "dfg2");
+		ConfMan.set("extrapath", dir.join("e2").toString(), "dfg2");
+		ConfMan.setActiveDomain("dfg1");
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontBitmap);
+		ConfMan.setActiveDomain("dfg2");
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontTtf);
+#endif
+	}
+
 	// The table follows the active domain: one relative hires_text_defaults in [scummvm], each game's own folder ("path")
 	// holding a different file.
 	void test_activeDefaultsFollowTheDomainAndItsPath() {
@@ -422,6 +442,9 @@ public:
 		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontTtf);
 		ConfMan.setActiveDomain("dfg1");
 		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontBitmap);
+		// Only the game folder of the same domain changes: the relative file is read from the new folder.
+		ConfMan.set("path", dir.join("e2").toString(), "dfg1");
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontTtf);
 #endif
 	}
 
