@@ -62,6 +62,7 @@
 
 #include "graphics/cursorman.h"
 #include "graphics/fontman.h"
+#include "graphics/hires_text/hires_defaults.h"
 #include "graphics/yuv_to_rgb.h"
 #ifdef USE_FREETYPE2
 #include "graphics/fonts/ttf.h"
@@ -195,6 +196,9 @@ static Common::Error runGame(const Plugin *enginePlugin, OSystem &system, const 
 	Common::String target = ConfMan.getActiveDomainName();
 	Common::Error err = Common::kNoError;
 	Engine *engine = nullptr;
+
+	// The hi-res text defaults file is read again for every game started (it may have changed since this target ran).
+	Graphics::hiResForgetDefaults();
 
 #if defined(SDL_BACKEND) && defined(USE_OPENGL) && defined(USE_RGB_COLOR)
 	// HACK: We set up the requested graphics mode setting here to allow the

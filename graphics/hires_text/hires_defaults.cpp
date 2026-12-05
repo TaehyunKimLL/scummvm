@@ -240,12 +240,17 @@ const HiResDefaultRules *g_override = nullptr;
 HiResDefaultRules *g_rows = nullptr;
 Common::String *g_loadedFor = nullptr;
 Common::Array<Common::String> *g_warned = nullptr;
+uint g_warningCount = 0;
 
 } // End of anonymous namespace
 
 void hiResOverrideDefaults(const HiResDefaultRules *rules) {
 	g_override = rules;
 	hiResForgetDefaults();
+}
+
+uint hiResDefaultsWarningCount() {
+	return g_warningCount;
 }
 
 void hiResForgetDefaults() {
@@ -276,6 +281,7 @@ const HiResDefaultRules &hiResActiveDefaults() {
 		if (!seen) {
 			g_warned->push_back(warnings[i]);
 			warning("%s", warnings[i].c_str());
+			++g_warningCount;
 		}
 	}
 	delete g_loadedFor;

@@ -159,14 +159,16 @@ public:
 	// that getSupportedFormats() runs is test_cap_from_conf_*.
 	void test_dos_default_target_offers_clut8_alone() {
 		bool invalid = false;
-		const Graphics::HiResRenderTarget cap =
-			DOS::renderTargetCap(true, Graphics::hiResPlatformTargetDefault("dos"), invalid);
+		Common::String dosDefault = "none", other = "none";
+		TS_ASSERT(Graphics::hiResLookupDefault(Graphics::hiResBuiltinDefaults(), "dos", "sci", "kq1sci", "kq1", "render_target", dosDefault));
+		TS_ASSERT(!Graphics::hiResLookupDefault(Graphics::hiResBuiltinDefaults(), "linux", "sci", "kq1sci", "kq1", "render_target", other));
+		const Graphics::HiResRenderTarget cap = DOS::renderTargetCap(true, dosDefault, invalid);
 		TS_ASSERT(!invalid);
 		TS_ASSERT_EQUALS(cap, Graphics::kHiResTargetClut8);
 		const Graphics::PixelFormat want[] = { Graphics::PixelFormat::createFormatCLUT8() };
 		TS_ASSERT(sameList(DOS::supportedFormats(dosboxX(), 640, 400, cap), want, 1));
 		// Elsewhere (and on DOS with render_target=auto) the caps stay open.
-		TS_ASSERT_EQUALS(DOS::renderTargetCap(true, Graphics::hiResPlatformTargetDefault("sdl"), invalid), Graphics::kHiResTargetAuto);
+		TS_ASSERT_EQUALS(DOS::renderTargetCap(true, "auto", invalid), Graphics::kHiResTargetAuto);
 	}
 
 	// The real path (renderTargetCapFromConf, what getSupportedFormats() calls): the registered DOS default, an explicit

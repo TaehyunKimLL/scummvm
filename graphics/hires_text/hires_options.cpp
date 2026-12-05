@@ -89,11 +89,6 @@ bool hiResLookupDefault(const HiResDefaultRules &rules, const Common::String &pl
 	return true;
 }
 
-Common::String hiResPlatformTargetDefault(const Common::String &platform) {
-	Common::String v;
-	return hiResLookupDefault(hiResBuiltinDefaults(), platform, "", "", "", "render_target", v) ? v : Common::String("auto");
-}
-
 namespace {
 
 Common::String *g_platform = nullptr;
@@ -149,6 +144,12 @@ bool hiResSetting(const char *key, Common::String &value, bool *isExplicit) {
 		return true;
 	}
 	return false;
+}
+
+bool hiResTextEnabled() {
+	Common::String v;
+	bool b = true;
+	return !hiResSetting("hires_text", v) || !HiResFontMap::parseBool(v, b) || b;
 }
 
 HiResOptions parseHiResOptions(HiResConfigGetFn get, void *ctx, Common::Array<Common::String> &warnings) {

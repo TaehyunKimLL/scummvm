@@ -22,6 +22,7 @@
 #include <cxxtest/TestSuite.h>
 
 #include "common/config-manager.h"
+#include "common/file.h"
 #include "common/fs.h"
 
 #include "graphics/hires_text/hires_defaults.h"
@@ -70,8 +71,10 @@ class HiResTextHiResDefaultsTestSuite : public CxxTest::TestSuite {
 				ConfMan.removeKey(keys[i], Common::ConfigManager::kApplicationDomain);
 			}
 			ConfMan.setActiveDomain("");
-			if (ConfMan.hasGameDomain("dftest"))
-				ConfMan.removeGameDomain("dftest");
+			static const char *const domains[] = { "dftest", "dfg1", "dfg2", "dfa" };
+			for (uint i = 0; i < ARRAYSIZE(domains); ++i)
+				if (ConfMan.hasGameDomain(domains[i]))
+					ConfMan.removeGameDomain(domains[i]);
 			Graphics::hiResSetPlatform(saved);
 			Graphics::hiResOverrideDefaults(nullptr);
 			Common::uninstall_null_g_system();
@@ -168,6 +171,10 @@ public:
 		TS_ASSERT(rows.empty());
 		TS_ASSERT_EQUALS(w.size(), 3u);
 		TS_ASSERT(w.back().contains("no valid line"));
+		w.clear();
+		TS_ASSERT(!parse("[dos:sci\n", rows, w));		// a bad section is a bad line: alone, the file is invalid
+		TS_ASSERT(!parse("[dos:sci\nrender_target=clut8\n", rows, w));	// ... and its lines are not rows
+		TS_ASSERT(rows.empty());
 		w.clear();
 		const char nul[] = "[dos]\nrender_target=clut8\n\0\n";
 		TS_ASSERT(!Graphics::hiResParseDefaults(nul, sizeof(nul) - 1, "T.INI", rows, w));
@@ -372,6 +379,131 @@ public:
 		TS_ASSERT(Graphics::hiResActiveDefaults().empty());
 		Graphics::hiResOverrideDefaults(nullptr);
 		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 2u);
+#endif
+	}
+	static Graphics::HiResFontKind fontNow() {
+		Common::Array<Common::String> w;
+		const Graphics::HiResOptions o = Graphics::readHiResOptions(w);
+		TS_ASSERT(w.empty());
+		return o.font;
+	}
+
+	// The table follows extrapath: two data folders with different defaults files (same domain).
+	void test_activeDefaultsFollowExtrapath() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		ConfMan.set("engineid", "sci", Common::ConfigManager::kTransientDomain);
+		const Common::Path dir = tree().join("test/graphics/hires_defaults");
+		ConfMan.set("extrapath", dir.join("e1").toString(), Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontBitmap);
+		ConfMan.set("extrapath", dir.join("e2").toString(), Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontTtf);
+		ConfMan.set("extrapath", dir.join("e1").toString(), Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontBitmap);
+#endif
+	}
+
+	// The table follows the active domain: one relative hires_text_defaults in [scummvm], each game's own folder ("path")
+	// holding a different file.
+	void test_activeDefaultsFollowTheDomainAndItsPath() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		const Common::Path dir = tree().join("test/graphics/hires_defaults");
+		ConfMan.set("hires_text_defaults", "hires_text/defaults.ini", Common::ConfigManager::kApplicationDomain);
+		ConfMan.addGameDomain("dfg1");
+		ConfMan.set("engineid", "sci", "dfg1");
+		ConfMan.set("path", dir.join("e1").toString(), "dfg1");
+		ConfMan.addGameDomain("dfg2");
+		ConfMan.set("engineid", "sci", "dfg2");
+		ConfMan.set("path", dir.join("e2").toString(), "dfg2");
+		ConfMan.setActiveDomain("dfg1");
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontBitmap);
+		ConfMan.setActiveDomain("dfg2");
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontTtf);
+		ConfMan.setActiveDomain("dfg1");
+		TS_ASSERT_EQUALS(fontNow(), Graphics::kHiResFontBitmap);
+#endif
+	}
+
+	// Start target A, back to the launcher, the file edited, A again: the same state, so only hiResForgetDefaults() (what
+	// base/main.cpp runGame() calls for every game started) reads the edited file.
+	void test_forgetReadsAnEditedFile() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		const Common::Path file("test/hires-defaults-edit.ini", '/');
+		Graphics::hiResSetPlatform("dos");
+		ConfMan.set("hires_text_defaults", file.toString('/'), Common::ConfigManager::kApplicationDomain);
+		ConfMan.addGameDomain("dfa");
+		ConfMan.set("engineid", "sci", "dfa");
+		Common::Array<Common::String> w;
+		const char *const values[] = { "rgb555", "rgb565" };
+		for (uint i = 0; i < 2; ++i) {
+			Common::DumpFile out;
+			TS_ASSERT(out.open(file, true));
+			out.writeString(Common::String::format("[dos:sci]\nrender_target = %s\n", values[i]));
+			out.finalize();
+			out.close();
+			if (i) {
+				ConfMan.setActiveDomain("dfa");
+				TS_ASSERT_EQUALS(Graphics::readHiResOptions(w).target, Graphics::kHiResTargetRgb555);	// cached: same state
+				Graphics::hiResForgetDefaults();	// a game starts
+			}
+			ConfMan.setActiveDomain("dfa");
+			TS_ASSERT_EQUALS(Graphics::readHiResOptions(w).target, i ? Graphics::kHiResTargetRgb565 : Graphics::kHiResTargetRgb555);
+			ConfMan.setActiveDomain("");	// back to the launcher
+		}
+		TS_ASSERT(w.empty());
+#endif
+	}
+
+	// A warning of the file is given once per run: reading the same file again (another game start) repeats none.
+	void test_warningsOncePerRun() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		Graphics::hiResSetPlatform("dos");
+		ConfMan.set("hires_text_defaults", tree().join("test/graphics/hires_defaults/warnonce.ini").toString(),
+		            Common::ConfigManager::kTransientDomain);
+		const uint before = Graphics::hiResDefaultsWarningCount();
+		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 1u);
+		const uint once = Graphics::hiResDefaultsWarningCount();
+		TS_ASSERT(once == before + 1 || once == before);	// 0 when an earlier run of this test in the process gave it
+		Graphics::hiResForgetDefaults();
+		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 1u);
+		TS_ASSERT_EQUALS(Graphics::hiResDefaultsWarningCount(), once);
+		ConfMan.removeKey("hires_text_defaults", Common::ConfigManager::kTransientDomain);
+		ConfMan.set("hires_text_defaults", "/nonexistent-hires-defaults/once.ini", Common::ConfigManager::kTransientDomain);
+		Graphics::hiResActiveDefaults();
+		const uint missing = Graphics::hiResDefaultsWarningCount();
+		TS_ASSERT_EQUALS(missing, once + 1);	// a new message is given
+		Graphics::hiResForgetDefaults();
+		Graphics::hiResActiveDefaults();
+		TS_ASSERT_EQUALS(Graphics::hiResDefaultsWarningCount(), missing);
+#endif
+	}
+
+	// hires_text, which SCI and AGI decide their text mode by, is read through the same resolution.
+	void test_hiresTextEnabledReadsTheFile() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		Graphics::hiResSetPlatform("dos");
+		Graphics::HiResDefaultRules rules;
+		Graphics::HiResDefaultRule r;
+		r.platform = "dos";
+		r.engine = "agi";
+		r.key = "hires_text";
+		r.value = "false";
+		rules.push_back(r);
+		Graphics::hiResOverrideDefaults(&rules);
+		TS_ASSERT(Graphics::hiResTextEnabled());		// no engine: no row
+		ConfMan.set("engineid", "agi", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT(!Graphics::hiResTextEnabled());		// the file row
+		ConfMan.set("hires_text", "true", Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT(Graphics::hiResTextEnabled());		// explicit wins
+		ConfMan.set("hires_text", "maybe", Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT(Graphics::hiResTextEnabled());		// junk: on (readHiResOptions() warns)
+		ConfMan.set("hires_text", "no", Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT(!Graphics::hiResTextEnabled());
+		ConfMan.removeKey("hires_text", Common::ConfigManager::kApplicationDomain);
 #endif
 	}
 };

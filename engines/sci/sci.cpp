@@ -263,7 +263,7 @@ TextModeInputs SciEngine::textModeInputs(const Common::FSNode &gameDataDir, SciV
 				in.stringTable = !files[i].isDirectory() || folderHasFile(files[i], table);
 		}
 	}
-	in.hiresText = !ConfMan.hasKey("hires_text") || ConfMan.getBool("hires_text");
+	in.hiresText = Graphics::hiResTextEnabled();	// the hires_text_* reader: explicit, then the defaults file
 	in.version = version;
 	return in;
 }

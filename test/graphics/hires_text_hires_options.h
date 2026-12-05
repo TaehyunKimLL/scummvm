@@ -377,11 +377,13 @@ public:
 #endif
 	}
 
-	// The platform default of render_target (owner 2026-12-05): DOS clut8, everything else auto.
+	// The platform default of render_target (owner 2026-12-05): DOS clut8, everything else no row (auto).
 	void test_platformTargetDefaultFunction() {
-		TS_ASSERT_EQUALS(Common::String(Graphics::hiResPlatformTargetDefault("dos")), "clut8");
-		TS_ASSERT_EQUALS(Common::String(Graphics::hiResPlatformTargetDefault("sdl")), "auto");
-		TS_ASSERT_EQUALS(Common::String(Graphics::hiResPlatformTargetDefault("linux")), "auto");
+		Common::String t;
+		TS_ASSERT(Graphics::hiResLookupDefault(Graphics::hiResBuiltinDefaults(), "dos", "", "", "", "render_target", t));
+		TS_ASSERT_EQUALS(t, "clut8");
+		TS_ASSERT(!Graphics::hiResLookupDefault(Graphics::hiResBuiltinDefaults(), "sdl", "", "", "", "render_target", t));
+		TS_ASSERT(!Graphics::hiResLookupDefault(Graphics::hiResBuiltinDefaults(), "linux", "sci", "kq1sci", "kq1", "render_target", t));
 		// The built-in table: exactly the two DOS rows (what the shipped file says, hires_text_hires_defaults.h).
 		const Graphics::HiResDefaultRules &b = Graphics::hiResBuiltinDefaults();
 		TS_ASSERT_EQUALS(b.size(), 2u);
@@ -463,6 +465,11 @@ public:
 		d.push_back(row("", "sci", "", "k", "engine"));
 		TS_ASSERT(Graphics::hiResLookupDefault(d, "dos", "sci", "x", "", "k", v));
 		TS_ASSERT_EQUALS(v, "engine");
+		Graphics::HiResDefaultRules f;		// a game row without engine (4) beats a platform+engine row (3) that comes later
+		f.push_back(row("", "", "kq1", "k", "game"));
+		f.push_back(row("dos", "sci", "", "k", "platform+engine"));
+		TS_ASSERT(Graphics::hiResLookupDefault(f, "dos", "sci", "kq1", "", "k", v));
+		TS_ASSERT_EQUALS(v, "game");
 		Graphics::HiResDefaultRules e;		// ... also when the platform row comes later (engine 2 > platform 1, not a tie)
 		e.push_back(row("", "sci", "", "k", "engine"));
 		e.push_back(row("dos", "", "", "k", "platform"));

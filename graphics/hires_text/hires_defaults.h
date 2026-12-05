@@ -61,10 +61,13 @@ bool hiResLoadDefaults(HiResFiles &files, const Common::String &ref, const Commo
 
 /**
  * The defaults table for ConfMan's current state: hires_text_defaults (else kHiResDefaultsFile) read with HiResDiskFiles,
- * again whenever the active domain, hires_text_defaults or extrapath changed since the last call (once per game start in
- * practice). Its warnings go to warning(), each once per run.
+ * again whenever the active domain, hires_text_defaults or extrapath changed since the last call, or after
+ * hiResForgetDefaults() (base/main.cpp runGame() calls it for every game started, so an edited file is read when the same
+ * target starts again). Its warnings go to warning(), each once per run.
  */
 const HiResDefaultRules &hiResActiveDefaults();
+/** How many warnings hiResActiveDefaults() has given so far (tests: a warning is given once per run). */
+uint hiResDefaultsWarningCount();
 /** Tests: use @p rules instead of any file (nullptr: back to reading the file). */
 void hiResOverrideDefaults(const HiResDefaultRules *rules);
 /** Drops the cached table: the next hiResActiveDefaults() reads the file again. */

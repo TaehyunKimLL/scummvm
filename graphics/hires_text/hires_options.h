@@ -83,8 +83,6 @@ const HiResDefaultRules &hiResBuiltinDefaults();
  */
 bool hiResLookupDefault(const HiResDefaultRules &rules, const Common::String &platform, const Common::String &engine,
                         const Common::String &game, const Common::String &target, const char *key, Common::String &value);
-/** render_target of @p platform in the built-in rows (DOS: clut8; every other platform: auto). */
-Common::String hiResPlatformTargetDefault(const Common::String &platform);
 
 /**
  * The platform id the defaults are looked up for: what hiResSetPlatform() set (the DOS backend sets "dos" in initBackend()),
@@ -99,6 +97,12 @@ void hiResSetPlatform(const Common::String &platform);
  * name), else a registered ConfMan default. False when none has it. @p isExplicit (optional): the value is an explicit one.
  */
 bool hiResSetting(const char *key, Common::String &value, bool *isExplicit = nullptr);
+/**
+ * hires_text through hiResSetting() (explicit, defaults file, registered default): true unless it says false. What SCI and
+ * AGI decide their text mode by before readHiResOptions() runs; a value that is not a boolean counts as true (the
+ * readHiResOptions() warning names it).
+ */
+bool hiResTextEnabled();
 
 /** One key lookup: true with @p value when @p key is set. */
 typedef bool (*HiResConfigGetFn)(const char *key, Common::String &value, void *ctx);
