@@ -53,7 +53,7 @@ Base `49931e01cdf`, now `a9b9b3b409c`, same converted packs, same step scripts, 
 
 - **RGB565 (the shipped default) is unchanged**: first and second frames of QFG1, QFG1 EGA, QFG2, PQ2: **0 differing pixels** (threshold 8/255); LB2 frame 1: 36 px (cursor). Scenes that animate (KQ1 prologue) cannot be compared.
 - **CLUT8 (`render_target=clut8`, the 1 bpp `:clut8` sections with `align=game`)**: text moves up by **3 screen pixels** (1.5 game pixels) in **QFG1 EGA and QFG2** (best vertical alignment 3 px; the residual after shifting 913-924 px against about 7,000 unshifted), by **1 px in QFG1 VGA**
-  (1,320 vs 3,520), and by **0** in LB2, PQ2, LSL1 EGA/VGA, KQ1 (PQ2 frame 1 differs 1,856 px, cursor only), KQ4. Camelot, SQ4: their frames differ in content (animation timing), no text-only comparison possible.
+  (1,320 vs 3,520), by about **1 px (inconclusive: 1,594 vs 1,226 residual)** in LSL2 (`native-compare-clut8-lsl2-base-over-new.png`), and by **0** in LB2, PQ2, LSL1 EGA/VGA, KQ1 (PQ2 frame 1 differs 1,856 px, cursor only), KQ4. Camelot, SQ4: their frames differ in content (animation timing), no text-only comparison possible.
   Images (base on top, new below, 3x crops): `native-compare-clut8-qfg2-base-over-new.png`, `native-compare-clut8-qfg1ega-base-over-new.png`, `native-compare-clut8-lsl2-base-over-new.png`; whole frames `native-<game>-BASEc8-N.png` / `native-<game>-NEWc8-N.png`.
   New placement: the face baseline is on the game font's baseline (`align=game`), so the lines sit higher in QFG; the owner's call whether that is the right baseline.
 
