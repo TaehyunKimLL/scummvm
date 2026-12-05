@@ -44,6 +44,8 @@ public:
 	virtual bool isDoubleByte(uint32 chr) { return false; }
 	virtual byte getCharWidth(uint32 chr) { return 0; }
 	virtual byte getCharHeight(uint32 chr) { return 0; }
+	/** The row under the lowest ink of @p chr (hi-res text: the game font's baseline); -1 when it has no glyph or no ink. */
+	virtual int getInkBottom(uint32 chr) { return -1; }
 	virtual void draw(uint32 chr, int16 top, int16 left, byte color, bool greyedOutput) {}
 	virtual void drawToBuffer(uint32 chr, int16 top, int16 left, byte color, bool greyedOutput, byte *buffer, int16 width, int16 height) {}
 };
@@ -61,6 +63,7 @@ public:
 	GuiResourceId getResourceId() override;
 	uint8 getHeight() override;
 	uint8 getCharWidth(uint32 chr) override;
+	int getInkBottom(uint32 chr) override;
 	void draw(uint32 chr, int16 top, int16 left, byte color, bool greyedOutput) override;
 #ifdef ENABLE_SCI32
 	// SCI2/2.1 equivalent

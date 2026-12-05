@@ -26,6 +26,7 @@
 
 #include "graphics/hires_text/font_map.h"
 #include "graphics/hires_text/id_plan.h"
+#include "graphics/hires_text/placement.h"
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/svfface.h"
 
@@ -36,7 +37,7 @@ namespace Scumm {
 const char *const ScummHiResText::kDefaultMap = "data:hires_text/maps/korean-default.map";
 
 ScummHiResText::ScummHiResText() : _active(false), _files(nullptr), _ownFiles(false), _faces(nullptr),
-	_target(Graphics::kHiResTargetClut8), _format(Graphics::PixelFormat::createFormatCLUT8()), _coverageWarnings(0), _log(false), _guiActive(false), _guiMerge(false), _planeLimit(0) {
+	_target(Graphics::kHiResTargetClut8), _format(Graphics::PixelFormat::createFormatCLUT8()), _coverageWarnings(0), _scaleWarnings(0), _log(false), _guiActive(false), _guiMerge(false), _planeLimit(0) {
 	memset(_palette, 0, sizeof(_palette));
 	memset(_counts, 0, sizeof(_counts));
 }
@@ -89,6 +90,12 @@ bool ScummHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOpt
 	if (!note.empty())
 		notes.push_back(note);
 	loadTargetSections(notes);
+	// scale=: S2 is 2x by construction (_textSurfaceMultiplier); the game's own 1x Korean text is hires_text=false.
+	if (Graphics::resolveScale(options, &_pick.map, 320, 200) != HiResS2::kScale) {
+		++_scaleWarnings;
+		warning("Hi-res text: SCUMM draws hi-res text at scale 2 only; scale=1 is ignored (hires_text=false draws the game's "
+		        "own 1x Korean font)");
+	}
 	_log = options.log;
 	_active = true;
 	notes.push_back(Common::String("render target ") + Graphics::HiResFontMap::targetName(_target));
@@ -140,24 +147,50 @@ const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
 	Common::Array<Common::String> warnings;
 	Graphics::HiResFontSet *set = new Graphics::HiResFontSet();
 	_plans[id] = Graphics::compileIdPlan(_pick.map, id, warnings);
-	if (!set->build(_plans[id], _pick.map, *_faces, warnings)) {
+	Graphics::HiResBuildParams params;
+	params.fitLine = _cellHeights.contains(id) ? _cellHeights[id] : 0; // cell=glyph: upstream's cell cannot grow
+	if (!set->build(_plans[id], _pick.map, *_faces, warnings, params)) {
 		delete set;
 		set = nullptr;
 	}
-	// A face with coverage on a CLUT8 screen is stamped at coverage >= 128 (its edges are cut): said once.
-	for (uint c = 0; set && !rgb() && !_coverageWarnings && c < set->getChainCount(); ++c)
-		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !_coverageWarnings; ++f)
-			if (set->getChain(c)->getFace(f)->getBpp() > 1) {
-				++_coverageWarnings;
-				warning("Hi-res text, charset %d: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; "
-				        "give the map a [font:clut8] section with a 1 bpp face", id);
-			}
+	// A face with coverage on a CLUT8 screen is stamped at coverage >= 128 (its edges are cut): said once per charset.
+	bool aa = false;
+	for (uint c = 0; set && !rgb() && !aa && c < set->getChainCount(); ++c)
+		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !aa; ++f)
+			aa = set->getChain(c)->getFace(f)->getBpp() > 1;
+	if (aa && !_coverageWarned.contains(id)) {
+		_coverageWarned[id] = true;
+		++_coverageWarnings;
+		warning("Hi-res text, charset %d: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; "
+		        "give the map a [font:clut8] section with a 1 bpp face", id);
+	}
 	for (uint i = 0; i < warnings.size(); ++i)
 		warning("Hi-res text, charset %d: %s", id, warnings[i].c_str());
+	for (uint i = 0; set && i < set->getNotes().size(); ++i)
+		debug(1, "Hi-res text: %s", set->getNotes()[i].c_str());
 	debug(1, "Hi-res text: font set for charset %d: %s", id, set ? "faces" : "the game's font");
 	_sets[id] = set;
 	return set;
 }
+
+void ScummHiResText::setCellHeight(int id, int height) {
+	if (!_cellHeights.contains(id))
+		_cellHeights[id] = height;
+}
+
+namespace {
+
+// advance=game: upstream's own advance of the character is the box's width.
+class BoxMetrics : public Graphics::HiResOriginalFont {
+public:
+	explicit BoxMetrics(int w) : _w(w) {}
+	int getAdvance(uint32 cp) const override { return _w; }
+
+private:
+	int _w;
+};
+
+} // End of anonymous namespace
 
 bool ScummHiResText::drawsWithFace(int id, uint32 cp, bool twoByte) {
 	const Graphics::HiResFontSet *set = getFontSet(id);
@@ -174,7 +207,7 @@ bool ScummHiResText::drawsWithFace(int id, uint32 cp, bool twoByte) {
 }
 
 bool ScummHiResText::renderGlyph(int id, uint32 cp, const Common::Rect &place, const Common::Rect &clip, byte fgIndex,
-                                 int shadowIndex, int shadowKind, HiResS2::GlyphLayer &out) {
+                                 int shadowIndex, int shadowKind, HiResS2::GlyphLayer &out, int gameBaseline) {
 	const Graphics::HiResFontSet *set = getFontSet(id);
 	const int w = clip.width(), h = clip.height();
 	if (!set || w <= 0 || h <= 0)
@@ -195,8 +228,20 @@ bool ScummHiResText::renderGlyph(int id, uint32 cp, const Common::Rect &place, c
 	}
 	out.reset(clip);
 	out.fgIndex = fgIndex;
+	// advance=: the width the glyph is centred in (font: the face's advance, game: the box, cell: the widest cell); align=:
+	// the faces' line centred in the box (the default), its top on the box's, or its baseline on the charset's.
+	const BoxMetrics box(place.width());
 	int x, baseline;
-	HiResS2::placeGlyph(place, set->getAdvance(cp), set->getAscent(), set->getDescent(), x, baseline);
+	HiResS2::placeGlyph(place, set->getAdvance(cp, &box), set->getAscent(), set->getDescent(), x, baseline);
+	const Graphics::HiResAlign align = set->getPlan().align;
+	if (align != Graphics::kHiResAlignCell) {
+		baseline = Graphics::HiResPlacement::baseline(align, place.top, place.height(), set->getAscent(), set->getDescent(),
+		                                              gameBaseline);
+		// cell=glyph: the glyph whole, so a baseline that would put it past the box is moved into it
+		if (set->getPlan().cell == Graphics::kHiResCellGlyph)
+			baseline = Graphics::HiResPlacement::keepInside(baseline, place.top, place.height(), set->getAscent(),
+			                                                set->getDescent());
+	}
 	x -= clip.left;
 	baseline -= clip.top;
 	const Common::Rect pclip(0, 0, w, h);

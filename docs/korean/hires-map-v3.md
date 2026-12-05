@@ -1,6 +1,8 @@
 # Hi-res text map, version 3: the reference
 
-Checked on 2026-12-05 against `ko-2026.4` at `4c2016f2e2f` (native Linux build, `--enable-engine=sci,scumm,agi`, USE_FREETYPE2 on,
+Checked on 2026-12-05 against `ko-2026.4` at `4c2016f2e2f`, then updated for branch `ko/map-keys` (P8,
+`docs/korean/plans/P8-map-keys.md`: `cell=`, `align=`, `scale=`/`hires_text_scale`, `advance=game` implemented; findings 1-3 and 5-7 fixed;
+lines re-cited against that branch; P8 runs: `~/work/tmp/ko-screenshots/mapkeys-*.png`) (native Linux build, `--enable-engine=sci,scumm,agi`, USE_FREETYPE2 on,
 Xvfb, SDL surface). Every statement cites the code (`file:line`) and says how it was checked: **code** (read), **mapcheck** (the host
 program over the engine's own `HiResFontMap::load`, `harness/dos/release/mapcheck`, in the harness repo), **run** (the real engine with a
 purpose-built map; screenshots `~/work/tmp/ko-screenshots/spec-*.png`). Section 7 lists what the code does not do that the spec
@@ -32,9 +34,9 @@ Merge order of the sections that apply to one load (`select`, `:207-228`), least
 
 1. `[S]`  2. `[S:target]`  3. `[S:engine]`  4. `[S:engine:target]`
 
-The engine qualifier is the caller's (`q.engine = "sci"`, `engines/sci/graphics/hirestext.cpp:66`; `scumm`: `engines/scumm/hires_text.cpp`; `agi`: AGI sets target to clut8 always, `engines/agi/hirestext.cpp:74`).
+The engine qualifier is the caller's (`q.engine = "sci"`, `engines/sci/graphics/hirestext.cpp:70`; `scumm`: `engines/scumm/hires_text.cpp`; `agi`: AGI sets target to clut8 always, `engines/agi/hirestext.cpp:75`).
 `[map]` is selected with no qualifiers (`:500`), so `[map:sci]` is not read. The target qualifier comes from the **resolved** render target; a map is parsed twice: once without target
-sections to pick the target, once with them (`loadTargetSections`, `sci/graphics/hirestext.cpp:93-104`). Runs: `Gq.MAP` (`[font:clut8] face=ter`, `[font:rgb] face=plb,neo`): `render_target=clut8` drew HTERM, rgb565/rgb555 drew Paperlogy;
+sections to pick the target, once with them (`loadTargetSections`, `sci/graphics/hirestext.cpp:105-117`). Runs: `Gq.MAP` (`[font:clut8] face=ter`, `[font:rgb] face=plb,neo`): `render_target=clut8` drew HTERM, rgb565/rgb555 drew Paperlogy;
 `Kq.MAP` (`[font:sci]`/`[font:scumm]`/`[font:agi]`): SCI used the `sci` face, AGI the `agi` one; `Ag2.MAP` (`[font:agi]` and `[font:agi:clut8]`): the more specific won (`spec-lb1-Rclut8.png`, `spec-lsl1agi-Ag2.png`).
 
 ## 3. Keys
@@ -45,31 +47,31 @@ sections to pick the target, once with them (`loadTargetSections`, `sci/graphics
 |---|---|---|---|
 | `target` | `auto clut8 rgb565 rgb555 rgb888` | auto | the screen format wanted; the setting `render_target` beats it (`resolveRenderTarget`, `hires_options.cpp:209`) |
 | `blend` | `auto on off` | auto | `off`: AA coverage is thresholded (`composeMode`, `:243`) and `auto` target picks CLUT8 (`:216`); `hires_text_blend` beats it (`resolveBlend`, `:203`) |
-| `scale` | `auto 1 2` | auto | **parsed, has no effect** (section 7) |
+| `scale` | `auto 1 2` | auto | text pixels per game pixel; the setting `hires_text_scale` beats it (`resolveScale`, `hires_options.cpp:245`; auto: 2 up to 320x240). SCI: 1 draws each face pixel as a game pixel (the chain factor doubled, `sci/graphics/hirestext.cpp:93`; run `Kscale1`: 2x glyphs, wider boxes); AGI and SCUMM draw at 2 only: `scale=1` warns once (`agi/hirestext.cpp:92`, `scumm/hires_text.cpp:94`; runs `Ascale1`, `Mscale1` = default) |
 | `gamma`, `pixel` | - | - | removed: `'gamma' was removed in map version 3; delete it` |
 
 ### `[layout]` (`:569-587`)
 
 `hangul=word|any` (the setting `hangul_break` beats it), `kinsoku=on|off|true|false`, `thai=...`; anything else `unknown key or value 'k=v'`. Used by SCI line breaking (`sci/graphics/text16.cpp:858`,
-`hirestext.cpp` `_breakRules`) and by AGI (`hangulBreak`, `agi/hirestext.cpp:116`). Test `Rbreak` (`hangul_break=any`) gave no visible change on LB1's static screen (its lines fit).
+`hirestext.cpp` `_breakRules`) and by AGI (`_hangulAny`, `agi/hirestext.cpp:126-128`). Test `Rbreak` (`hangul_break=any`) gave no visible change on LB1's static screen (its lines fit).
 
-### `[fonts]` (`:589-604`)
+### `[fonts]` (`:589-609`)
 
 `name=value`: name is letters, digits, `_`, `-` and not `same`, `original`, `data`; value non-empty; else `'x' is not a face name (letters, digits, _ and -; not same, original, data)` (mapcheck).
-A value is `data:<path>` (a data root, see 5), an absolute path (`/`, `\`, `X:`), or a path relative to the map's folder (`resolveFace`, `:408-420`). Names are case-insensitive. **A repeated name silently
-replaces the earlier one** (mapcheck: no warning).
+A value is `data:<path>` (a data root, see 5), an absolute path (`/`, `\`, `X:`), or a path relative to the map's folder (`resolveFace`, `:408-420`). Names are case-insensitive. A name repeated in **one**
+section warns `'x' repeats a face name of this section; the later line wins` (`:602-604`); a qualified section (`[fonts:clut8]`) replacing a name is silent, that is its purpose (P8, test `test_repeatedFaceName`).
 
-### `[font]` and `[font.N]` (`parseScope`, `:262-367`; per id `compileIdPlan`, `id_plan.cpp:80-132`)
+### `[font]` and `[font.N]` (`parseScope`, `:262-367`; per id `compileIdPlan`, `id_plan.cpp:80-140`)
 
 | Key | Values | Default | Effect (checked) |
 |---|---|---|---|
-| `face` | chain: names of `[fonts]` or file values, `,`-separated; `same`, `original` | none | faces tried in order per character; `original` = the game's own glyph, nothing after it is read (`entries after 'original' are ignored`); `same` = the enclosing chain (`[font]`'s) at that place, once (`'same' twice`); unknown name -> `unknown face name 'x'` (`:232-258`). `[font.N] face` is added **after** `[font]`'s only through `same`; otherwise it replaces it (`id_plan.cpp:102-106`). No face at all for an id: `font N: no face= names a face` (run `Lnoface`) |
-| `size` | 4..255 | 0 (face's own) | the chain is scaled by `size / tallest cell`, a fraction with numerator and denominator 1..16 (`font_set.cpp:160-170`); else `font N: size=S cannot scale T px cells (num and den 1..16)`; outside 4..255 -> `size 'x' is not 4..255`. Run `A8 A16 A24 A32` on a 16 px face: half, same, 1.5x, 2x; `A7` (7/16) works, 7 on a 24 px face warns (`spec-lb1-A*.png`, `spec-kq1-Tsize7`) |
-| `shift` | -32..32 | 0 | hi-res px added to the baseline (`font_set.cpp:264`); the SCI line centres the face's line first, `shift` moves it (`sci/graphics/hirestext.cpp:200-203`). Run `Cshp`/`Cshm`: down/up; `40` -> `shift '40' is not -32..32`, ignored |
-| `cell` | `game glyph` | game | **parsed and merged, never read** (section 7) |
-| `align` | `game cell font` | game | **parsed and merged, never read** (section 7) |
-| `missing` | `u+XXXX`, `0xXXXX`, `off` | off | a character no face of the chain has is drawn as this code point **when a face of the chain has it** (`font_set.cpp:214-218`); else nothing, and its advance is 0. Run `Fmiss` (MUNJO24 has U+25A1): boxes; `Fnomiss`/`Fnone`: the characters vanish (also spaces); `u+110000` -> `missing 'x' is not a code point or off` |
-| `advance` | `font game cell` | font | width of a character: `font` the face's, `cell` the chain's widest cell, `game`: **see section 7** (`font_set.cpp:222-235`). Run `Dadvcell`: wide gaps; `Dadvgame` = default |
+| `face` | chain: names of `[fonts]` or file values, `,`-separated; `same`, `original` | none | faces tried in order per character; `original` = the game's own glyph, nothing after it is read (`entries after 'original' are ignored`); `same` = the enclosing chain (`[font]`'s) at that place, once (`'same' twice`); unknown name -> `unknown face name 'x'` (`:232-258`). `[font.N] face` is added **after** `[font]`'s only through `same`; otherwise it replaces it (`id_plan.cpp:102-106`). No face at all for an id: `font N: no face= names a face` (run `Lnoface`). A face twice in an id's chain (written so, through `same`, or two names of one file) warns `font N: face x is in the chain twice; the second is never used` (`a range chain` for a range's chain; `id_plan.cpp:126-136`) |
+| `size` | 4..255 | 0 (face's own) | text px of the chain's tallest cell: the chain is scaled by `size x m / tallest cell` (m = 2 at `scale=1` in SCI, else 1), a fraction with numerator and denominator 1..16 (`chainFactor`, `placement.cpp`; `font_set.cpp:171-175`); else `font N: size=S cannot scale T px cells (num and den 1..16)`; outside 4..255 -> `size 'x' is not 4..255`. Run `A8 A16 A24 A32` on a 16 px face: half, same, 1.5x, 2x; `A7` (7/16) works, 7 on a 24 px face warns (`spec-lb1-A*.png`, `spec-kq1-Tsize7`) |
+| `shift` | -32..32 | 0 | hi-res px added to the baseline after `align=` (`font_set.cpp:285`; `sci/graphics/hirestext.cpp:246`). Run `Cshp`/`Cshm`: down/up; `40` -> `shift '40' is not -32..32`, ignored |
+| `cell` | `game glyph` | **glyph** (P8; what every engine drew before) | which box wins when the face's line and the engine's cell differ. `glyph`: the glyph is kept whole: SCI grows the line to `max(game, ceil(line / 2))` (with `align=game` also the game baseline plus the descent; `sci/graphics/hirestext.cpp:206-214`); AGI (16x16) and SCUMM S2 (2 x the charset's korean.fnt height) cannot grow their cell: a chain whose **ascent** is taller than the cell (or, AGI, whose widest cell is wider than 16) is scaled down to the largest fraction whose line fits (`needsFit`/`fitFactor`, `placement.cpp`; `font_set.cpp:176-191`; debug note `font N: a WxH px face line is scaled by p/q to fit the engine's 16x16 cell (cell=glyph)` (SCUMM: `... N px cell`)); a chain that only overhangs with its descent keeps its size (the shipped SCUMM maps: unchanged). `game`: the engine's cell is kept and the face is cut to it (SCI: the game font's line height, ink cut to its rows; AGI/SCUMM: as before P8). Runs: `A24` (MARUS24A in AGI: fitted, whole) vs `A24game` (cut, the old fragments); `M24`/`M24game` the same in MI1; `K32` (SCI box grows) vs `Kcellgame` (12-row pitch, cut) (`mapkeys-agi-status.png`, `mapkeys-scumm-credits.png`, `mapkeys-Kcellgame-new-1.png`) |
+| `align` | `game cell font` | **cell** (P8; what every engine drew before) | where the face's baseline goes in the cell (`baseline`, `placement.cpp`), then `shift`: `cell` the face's line centred (C division; SCUMM keeps its clamp at the box top); `font` the line top on the cell top; `game` the game font's baseline: the row under the ink of `H I E X Z 0` (most common), x 2 (SCI `GfxFont::getInkBottom`, AGI's 8x8 font `setGameFont`, SCUMM the charset's glyphs with their y offsets); unknown: centred. With `cell=glyph` the glyph stays inside the cell (SCI: a baseline above the ascent moves down to it; AGI/SCUMM `keepInside`). Runs `A12font`/`A12game`, `M12font`/`M12game`, `Kalignfont`/`Kaligngame` (`mapkeys-agi-status.png`, `mapkeys-sci-status.png`). Shipped maps with `align=game`: the `[font:clut8]` sections of the SCI packs (LB2, QFG1/QFG1EGA, QFG2, PQ2, LSL2, SQ4, Camelot, LSL1 font 19) and the bare `[font]` of their `hiresbit.map`: on CLUT8 their faces now sit on the game font's baseline (the RGB defaults are unchanged) |
+| `missing` | `u+XXXX`, `0xXXXX`, `off` | off | a character no face of the chain has is drawn as this code point **when a face of the chain has it** (`font_set.cpp:234-239`); else nothing, and its advance is 0. Run `Fmiss` (MUNJO24 has U+25A1): boxes; `Fnomiss`/`Fnone`: the characters vanish (also spaces); `u+110000` -> `missing 'x' is not a code point or off` |
+| `advance` | `font game cell` | font | `font` the face's, `cell` the chain's widest cell, `game` the game font's own advance of the character where the game font has a glyph for it, else the face's (`font_set.cpp:241-259`; `HiResOriginalFont::getAdvance` -1 = no glyph). SCI: the pen's travel (layout and line breaking follow; `SciGameFontMetrics`, `sci/graphics/hirestext.cpp:185-188`, `:234`; run `Kadvgame`: `0 of 158` in the game font's widths, `mapkeys-sci-status.png`). AGI and SCUMM keep the game's pen (fixed grid, upstream layout): the key sets the width the glyph is centred in, `game` = the whole cell, i.e. the glyph at the pen (runs `A12adv`, `M12adv`). Run `Dadvcell`: wide gaps |
 | `range.<spec>` | `original`, `same`, or a face chain | - | a different chain for a span of code points (below) |
 | `advance.<spec>` | `font game cell` | - | advance mode for a span |
 | `pixel`, `mirror`, `origin`, `origin.x` | - | - | removed -> `'k' was removed in map version 3; delete it`; `colour`, anything else -> `unknown key 'k'` |
@@ -84,11 +86,11 @@ Runs: `Eorig` (`range.basic-latin=original`): punctuation in the game's tiny gly
 
 `range.<spec>=` value forms: `original` (the game's glyph); `same` (the id chain); a chain, optionally ending in `original`; `same` inside a chain expands in place (`expand`, `id_plan.cpp:38-58`).
 
-### `[load]` and `[preload]` (`:606-637`)
+### `[load]` and `[preload]` (`:611-642`)
 
-`[load] face=auto|whole|stream`: how the file is held (`font_set.cpp:56-66`); `lazy` -> `load 'lazy' is not auto, whole or stream`; a name `[fonts]` lacks -> `[load] names 'x', which [fonts] does not`. Without a rule: whole if the file is at most
+`[load] face=auto|whole|stream`: how the file is held (`font_set.cpp:58-65`); `lazy` -> `load 'lazy' is not auto, whole or stream`; a name `[fonts]` lacks -> `[load] names 'x', which [fonts] does not`. Without a rule: whole if the file is at most
 `hires_text_whole_kb` KB (default 256; DOS registers 64, `backends/platform/dos/dos.cpp:238`), else streamed (1 KB blocks, 64 slots, `svfface.h:56-58`). No visible difference between whole and stream in runs `Jload Jstream Rwhole`.
-`[preload] face=file.hot`: for a **streamed** face, the characters of the list (one UTF-8 text, lines starting `#` are comments, at most 64 KB and 64 glyphs, BOM ok) are read once when the face loads (`font_set.cpp:79-130`);
+`[preload] face=file.hot`: for a **streamed** face, the characters of the list (one UTF-8 text, lines starting `#` are comments, at most 64 KB and 64 glyphs, BOM ok) are read once when the face loads (`font_set.cpp:80-129`);
 a missing list -> `preload NAME (path): not found` (run `Jpre`, shown as `Hi-res text, font 0: ...`).
 
 ## 4. Settings (`hires_options.cpp:49-110`, read once per engine start; `HiResOptions` defaults `:28`)
@@ -96,55 +98,57 @@ a missing list -> `preload NAME (path): not found` (run `Jpre`, shown as `Hi-res
 | Setting | Values | Default | Effect |
 |---|---|---|---|
 | `hires_text` | true/false/on/off | true | false: no hi-res text, `Hi-res text: off (hires_text=false ...)` |
-| `hires_text_map` | a file name | unset | an explicit map (relative = the game folder, `ko/` first; `data:...`, absolute): it **replaces** the pick; not found -> `hires_text_map X: not found`, does not load -> `... does not load` + the warnings; empty -> no map. Its faces are **not** checked for existence (next) |
+| `hires_text_map` | a file name | unset | an explicit map (relative = the game folder, `ko/` first; `data:...`, absolute): it **replaces** the pick; not found -> `hires_text_map X: not found`, does not load -> `... does not load` + the warnings, a font value with no face on disk -> `hires_text_map X: face Y is missing` (`map_pick.cpp:93-99`, the same check as the pick); then the engine's map; empty -> no map |
 | `hires_text_font` | `auto svf bitmap ttf` | auto | order of maps: the named kind first, then svf, bitmap (`hiResFontOrder`, `:139-149`); `HIRESVF.MAP`, `HIRESBIT.MAP`; `ttf` -> note `hires_text_font=ttf: this build draws no TrueType hi-res text` (**`HIRESTTF.MAP` is never read**, section 7); a bad value -> `hires_text_font 'x' is not auto, svf, bitmap or ttf; ignoring it` |
-| `hires_text_scale` | auto 1 2 | auto | **no effect** (section 7); bad value warns |
+| `hires_text_scale` | auto 1 2 | auto | beats `[render] scale` (see there); bad value warns |
 | `hires_text_blend` | auto on off | auto | beats `[render] blend` |
 | `render_target` | auto clut8 rgb565 rgb555 rgb888 | auto | beats `[render] target`; see below |
 | `hangul_break` | word any | word | beats `[layout] hangul` |
-| `hires_text_log` | bool | false | AGI and SCUMM log each character a chain lacks once (`agi/hirestext.cpp:135`); SCI ignores it |
+| `hires_text_log` | bool | false | AGI and SCUMM log each character a chain lacks once (`agi/hirestext.cpp:174`); SCI ignores it |
 | `hires_text_whole_kb` | 0..16384 | 256 (DOS 64) | whole-or-stream limit; 0 streams everything |
 
 Bad values of any setting: `key 'v' is not <allowed>; ignoring it` (run `Rbad`: all four warned, defaults kept, `spec-lb1-Rbad.png` = default).
 
-Map pick (`pickHiResMap`, `map_pick.cpp:60-120`): hires_text off -> none; `hires_text_map` set -> that map only; else for each kind in order: the map in the language folder (`ko/`) first, then the game folder (`findGameMapFile`, `hires_files.cpp:115-126`);
+Map pick (`pickHiResMap`, `map_pick.cpp:69-130`): hires_text off -> none; `hires_text_map` set -> that map only; else for each kind in order: the map in the language folder (`ko/`) first, then the game folder (`findGameMapFile`, `hires_files.cpp:115-126`);
 missing -> `svf map HIRESVF.MAP: not in the game folder`; does not load -> `... does not load: NAME:1: ...`; **all faces of `[font]` or one `[font.N]` value missing** -> `... face X is missing` and the next kind (a value is available if any of its faces exists, an `original`/`same`-only value always);
 none works -> the engine map `data:hires_text/maps/korean-default.map` (one 16 px NEODG16A face, `missing=u+25a1`; `Hi-res text: using data:hires_text/maps/korean-default.map`; the same constant in SCI, SCUMM, AGI).
 If a map loads but **some** faces of a chain are missing, the map is kept and each missing face warns `Hi-res text, font N: face x (data:F.SVF): not found` once, the chain continues with the rest (run: KQ1 with two faces renamed).
 
 Render target (`resolveRenderTarget`, `hires_options.cpp:209-240`): wanted = the setting, else `[render] target`. `auto`: CLUT8 if no face of the map has coverage (2 bpp or 8 bpp) or blend is `off`; else the first the backend offers of
 **rgb888, rgb565, rgb555**. An explicit target the backend does not offer -> `render_target X is not offered by this backend; using Y` (native SDL surface: rgb888 -> rgb565, run `Rrgb888`; rgb555 is `ARGB1555`, run `Rrgb555` = rgb565 pixels). On an RGB target a map still
-works with 1 bpp faces (drawn hard); on CLUT8 an AA face is stamped at coverage >= 128 and the engine warns once `an anti-aliased face on a CLUT8 screen is stamped ...; give the map a [font:clut8] section with a 1 bpp face` (run `Hblendoff`, `Rblend`).
+works with 1 bpp faces (drawn hard); on CLUT8 an AA face is stamped at coverage >= 128 and the engine warns once **per font id** (SCI) / charset (SCUMM) `Hi-res text, font N: an anti-aliased face on a CLUT8 screen is stamped ...; give the map a [font:clut8] section with a 1 bpp face` (`sci/graphics/hirestext.cpp:166-176`, `scumm/hires_text.cpp:156-166`; AGI has one font: once) (run `Hblendoff`, `Rblend`).
 The text follows a less capable screen (`setScreenFormat`), a CLUT8 text stays CLUT8 on an RGB screen.
 
 ## 5. Faces and where they are
 
 - `data:X` is looked up in `extrapath` (transient, active domain, application), then `DATA_PATH`, then SearchMan, i.e. also in the game folders (`HiResDiskFiles::locate`, `hires_files.cpp:87-100`). `..`, drive letters, backslash components and absolute paths after `data:` are refused (`isSafeDataPath`, `:57`). A plain value is relative to the map's folder.
-- A face is an SVF **v3** file. Open outcomes (`font_set.cpp:48-75`): `face N (key): not found`; `not an SVF v3 face (error E)` (a v2 file gives this); `status 0x.., some glyphs may not draw`. SVF v2 is not read anywhere; `tools/svf2to3.py` converts.
+- A face is an SVF **v3** file. Open outcomes (`font_set.cpp:46-78`): `face N (key): not found`; `not an SVF v3 face (error E)` (a v2 file gives this); `status 0x.., some glyphs may not draw`. SVF v2 is not read anywhere; `tools/svf2to3.py` converts.
 - Face kinds, all run on SCI: jamo set 1 bpp (`neo` NEODG16A), AA jamo set (`plb` PAPLB16A), precomposed 1 bpp (`neo16` NEODG16, streamed above the limit), precomposed AA (`ngot` NGOTB16) (`spec-lb1-D0/Iprec/Iaaprec`): all draw, no warnings.
 - The engine's own face: `data:hires_text/NEODG16A.SVF` (OFL, `dists/engine-data/hires_text`); DOS stages it as `DATA\HIRES_TE\NEODG16A.SVF`.
 
 ## 6. What each engine does with a plan
 
-- **SCI** (`engines/sci/graphics/hirestext.cpp`): the plane is 2x the game (`kScale = 2`); a character is the game's own glyph if the chain routes to `original`/no face or it is below U+0020 (`isOriginal`, `:186`); the advance is `ceil(face advance / 2)`; the line height is
-  `max(game height, ceil((ascent + descent) / 2))` (`:179-183`), so a bigger `size` makes bigger boxes and line gaps (run `A32`: lines overlap the picture when the game's rectangle is fixed).
-- **AGI**: one 16x16 cell per character, the face centred horizontally (`(16 - advance)/2`) and vertically, clipped to the cell (`agi/hirestext.cpp:126-142`): a face taller than 16 px (`size=24`, MARUS24A) is cut (runs `Ag2`, `Ag3`: fragments), an AA face is cut at coverage 128 with the warning above. Use 16 px faces.
-- **SCUMM** (S2, v4-v6 DOS only): `Hi-res text: on, 2x` / `off (SCUMM v4-v6 only)` / `off (not a DOS game)` (`engines/scumm/hires_hooks.cpp:50`); `[font.N]` is the charset id; one-byte characters are the game's own glyphs unless a range rule routes them to a face
-  (`p6b` doc). Native runs need `platform=pc`.
+- **SCI** (`engines/sci/graphics/hirestext.cpp`): the plane is 2x the game (`kScale = 2`); a character is the game's own glyph if the chain routes to `original`/no face or it is below U+0020 (`isOriginal`, `:226`); the advance is `ceil(advance / 2)`
+  of the `advance=` rule (`:234`); the line height is the game font's with `cell=game`, else `max(game height, ceil(face line / 2))` (with `align=game` the game baseline plus the descent; `:206-214`), so a bigger `size` makes bigger boxes and line gaps (run `A32`:
+  lines overlap the picture when the game's rectangle is fixed); the baseline per `align=` (`:246`), `cell=game` cuts the ink to the line's rows (`:248-252`). A debug line (`--debugflags=Korean -d1`) gives each font's line, face line and baseline.
+- **AGI**: one 16x16 cell per character on a fixed grid; the face centred horizontally in the `advance=` width (`(16 - advance)/2`, `agi/hirestext.cpp:166`), placed vertically by `align=` and clipped to the cell (`:167-171`); with `cell=glyph` (default) a chain whose ascent or widest cell is over 16 px was scaled down at setup (`:100`; run `A24`: MARUS24A whole; `cell=game` gives the old fragments, `A24game`, as runs `Ag2`, `Ag3` did before P8); an AA face is cut at coverage 128 with the warning above.
+- **SCUMM** (S2, v4-v6 DOS only): `Hi-res text: on, 2x` / `off (SCUMM v4-v6 only)` / `off (not a DOS game)` (`engines/scumm/hires_hooks.cpp:66`); `[font.N]` is the charset id; one-byte characters are the game's own glyphs unless a range rule routes them to a face
+  (`p6b` doc). The layout (pen, line) is upstream's; the face is placed in the 2x box of the 1x cell (`placeGlyph` and `align=`, `hires_text.cpp:235-245`); `cell=glyph` fits a chain whose ascent is over 2 x the charset's korean.fnt height (`setCellHeight`, `hires_hooks.cpp:290`). Native runs need `platform=pc`.
 
 ## 7. Findings: the code does not do what the spec says
 
-Each was checked by grep of every consumer and by a run (pixel difference of a map with the key against the same map without it, noise floor about 1,700-2,200 px from the animated cursor; effects are 8,000-17,000 px).
+Checked by grep of every consumer and by a run (pixel difference of a map with the key against the same map without it, noise floor about 1,700-2,200 px from the animated cursor; effects are 8,000-17,000 px).
+Findings 1-3 and 5-7 were **fixed by P8** (branch `ko/map-keys`, `docs/korean/plans/P8-map-keys.md`); the text before the fix is in git history (`b61c5c31979`).
 
-1. **`cell=` and `align=` have no effect.** They are parsed (`font_map.cpp:282-299`) and copied into `HiResIdPlan` (`id_plan.cpp:96-97`); no engine or `font_set.cpp` reads `plan.cell` or `plan.align` (`grep -rn "\.align\|\.cell\b"` finds only the definitions; `font_map.h:46` documents them). Runs `Bcell` (`cell=glyph align=cell`), `Balign` (`align=font`) = `B0`
-   within noise (1,900 / 1,684 px against a noise of 1,700). Shipped maps carry `cell=glyph align=cell shift=0` on most SCI ids: harmless, but the clipping/centring of 18-24 px faces in a 16 px cell that the keys were designed for is done by the engines (SCI: the plane and `_height`; AGI: the 16x16 clip), not by the map.
-2. **`[render] scale=` and `hires_text_scale` have no effect.** `resolveScale()` (`hires_options.cpp:249`) is only called by its test (`test/graphics/hires_text_hires_options.h:344`); SCI and SCUMM use the constants `SciHiResText::kScale = 2`, `HiResS2::kScale = 2`, AGI 1. Run `Rscale` (`hires_text_scale=1`) = default within noise.
-3. **`advance=game` and `advance.<span>=game` fall back to the face's advance.** `HiResFontSet::getAdvance(cp, original)` honours `game` only when an `original` font object is passed (`font_set.cpp:226-229`); SCI (`hirestext.cpp:192`), SCUMM (`hires_text.cpp:199`) and AGI (`hirestext.cpp:129`) call it without one, and `HiResFontMetrics`, the class that passes it, has no user. Run `Dadvgame` = default within noise. Several shipped maps say `advance.basic-latin=game`.
-4. **TrueType maps are never used.** `hiResFontKindBuilt` is true only for svf and bitmap (`hires_options.cpp:135`); `hires_text_font=ttf` only adds the note; `HIRESTTF.MAP` is never opened, although this build has `USE_FREETYPE2` and DESIGN 5.2 plans `SVF -> BIT -> TTF`. No `TtfGlyphSource` exists in `graphics/hires_text/`. So no TTF path could be exercised.
-5. **An explicit `hires_text_map` skips the "face is missing" check** (`map_pick.cpp:42-58` returns after loading; the check is only in the auto branch `:104-113`): a map whose every face is missing loads and draws nothing of its own faces (the id then has no chain: `font N: no face= names a face` or the original font) instead of falling back to the next kind (code reading only: not run).
-6. **Silent duplicates**: a repeated `[fonts]` name, and repeated faces in a chain, give no warning (mapcheck).
-7. **The 8-bit AA warning is a one-shot per engine** (`_coverageWarnings`), so a map with several AA ids names only the first.
+1. *(fixed)* `cell=` and `align=` had no effect. Now read by all three engines (section 3, section 6); defaults `glyph`/`cell`, which is what the engines drew before.
+2. *(fixed)* `[render] scale=` and `hires_text_scale` had no effect. `resolveScale()` is called by SCI (honoured), AGI and SCUMM (2 only, `scale=1` warns once).
+3. *(fixed)* `advance=game` fell back to the face's advance. The engines pass their game font's metrics (`SciGameFontMetrics`; AGI the 16 px cell; SCUMM the box width); the face's advance is taken only where the game font has no glyph.
+4. **TrueType maps are never used.** `hiResFontKindBuilt` is true only for svf and bitmap (`hires_options.cpp:135`); `hires_text_font=ttf` only adds the note; `HIRESTTF.MAP` is never opened, although this build has `USE_FREETYPE2` and DESIGN 5.2 plans `SVF -> BIT -> TTF`. No `TtfGlyphSource` exists in `graphics/hires_text/`. So no TTF path could be exercised. (Since P8 an explicit `hires_text_map=HIRESTTF.MAP` whose TTF faces are not on disk falls back to the engine's map, finding 5.)
+5. *(fixed)* An explicit `hires_text_map` skipped the "face is missing" check; it is now refused like a picked map (`map_pick.cpp:93-99`) and the engine uses its own map.
+6. *(fixed)* Silent duplicates: a `[fonts]` name repeated in one section and a face repeated in a chain now warn (section 3).
+7. *(fixed)* The 8-bit AA warning was a one-shot per engine; it now names each font id (SCI) / charset (SCUMM) once.
 8. SCUMM one-byte glyph rule: MI1 credits (the `...` before a line, run `MIA` with `range.u+005e=original`, `MIB` without) are identical, so the rule's effect could not be shown on a frame; Indy 4 colons/`shift=` were not reached natively (only the title frames), see the DOS run of round 16.
+   `align=game` (P8) is the map-side tool for punctuation from a face sitting on the charset's baseline; not run on Indy 4 natively either.
 
 ## 8. Table: feature -> checked how -> result
 
@@ -155,9 +159,9 @@ Each was checked by grep of every consumer and by a run (pixel difference of a m
 | merge order S, S:t, S:e, S:e:t | code + `Gq`, `Kq`, `Ag2` runs | as written |
 | size arithmetic | run A7/A8/A16/A24/A32, KQ1 `Tsize*` | 7/16 ok; 7/24 warns; scaled advances and heights |
 | shift | run | moves the face; out of range ignored with warning |
-| cell, align | run | **no effect** (finding 1) |
-| scale (map and setting) | run | **no effect** (finding 2) |
-| advance font / cell | run | works; `game`: **falls back** (finding 3) |
+| cell, align | P8 units (`hires_text_placement.h`, engine suites) + runs `K32 Kcellgame Kalignfont Kaligngame A24 A24game A12font A12game M24 M24game M12font M12game` | as written (section 3); defaults unchanged (P8 golden dump and frame diffs) |
+| scale (map and setting) | P8 units + runs `Kscale1 Ascale1 Mscale1` | SCI 2x glyphs; AGI/SCUMM warn, unchanged |
+| advance font / cell / game | run; P8 `Kadvgame A12adv M12adv` | works; `game`: the game font's widths (SCI layout follows) |
 | range original / same / chain, Latin and punctuation | run `Eorig Esame Echain` | as written |
 | missing | run `Fmiss Fnomiss Fnone` | as written (needs a face with U+25A1) |
 | `[font:clut8]` / `[font:rgb]`, render targets | run `Gq Rclut8 Rrgb565 Rrgb555 Rrgb888` | as written; rgb888 not offered by SDL surface |
@@ -168,5 +172,5 @@ Each was checked by grep of every consumer and by a run (pixel difference of a m
 | `hires_text_font` svf/bitmap/ttf/bogus, face missing, map missing/invalid, default map | run KQ1 variants + `Lbadver`, `Lnoface` | as written; ttf **not built** (finding 4) |
 | whole_kb | run `Rwhole`, DOS README | no visible change; memory effect on DOS only |
 | SCUMM one-byte glyph rule, Indy 4 shift needs | run MI1 `MIA/MIB/MIC` | no distinguishing frame (finding 8) |
-| cell/glyph clipping of 18-24 px faces | run SCI KQ1 `Tsize*` (boxes grow, no clipping), AGI `Ag2/Ag3` | SCI not clipped; AGI clipped to its 16x16 stencil |
+| cell/glyph clipping of 18-24 px faces | run SCI KQ1 `Tsize*` (boxes grow, no clipping), AGI `Ag2/Ag3`; P8 `A24`, `M24` | SCI not clipped (`cell=glyph`); AGI/SCUMM fitted with `cell=glyph`, clipped with `cell=game` |
 | all 22 packs natively | run, 3-4 shots each | Korean text reached by every pack except SQ4/LSL2 (English UI frames: their packs translate message resources; SQ4 has no `sci-ko.dat`); no map warning in any log |

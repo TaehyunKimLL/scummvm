@@ -103,6 +103,12 @@ void placeGlyph(const Common::Rect &box, int advance, int ascent, int descent, i
  */
 uint decorationOffsets(int shadowKind, Common::Point *out);
 
+/**
+ * The row under the lowest ink of a SCUMM charset glyph of @p bpp bits a pixel, @p w x @p h, in the bit stream of
+ * drawBitsN() (rows not byte aligned); -1 without ink. Reads no byte past the glyph's bits.
+ */
+int charsetInkBottom(const byte *src, int bpp, int w, int h);
+
 /** 1 bpp rows (most significant bit leftmost, (w + 7) / 8 bytes a row) drawn doubled in @p color, clipped. */
 void drawBits1Doubled(byte *dst, int pitch, int dstW, int dstH, int x2, int y2, const byte *src, int w, int h, byte color);
 /** A SCUMM charset glyph of @p bpp (1, 2, 4, 8) bits a pixel drawn doubled through @p cmap; 0 is transparent; clipped. */

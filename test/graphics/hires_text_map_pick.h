@@ -99,4 +99,30 @@ public:
 		o.enabled = false;
 		TS_ASSERT(!pick(files, o, p, notes));
 	}
+
+	// Gap 5: an explicit hires_text_map is checked for missing faces like a picked one; the engine then uses its own map.
+	void test_namedMapWithAMissingFace() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/GONE.MAP", kGoneMap);
+		files.addText("game/ko/MINE.MAP", kBitMap);
+		Graphics::HiResOptions o;
+		o.mapSet = true;
+		o.map = "gone.map";
+		Graphics::HiResPick p;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(!pick(files, o, p, notes));
+		TS_ASSERT_EQUALS(notes.back(), "hires_text_map gone.map: face ko is missing");
+		// a [font.N] value with no face on disk too; one face of a chain on disk is enough
+		files.addText("game/ko/IDS.MAP", "[map]\nversion=3\n[fonts]\nko=data:fixture/JAMO.SVF\ngone=data:fonts/GONE.SVF\n"
+		                                  "[font]\nface=ko\n[font.3]\nface=gone\n");
+		o.map = "ids.map";
+		TS_ASSERT(!pick(files, o, p, notes));
+		TS_ASSERT_EQUALS(notes.back(), "hires_text_map ids.map: face gone is missing");
+		files.addText("game/ko/HALF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fixture/JAMO.SVF\ngone=data:fonts/GONE.SVF\n"
+		                                   "[font]\nface=gone,ko\n");
+		o.map = "half.map";
+		TS_ASSERT(pick(files, o, p, notes));
+		o.map = "mine.map";
+		TS_ASSERT(pick(files, o, p, notes));
+	}
 };

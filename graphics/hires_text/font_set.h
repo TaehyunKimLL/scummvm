@@ -41,12 +41,30 @@ class SvfChain;
 class SvfFace;
 class TextPlane;
 
-/** The game's own font, for code points a map leaves to it (range.<spec>=original). Hi-res pixels. */
+/**
+ * The game's own font: its metrics (advance=game) and glyphs (code points a map leaves to it, range.<spec>=original).
+ * Hi-res pixels.
+ */
 class HiResOriginalFont {
 public:
 	virtual ~HiResOriginalFont() {}
+	/** The game's advance of @p cp; negative when the game's font has no glyph for it (advance=game then takes the face's). */
 	virtual int getAdvance(uint32 cp) const = 0;
-	virtual void drawChar(uint32 cp, int x, int yBaseline) const = 0;
+	virtual void drawChar(uint32 cp, int x, int yBaseline) const {}
+};
+
+/** How an engine draws a font set (docs/korean/plans/P8-map-keys.md). */
+struct HiResBuildParams {
+	HiResBuildParams() : multiplier(1), fitLine(0), fitWidth(0) {}
+	/** Plane px per face px: 1 at scale=2, 2 at scale=1 (the face drawn pixel-doubled). */
+	int multiplier;
+	/**
+	 * cell=glyph in a cell the engine cannot grow: a chain whose ascent is taller than this is scaled down until its line
+	 * fits (HiResPlacement::needsFit(); 0: never).
+	 */
+	int fitLine;
+	/** ... or whose widest cell is wider than this (0: no limit). */
+	int fitWidth;
 };
 
 /**
@@ -88,10 +106,14 @@ public:
 	 * Opens @p plan's chains through @p faces (replacing any chains the set held). The faces belong to @p faces, which
 	 * must outlive the set. False when the id chain has no face that opens and is not original.
 	 */
-	bool build(const HiResIdPlan &plan, const HiResMap &map, HiResFaceCache &faces, Common::Array<Common::String> &warnings);
+	bool build(const HiResIdPlan &plan, const HiResMap &map, HiResFaceCache &faces, Common::Array<Common::String> &warnings,
+	           const HiResBuildParams &params = HiResBuildParams());
+	/** What build() did that a user may want to know but that is not wrong (a chain fitted to the cell); once per set. */
+	const Common::Array<Common::String> &getNotes() const { return _notes; }
 	/** Adds a chain (tests, callers with faces of their own); the set deletes it with DisposeAfterUse::YES. */
 	void addChain(SvfChain *chain, bool original, DisposeAfterUse::Flag dispose);
 	void setRules(const HiResIdPlan &plan) { _plan = plan; }
+	const HiResIdPlan &getPlan() const { return _plan; }
 
 	uint getChainCount() const { return _chains.size(); }
 	SvfChain *getChain(uint i) const { return _chains[i]; }
@@ -123,6 +145,7 @@ private:
 	Common::Array<SvfChain *> _chains;
 	Common::Array<bool> _original;
 	Common::Array<DisposeAfterUse::Flag> _dispose;
+	Common::Array<Common::String> _notes;
 };
 
 /** TextLayout's metrics over a font set: advances in hi-res pixels. */

@@ -150,6 +150,18 @@ void drawBitsNDoubled(byte *dst, int pitch, int dstW, int dstH, int x2, int y2, 
 	}
 }
 
+int charsetInkBottom(const byte *src, int bpp, int w, int h) {
+	if (bpp != 1 && bpp != 2 && bpp != 4 && bpp != 8)
+		return -1;
+	int bottom = -1;
+	for (int i = 0; i < w * h; ++i) {
+		const int bit = i * bpp;
+		if ((src[bit >> 3] >> (8 - bpp - (bit & 7))) & ((1 << bpp) - 1))
+			bottom = i / w + 1;
+	}
+	return bottom;
+}
+
 void GlyphLayer::reset(const Common::Rect &a) {
 	area = a;
 	const uint n = (uint)MAX<int>(0, a.width()) * (uint)MAX<int>(0, a.height());

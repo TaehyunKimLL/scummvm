@@ -39,7 +39,15 @@ const char kFixtureMap[] =
 	"[font.2]\nsize=32\n"
 	"[font.3]\nsize=24\n"
 	"[font.4]\nface=jamo\nrange.basic-latin=original\n"
-	"[font.5]\nface=jamo\nmissing=u+25a1\nadvance=cell\nadvance.basic-latin=game\n";
+	"[font.5]\nface=jamo\nmissing=u+25a1\nadvance=cell\nadvance.basic-latin=game\n"
+	"[font.6]\nsize=24\ncell=game\n"
+	"[font.7]\nface=marks,jamo\nadvance=game\n";
+
+// A game font that has glyphs below U+0080 only (an SCI font): -1 for the rest.
+class LatinOriginal : public Graphics::HiResOriginalFont {
+public:
+	int getAdvance(uint32 cp) const override { return cp < 0x80 ? 6 : -1; }
+};
 
 // Records what the game's own font is asked to draw.
 class FakeOriginal : public Graphics::HiResOriginalFont {
@@ -70,14 +78,15 @@ class HiResTextFontSetTestSuite : public CxxTest::TestSuite {
 		return true;
 	}
 
-	bool loadSet(HiResTest::MemoryFiles &files, Graphics::HiResFaceCache &cache, int id, Graphics::HiResFontSet &set) {
+	bool loadSet(HiResTest::MemoryFiles &files, Graphics::HiResFaceCache &cache, int id, Graphics::HiResFontSet &set,
+	             const Graphics::HiResBuildParams &params = Graphics::HiResBuildParams()) {
 		Common::MemoryReadStream s((const byte *)kFixtureMap, strlen(kFixtureMap));
 		Graphics::HiResMap map;
 		if (!Graphics::HiResFontMap::load(s, "FIXTURE.MAP", Common::Path("game"), Graphics::HiResMapQualifiers(), map))
 			return false;
 		Common::Array<Common::String> w;
 		const Graphics::HiResIdPlan plan = Graphics::compileIdPlan(map, id, w);
-		return set.build(plan, map, cache, w) && w.empty();
+		return set.build(plan, map, cache, w, params) && w.empty();
 	}
 
 public:
@@ -275,5 +284,70 @@ public:
 		Graphics::HiResFontSet bigSet;
 		TS_ASSERT_EQUALS(readsAfterBuild(preloadMap(true), bigFiles, bigCache, bigSet, w), plain);
 		TS_ASSERT(w.empty());
+	}
+
+	static Common::String factor(const Graphics::HiResFontSet &set) {
+		Common::String s;
+		for (uint i = 0; i < set.getChainCount(); ++i)
+			s += Common::String::format("%u/%u ", set.getChain(i)->getScaleNum(), set.getChain(i)->getScaleDen());
+		return s;
+	}
+
+	// P8 scale=: the face multiplier multiplies size= (scale=1: a 16 px face is drawn 2/1); fit only where asked and with
+	// cell=glyph.
+	void test_multiplierAndFit() {
+		HiResTest::MemoryFiles files;
+		Graphics::HiResFaceCache cache(files);
+		Graphics::HiResBuildParams two;
+		two.multiplier = 2;
+		Graphics::HiResFontSet a, b, c, d, e, f;
+		TS_ASSERT(loadSet(files, cache, 0, a));
+		TS_ASSERT(loadSet(files, cache, 0, b, two));
+		TS_ASSERT_EQUALS(factor(a), "1/1 ");
+		TS_ASSERT_EQUALS(factor(b), "2/1 ");
+		TS_ASSERT_EQUALS(b.getAscent(), 2 * a.getAscent());
+		TS_ASSERT_EQUALS(b.getAdvance(0xD55C), 2 * a.getAdvance(0xD55C));
+		TS_ASSERT(loadSet(files, cache, 3, c, two)); // size=24 on 16 px: 3/2, times 2
+		TS_ASSERT_EQUALS(factor(c), "3/1 ");
+		TS_ASSERT(a.getNotes().empty() && b.getNotes().empty() && c.getNotes().empty());
+		// cell=glyph in a 16 px cell that cannot grow: size=24 comes back to the face's own 16
+		Graphics::HiResBuildParams fit;
+		fit.fitLine = 16;
+		fit.fitWidth = 16;
+		TS_ASSERT(loadSet(files, cache, 3, d, fit));
+		const int ascent0 = a.getAscent(), line0 = a.getAscent() + a.getDescent();
+		TS_ASSERT_LESS_THAN_EQUALS(d.getAscent() + d.getDescent(), 16);
+		TS_ASSERT_LESS_THAN(d.getChain(0)->getScaleNum() * 2, d.getChain(0)->getScaleDen() * 3); // below the wanted 3/2
+		TS_ASSERT_EQUALS(d.getNotes().size(), 1u);
+		TS_ASSERT(d.getNotes()[0].hasPrefix("font 3: a "));
+		TS_ASSERT(d.getNotes()[0].contains("to fit the engine's 16x16 cell (cell=glyph)"));
+		TS_ASSERT_LESS_THAN(16, line0 * 3 / 2); // the fixture chain at 3/2 is taller than 16 (the test means something)
+		TS_ASSERT(ascent0 > 0);
+		// cell=game: kept at 24 (the engine cuts it)
+		TS_ASSERT(loadSet(files, cache, 6, e, fit));
+		TS_ASSERT_EQUALS(factor(e), "3/2 ");
+		TS_ASSERT(e.getNotes().empty());
+		// a cell large enough: nothing to fit
+		fit.fitLine = fit.fitWidth = 64;
+		TS_ASSERT(loadSet(files, cache, 3, f, fit));
+		TS_ASSERT_EQUALS(factor(f), "3/2 ");
+		TS_ASSERT(f.getNotes().empty());
+	}
+
+	// P8 advance=game: the game font's advance where it has a glyph (-1: it has none), else the face's.
+	void test_advanceGameFallsBackToTheFace() {
+		HiResTest::MemoryFiles files;
+		Graphics::HiResFaceCache cache(files);
+		Graphics::HiResFontSet set, plain;
+		TS_ASSERT(loadSet(files, cache, 7, set));
+		TS_ASSERT(loadSet(files, cache, 0, plain));
+		const LatinOriginal latin;
+		TS_ASSERT_EQUALS(set.getAdvance('i', &latin), 6);
+		TS_ASSERT_EQUALS(set.getAdvance(0xD55C, &latin), plain.getAdvance(0xD55C));
+		TS_ASSERT_EQUALS(set.getAdvance('i'), plain.getAdvance('i')); // no game font: the face's
+		TS_ASSERT_EQUALS(set.measure("i\xed\x95\x9c", 4, &latin), 6 + plain.getAdvance(0xD55C));
+		Graphics::HiResFontMetrics metrics(set, &latin);
+		TS_ASSERT_EQUALS(metrics.advance('i'), 6);
+		TS_ASSERT_EQUALS(metrics.advance('\n'), 0);
 	}
 };

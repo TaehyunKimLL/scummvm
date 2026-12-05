@@ -19,6 +19,8 @@
  *
  */
 
+#include "graphics/hires_text/placement.h"
+
 #include "sci/sci.h"
 #include "sci/engine/state.h"
 #include "sci/graphics/screen.h"
@@ -267,6 +269,17 @@ uint8 GfxFontFromResource::getCharWidth(uint32 chr) {
 
 uint8 GfxFontFromResource::getCharHeight(uint32 chr) {
 	return chr < _numChars ? _chars[chr].height : 0;
+}
+
+int GfxFontFromResource::getInkBottom(uint32 chr) {
+	if (chr >= _numChars)
+		return -1;
+	const int pitch = (_chars[chr].width + 7) / 8;
+	const SciSpan<const byte> data = getCharData(chr);
+	if (!data.size())
+		return -1;
+	return Graphics::HiResPlacement::bitmapInkBottom(data.getUnsafeDataAt(0, data.size()), _chars[chr].width,
+	                                                 _chars[chr].height, pitch);
 }
 
 SciSpan<const byte> GfxFontFromResource::getCharData(uint32 chr) {

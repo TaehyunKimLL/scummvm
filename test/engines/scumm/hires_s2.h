@@ -655,4 +655,124 @@ public:
 		TS_ASSERT(t.renderGlyph(0, 0xAC00, Common::Rect(0, 0, 6, 6), Common::Rect(0, 0, 6, 6), 15, -1, 0, small));
 		TS_ASSERT_EQUALS(small.fg.size(), 36u);
 	}
+
+	// --- P8: the map keys in S2 (docs/korean/plans/P8-map-keys.md) ---
+
+	void test_charsetInkBottomReadsTheUnalignedStream() {
+		// 3x4 at 1 bpp: rows 0 and 2 inked, row 3 empty: 0b101 000 010 000 -> 0xA1 0x00 (12 bits)
+		const byte one[] = { 0xA1, 0x00 };
+		TS_ASSERT_EQUALS(charsetInkBottom(one, 1, 3, 4), 3);
+		// 3x2 at 2 bpp, the only ink the last pixel: 00 00 00 / 00 00 11 (bits 10-11) -> 0x00 0x30
+		const byte two[] = { 0x00, 0x30 };
+		TS_ASSERT_EQUALS(charsetInkBottom(two, 2, 3, 2), 2);
+		const byte none[] = { 0x00, 0x00 };
+		TS_ASSERT_EQUALS(charsetInkBottom(none, 1, 4, 4), -1);
+		TS_ASSERT_EQUALS(charsetInkBottom(one, 3, 3, 4), -1); // not a charset depth
+		// every 1 bpp glyph of 5x5 with one pixel: its row + 1
+		for (int p = 0; p < 25; ++p) {
+			byte g[4] = { 0, 0, 0, 0 };
+			g[p >> 3] = (byte)(0x80 >> (p & 7));
+			TS_ASSERT_EQUALS(charsetInkBottom(g, 1, 5, 5), p / 5 + 1);
+		}
+	}
+
+	static const char *keysMap() {
+		return "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n"
+		       "[font]\nface=jamo\n"
+		       "[font.2]\nalign=font\n"
+		       "[font.3]\nalign=game\n"
+		       "[font.4]\nsize=12\nadvance=game\n"
+		       "[font.5]\nsize=32\n"
+		       "[font.6]\nsize=32\ncell=game\n"
+		       "[font.7]\nsize=12\n";
+	}
+
+	// The glyph of @p set at pen @p x, baseline @p baseline in @p area: the model of each key.
+	static bool layerIs(const GlyphLayer &l, const Graphics::HiResFontSet &set, const Common::Rect &area, int x, int baseline) {
+		Graphics::TextPlane ref;
+		ref.create(area.width(), area.height(), 1);
+		set.drawChar(0xAC00, x - area.left, baseline - area.top, ref, 1);
+		for (int y = 0; y < area.height(); ++y)
+			for (int px = 0; px < area.width(); ++px)
+				if (l.fg[y * area.width() + px] != ref.getCoverage(px, y))
+					return false;
+		return true;
+	}
+
+	void test_alignAndAdvanceInTheBox() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", keysMap());
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		const Common::Rect place(100, 40, 124, 64), area(100, 40, 126, 66);
+		const Graphics::HiResFontSet &s0 = *t.getFontSet(0);
+		const int a = s0.getAscent(), d = s0.getDescent();
+		const int x = 100 + (24 - s0.getAdvance(0xAC00)) / 2;
+		GlyphLayer l;
+		TS_ASSERT(t.renderGlyph(0, 0xAC00, place, area, 15, -1, 0, l));
+		TS_ASSERT(layerIs(l, s0, area, x, 40 + (24 - (a + d)) / 2 + a)); // cell (default): centred
+		TS_ASSERT(t.renderGlyph(2, 0xAC00, place, area, 15, -1, 0, l));
+		TS_ASSERT(layerIs(l, *t.getFontSet(2), area, x, 40 + a));          // font: its top on the box's
+		TS_ASSERT(t.renderGlyph(3, 0xAC00, place, area, 15, -1, 0, l, 20));
+		TS_ASSERT(layerIs(l, *t.getFontSet(3), area, x, 40 + 20));         // game: on the charset's baseline
+		TS_ASSERT(t.renderGlyph(3, 0xAC00, place, area, 15, -1, 0, l, 30));
+		TS_ASSERT(layerIs(l, *t.getFontSet(3), area, x, 64 - d));         // past the box: moved up into it (cell=glyph)
+		TS_ASSERT(t.renderGlyph(3, 0xAC00, place, area, 15, -1, 0, l, -1));
+		TS_ASSERT(layerIs(l, *t.getFontSet(3), area, x, 40 + (24 - (a + d)) / 2 + a)); // no baseline: centred
+		// advance=game: the box's width, the glyph at the pen; font: centred by the face's (12 px) advance
+		const Graphics::HiResFontSet &s4 = *t.getFontSet(4), &s7 = *t.getFontSet(7);
+		const int a4 = s4.getAscent(), l4 = s4.getAscent() + s4.getDescent();
+		TS_ASSERT(t.renderGlyph(4, 0xAC00, place, area, 15, -1, 0, l));
+		TS_ASSERT(layerIs(l, s4, area, 100, 40 + (24 - l4) / 2 + a4));
+		TS_ASSERT(t.renderGlyph(7, 0xAC00, place, area, 15, -1, 0, l));
+		TS_ASSERT(layerIs(l, s7, area, 100 + (24 - s7.getAdvance(0xAC00)) / 2, 40 + (24 - l4) / 2 + a4));
+		TS_ASSERT_LESS_THAN(0, (24 - s7.getAdvance(0xAC00)) / 2);
+	}
+
+	// cell=glyph: a chain taller than the charset's cell (setCellHeight, before the set is built) is scaled down; cell=game
+	// keeps it (and the box cuts it).
+	void test_cellGlyphFitsTheCharsetCell() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", keysMap());
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		t.setCellHeight(5, 16);
+		t.setCellHeight(5, 40); // kept from the first call
+		t.setCellHeight(6, 16);
+		const Graphics::HiResFontSet &s5 = *t.getFontSet(5), &s6 = *t.getFontSet(6);
+		TS_ASSERT_LESS_THAN_EQUALS(s5.getAscent() + s5.getDescent(), 16);
+		TS_ASSERT_EQUALS(s5.getNotes().size(), 1u);
+		TS_ASSERT_LESS_THAN(16, s6.getAscent() + s6.getDescent());
+		TS_ASSERT(s6.getNotes().empty());
+		// no cell told: as before (nothing fitted)
+		TS_ASSERT(t.getFontSet(7)->getNotes().empty());
+	}
+
+	void test_scaleOneIsWarnedAndIgnored() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", keysMap());
+		Scumm::ScummHiResText t, u;
+		Common::Array<Common::String> notes;
+		Graphics::HiResOptions o;
+		o.scale = 1;
+		TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		TS_ASSERT_EQUALS(t.scaleWarnings(), 1u);
+		TS_ASSERT(u.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		TS_ASSERT_EQUALS(u.scaleWarnings(), 0u);
+		TS_ASSERT_EQUALS(t.getFontSet(0)->getAscent(), u.getFontSet(0)->getAscent());
+	}
+
+	// gap 7: the anti-aliased-face warning names each charset once.
+	void test_aaOnClut8IsWarnedPerCharset() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[render]\ntarget=clut8\n[fonts]\nng=data:aa/NG16P.SVF\n[font]\nface=ng\n");
+		files.addBytes("data/aa/NG16P.SVF", kSvfAaNG16P, sizeof(kSvfAaNG16P));
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		TS_ASSERT(t.getFontSet(0) && t.getFontSet(1) && t.getFontSet(0));
+		TS_ASSERT_EQUALS(t.coverageWarnings(), 2u);
+	}
 };

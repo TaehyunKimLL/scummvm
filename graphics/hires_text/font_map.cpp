@@ -27,8 +27,8 @@
 namespace Graphics {
 
 HiResFontScope::HiResFontScope()
-	: faceSet(false), size(0), sizeSet(false), shift(0), shiftSet(false), cell(kHiResCellGame), cellSet(false),
-	  align(kHiResAlignGame), alignSet(false), missing(0), missingSet(false), advance(kHiResAdvanceFont), advanceSet(false) {
+	: faceSet(false), size(0), sizeSet(false), shift(0), shiftSet(false), cell(kHiResCellGlyph), cellSet(false),
+	  align(kHiResAlignCell), alignSet(false), missing(0), missingSet(false), advance(kHiResAdvanceFont), advanceSet(false) {
 }
 
 BreakRules HiResLayoutSettings::apply(const BreakRules &rules) const {
@@ -588,6 +588,8 @@ bool load(Common::SeekableReadStream &stream, const Common::String &name, const 
 
 	list = loader.select(sections, "fonts", qualifiers);
 	for (uint i = 0; i < list.size(); ++i) {
+		// A name twice in one section is a mistake; a qualified section ([fonts:clut8]) replacing a name is the point.
+		Common::HashMap<Common::String, bool, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> seen;
 		for (uint k = 0; k < list[i]->keys.size(); ++k) {
 			const Key &kv = list[i]->keys[k];
 			bool valid = !kv.key.empty() && kv.key != "same" && kv.key != "original" && kv.key != "data";
@@ -597,6 +599,9 @@ bool load(Common::SeekableReadStream &stream, const Common::String &name, const 
 				loader.warn(kv.line, "'" + kv.key + "' is not a face name (letters, digits, _ and -; not same, original, data)");
 				continue;
 			}
+			if (seen.contains(kv.key))
+				loader.warn(kv.line, "'" + kv.key + "' repeats a face name of this section; the later line wins");
+			seen[kv.key] = true;
 			HiResFaceRef ref = resolveFace(kv.value, mapDir);
 			ref.name = kv.key;
 			out.faces[kv.key] = ref;
