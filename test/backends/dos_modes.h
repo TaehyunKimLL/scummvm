@@ -198,6 +198,31 @@ public:
 #endif
 	}
 
+	// A junk value of rgb_rendering / palette_mods must not abort (ConfMan.getBool() would), in the launcher or in a game.
+	void test_cap_from_conf_junk_bool_values() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Common::install_null_g_system();
+		Graphics::hiResRegisterPlatformDefaults("dos");
+		bool invalid = false;
+		Common::String v;
+		const char *keys[] = { "rgb_rendering", "palette_mods" };
+		for (int i = 0; i < 2; ++i) {
+			ConfMan.set(keys[i], "maybe", Common::ConfigManager::kApplicationDomain);
+			TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(false, invalid, v), Graphics::kHiResTargetAuto);	// launcher
+			TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);	// junk = not asked
+			ConfMan.set("render_target", "rgb565", Common::ConfigManager::kTransientDomain);
+			TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetRgb565);	// explicit: key unread
+			ConfMan.removeKey("render_target", Common::ConfigManager::kTransientDomain);
+			ConfMan.removeKey(keys[i], Common::ConfigManager::kApplicationDomain);
+		}
+		ConfMan.set("rgb_rendering", "yes", Common::ConfigManager::kApplicationDomain);	// a spelling parseBool accepts
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetAuto);
+		ConfMan.removeKey("rgb_rendering", Common::ConfigManager::kApplicationDomain);
+		ConfMan.registerDefault("render_target", "auto");
+		Common::uninstall_null_g_system();
+#endif
+	}
+
 	void test_render_target_cap_only_while_a_game_runs() {
 		bool invalid = false;
 		TS_ASSERT_EQUALS(DOS::renderTargetCap(false, "clut8", invalid), Graphics::kHiResTargetAuto);	// launcher

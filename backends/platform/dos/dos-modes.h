@@ -132,12 +132,21 @@ inline Graphics::HiResRenderTarget renderTargetCap(bool gameActive, const Common
 	return Graphics::kHiResTargetAuto;
 }
 
-/** renderTargetCap() over ConfMan: render_target (default included), whether it was set, rgb_rendering / palette_mods. */
+/** A ConfMan key as a bool without ever aborting: ConfMan.getBool() error()s on a value that is not a boolean. */
+inline bool confBoolOrFalse(const char *key) {
+	bool b = false;
+	return ConfMan.hasKey(key) && Common::parseBool(ConfMan.get(key), b) && b;
+}
+
+/**
+ * renderTargetCap() over ConfMan: render_target (default included), whether it was set, rgb_rendering / palette_mods.
+ * The two RGB options are read only while a game runs and render_target is not set by the user (all that can matter),
+ * and a value that is not a boolean counts as false instead of aborting.
+ */
 inline Graphics::HiResRenderTarget renderTargetCapFromConf(bool gameActive, bool &invalid, Common::String &value) {
 	value = ConfMan.get("render_target");
 	const bool explicitValue = ConfMan.hasKey("render_target");
-	const bool userRgb = (ConfMan.hasKey("palette_mods") && ConfMan.getBool("palette_mods")) ||
-	                     (ConfMan.hasKey("rgb_rendering") && ConfMan.getBool("rgb_rendering"));
+	const bool userRgb = gameActive && !explicitValue && (confBoolOrFalse("palette_mods") || confBoolOrFalse("rgb_rendering"));
 	return renderTargetCap(gameActive, value, invalid, explicitValue, userRgb);
 }
 
