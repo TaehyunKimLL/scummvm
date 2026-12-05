@@ -384,3 +384,22 @@ conf passed with `-conf` only (machine svga_s3, memsize 32, cputype pentium, cyc
 Checked once with KQ1: it reaches the title at 640x400 RGB565 (`dpmi_free` 20272 KB at 32 MB: not comparable with QEMU's 64 MB / 14848 KB phys_total; compare
 the cost `engine dpmi_free - first-frame dpmi_free` instead). Resume: run `dbxv3.sh` per game (8 in parallel, unique `DISP`), then the cycle (25000/60000), RGB565/CLUT8,
 SQ4/LSL2 target-id and language-folder question, save/load and deep-room items of the round 17 request. Nothing else was run.
+
+# Round 18 (2026-12-05): DOS defaults to CLUT8 (`ko/dos-clut8-default`)
+
+Owner decision: DOS renders on an 8-bit screen with the 1 bpp faces unless told otherwise; other platforms keep `auto`. The DOS backend registers `render_target=clut8`
+(`hiResRegisterPlatformDefaults("dos")`); the packs' HIRESVF.MAP carries the `[font:clut8]` sections, so no setting and no `anti-aliased face on a CLUT8 screen` warning.
+Package: `build-dos.sh sci|scumm|agi|play|stage` (SDL3 `~/work/tmp/p7/sdl3-r10/min`, irqcheck clean), packs `~/work/tmp/maps-v3-run/<game>/v3.pack`, QEMU `-cpu pentium2`, 64 MB
+(`~/work/tmp/d8-job.sh`). No `render_target`/`hires_text_font` setting; first-frame `dpmi_free` KB (same session and QEMU, `render_target=rgb565` on the command line for comparison):
+
+| Game | no setting | mode | `render_target=rgb565` | mode |
+|---|---|---|---|---|
+| KQ1 | 5436 | 640x400 CLUT8 | 4308 | 640x480 RGB565 |
+| LB2 | 3692 | 640x400 CLUT8 | 2580 | 640x480 RGB565 |
+| MI2 | 4060 | 640x400 CLUT8 | 3448 | 640x480 RGB565 |
+| Indy 4 | 3336 | 640x400 CLUT8 | 2620 | 640x480 RGB565 |
+| MI1 | 5064 | 640x400 CLUT8 | - | - |
+| DOTT | 4664 | 640x400 CLUT8 | - | - |
+| LSL1 AGI | 8044 | AGI at 320x200 start (CLUT8) | - | - |
+
+No game logged the CLUT8 coverage warning. Screenshots: `~/work/tmp/ko-screenshots/dos-clut8-<game>-*.png`, `dos-rgb565-<game>-*.png`.
