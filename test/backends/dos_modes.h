@@ -136,6 +136,19 @@ public:
 		TS_ASSERT_EQUALS(DOS::supportedFormats(m, 320, 200, Graphics::kHiResTargetAuto).size(), 1u);
 	}
 
+	// The DOS default (render_target=clut8 registered in ConfMan, which getSupportedFormats() reads) offers CLUT8 alone.
+	void test_dos_default_target_offers_clut8_alone() {
+		bool invalid = false;
+		const Graphics::HiResRenderTarget cap =
+			DOS::renderTargetCap(true, Graphics::hiResPlatformTargetDefault("dos"), invalid);
+		TS_ASSERT(!invalid);
+		TS_ASSERT_EQUALS(cap, Graphics::kHiResTargetClut8);
+		const Graphics::PixelFormat want[] = { Graphics::PixelFormat::createFormatCLUT8() };
+		TS_ASSERT(sameList(DOS::supportedFormats(dosboxX(), 640, 400, cap), want, 1));
+		// Elsewhere (and on DOS with render_target=auto) the caps stay open.
+		TS_ASSERT_EQUALS(DOS::renderTargetCap(true, Graphics::hiResPlatformTargetDefault("sdl"), invalid), Graphics::kHiResTargetAuto);
+	}
+
 	void test_render_target_cap_only_while_a_game_runs() {
 		bool invalid = false;
 		TS_ASSERT_EQUALS(DOS::renderTargetCap(false, "clut8", invalid), Graphics::kHiResTargetAuto);	// launcher

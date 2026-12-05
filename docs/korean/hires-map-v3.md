@@ -102,10 +102,12 @@ a missing list -> `preload NAME (path): not found` (run `Jpre`, shown as `Hi-res
 | `hires_text_font` | `auto svf bitmap ttf` | auto | order of maps: the named kind first, then svf, bitmap (`hiResFontOrder`, `:139-149`); `HIRESVF.MAP`, `HIRESBIT.MAP`; `ttf` -> note `hires_text_font=ttf: this build draws no TrueType hi-res text` (**`HIRESTTF.MAP` is never read**, section 7); a bad value -> `hires_text_font 'x' is not auto, svf, bitmap or ttf; ignoring it` |
 | `hires_text_scale` | auto 1 2 | auto | beats `[render] scale` (see there); bad value warns |
 | `hires_text_blend` | auto on off | auto | beats `[render] blend` |
-| `render_target` | auto clut8 rgb565 rgb555 rgb888 | auto | beats `[render] target`; see below |
+| `render_target` | auto clut8 rgb565 rgb555 rgb888 | auto (**DOS: clut8**) | beats `[render] target`; see below and "Platform defaults" |
 | `hangul_break` | word any | word | beats `[layout] hangul` |
 | `hires_text_log` | bool | false | AGI and SCUMM log each character a chain lacks once (`agi/hirestext.cpp:174`); SCI ignores it |
 | `hires_text_whole_kb` | 0..16384 | 256 (DOS 64) | whole-or-stream limit; 0 streams everything |
+
+Platform defaults (owner 2026-12-05): "DOS default is CLUT8; Windows and other platforms default to RGB565 or 32-bit with AA." The DOS backend registers `render_target=clut8` in ConfMan at start (`hiResRegisterPlatformDefaults("dos")`, `hires_options.cpp`; rows of `hiResBuiltinDefaults`), so with nothing set a DOS build draws on a 640x400 CLUT8 screen and the engine loads the map's `[font:clut8]` sections (the shipped packs carry them in HIRESVF.MAP, so no `anti-aliased face on a CLUT8 screen` warning); every other platform registers nothing and keeps `auto` (rgb888 > rgb565 > rgb555 with the AA faces). Any value the user sets wins on every platform: `render_target=rgb565` on the command line, in the game's INI section or `[scummvm]` (DOS then gets the AA look), `hires_text_font=`, `hires_text_map=`. The DOS default is a ConfMan default, so it also beats a map's `[render] target` (a pack that wants RGB on DOS sets `render_target` in its INI). The lookup `hiResLookupDefault(rules, platform, engine, game, key)` is pure (rows `{platform, engine, game, key, value}`, empty = any, most specific wins) so a defaults file can feed it later.
 
 Bad values of any setting: `key 'v' is not <allowed>; ignoring it` (run `Rbad`: all four warned, defaults kept, `spec-lb1-Rbad.png` = default).
 

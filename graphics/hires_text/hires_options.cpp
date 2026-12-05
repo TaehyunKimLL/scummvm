@@ -47,6 +47,55 @@ bool confManGet(const char *key, Common::String &value, void *) {
 
 } // End of anonymous namespace
 
+namespace {
+const HiResDefaultRule kBuiltinDefaults[] = {
+	{ "dos", "", "", "render_target", "clut8" },
+};
+} // End of anonymous namespace
+
+const HiResDefaultRule *hiResBuiltinDefaults(uint &count) {
+	count = ARRAYSIZE(kBuiltinDefaults);
+	return kBuiltinDefaults;
+}
+
+bool hiResLookupDefault(const HiResDefaultRule *rules, uint count, const Common::String &platform, const Common::String &engine,
+                        const Common::String &game, const char *key, Common::String &value) {
+	int best = -1, bestRank = -1;
+	for (uint i = 0; i < count; ++i) {
+		const HiResDefaultRule &r = rules[i];
+		if (!r.key || !*r.key || !Common::String(key).equalsIgnoreCase(r.key))
+			continue;
+		const bool hp = r.platform && *r.platform, he = r.engine && *r.engine, hg = r.game && *r.game;
+		if ((hp && !platform.equalsIgnoreCase(r.platform)) || (he && !engine.equalsIgnoreCase(r.engine)) ||
+		    (hg && !game.equalsIgnoreCase(r.game)))
+			continue;
+		const int rank = (hg ? 4 : 0) + (he ? 2 : 0) + (hp ? 1 : 0);
+		if (rank >= bestRank) {
+			best = i;
+			bestRank = rank;
+		}
+	}
+	if (best < 0)
+		return false;
+	value = rules[best].value;
+	return true;
+}
+
+Common::String hiResPlatformTargetDefault(const Common::String &platform) {
+	uint n;
+	const HiResDefaultRule *rules = hiResBuiltinDefaults(n);
+	Common::String v;
+	return hiResLookupDefault(rules, n, platform, "", "", "render_target", v) ? v : Common::String("auto");
+}
+
+void hiResRegisterPlatformDefaults(const Common::String &platform) {
+	uint n;
+	const HiResDefaultRule *rules = hiResBuiltinDefaults(n);
+	Common::String v;
+	if (hiResLookupDefault(rules, n, platform, "", "", "render_target", v))
+		ConfMan.registerDefault("render_target", v);
+}
+
 HiResOptions parseHiResOptions(HiResConfigGetFn get, void *ctx, Common::Array<Common::String> &warnings) {
 	HiResOptions o;
 	Common::String v;

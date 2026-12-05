@@ -56,6 +56,39 @@ struct HiResOptions {
 	int wholeKb;                   ///< hires_text_whole_kb (256): a face file of at most this many KB is read whole, a larger one streamed
 };
 
+/**
+ * One platform default (owner 2026-12-05; a defaults file can feed the same rows later). An empty platform, engine or game
+ * matches any; platform is "dos" or "" (others as needed), engine an engine id ("sci", "scumm", "agi"), game a game id.
+ */
+struct HiResDefaultRule {
+	const char *platform;
+	const char *engine;
+	const char *game;
+	const char *key;
+	const char *value;
+};
+
+/** The built-in rows: {"dos", "", "", "render_target", "clut8"}. Other platforms have none: every key keeps its own default. */
+const HiResDefaultRule *hiResBuiltinDefaults(uint &count);
+/**
+ * Pure lookup of the default of @p key for (@p platform, @p engine, @p game) among @p rules: the matching row with the most
+ * specific scope wins (game over engine over platform; a later row wins a tie). False with @p value untouched when no row
+ * matches (the key's own default stands). Explicit user settings are not consulted here: ConfMan layers them above.
+ */
+bool hiResLookupDefault(const HiResDefaultRule *rules, uint count, const Common::String &platform, const Common::String &engine,
+                        const Common::String &game, const char *key, Common::String &value);
+/**
+ * render_target default of @p platform (DOS: clut8, an 8-bit screen with the maps' 1 bpp [font:clut8] faces, since RGB565 costs
+ * about 1.1 MB of the 4-5 MB DOS leaves free; every other platform: auto, RGB with the anti-aliased faces).
+ */
+Common::String hiResPlatformTargetDefault(const Common::String &platform);
+/**
+ * Registers the defaults of @p platform that hold for any engine and game in ConfMan (render_target for "dos"; nothing
+ * elsewhere). A registered default is read by readHiResOptions() and by the DOS backend's screen-format cap; any value the
+ * user sets (command line, game or application section) wins over it.
+ */
+void hiResRegisterPlatformDefaults(const Common::String &platform);
+
 /** One key lookup: true with @p value when @p key is set. */
 typedef bool (*HiResConfigGetFn)(const char *key, Common::String &value, void *ctx);
 
