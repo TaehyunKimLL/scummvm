@@ -28,6 +28,7 @@
 
 #include "graphics/fonts/svffont.h"
 #include "graphics/hires_text/hires_files.h"
+#include "graphics/hires_text/placement.h"
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/text_plane.h"
 #include "graphics/hires_text/unicode_props.h"
@@ -150,25 +151,41 @@ void HiResFontSet::addChain(SvfChain *chain, bool original, DisposeAfterUse::Fla
 }
 
 bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFaceCache &faces,
-                         Common::Array<Common::String> &warnings) {
+                         Common::Array<Common::String> &warnings, const HiResBuildParams &params) {
 	clearChains();
+	_notes.clear();
 	_plan = plan;
 	for (uint c = 0; c < plan.chains.size(); ++c) {
 		SvfChain *chain = new SvfChain();
+		Common::Array<HiResPlacement::FaceBox> boxes;
 		int tallest = 0;
 		for (uint f = 0; f < plan.chains[c].faces.size(); ++f) {
 			const HiResFaceRef &ref = plan.chains[c].faces[f];
 			SvfFace *face = faces.get(ref, map.loadModeFor(ref), warnings);
 			faces.warm(face, ref, map, warnings);
-			if (face && chain->addFace(face))
+			if (face && chain->addFace(face)) {
 				tallest = MAX<int>(tallest, face->getCellHeight());
+				boxes.push_back(HiResPlacement::FaceBox(face->getAscent(), face->getCellHeight(), face->getCellWidth()));
+			}
 		}
-		if (plan.size && tallest && plan.size != tallest) {
-			const int g = Common::gcd(plan.size, tallest);
-			if (!chain->setScale(plan.size / g, tallest / g))
-				warnings.push_back(Common::String::format("font %d: size=%d cannot scale %d px cells (num and den 1..16)",
-				                                          plan.id, plan.size, tallest));
+		// size= (text px) times the face multiplier of scale=; then cell=glyph fits the chain to a cell that cannot grow.
+		uint num, den;
+		if (!HiResPlacement::chainFactor(plan.size, tallest, params.multiplier, num, den))
+			warnings.push_back(Common::String::format("font %d: size=%d cannot scale %d px cells (num and den 1..16)",
+			                                          plan.id, plan.size, tallest));
+		const uint wantNum = num, wantDen = den;
+		if (tallest && params.fitLine > 0 && plan.cell == kHiResCellGlyph &&
+		    HiResPlacement::fitFactor(boxes, params.fitLine, params.fitWidth, num, den)) {
+			int line, width;
+			HiResPlacement::scaledBox(boxes, wantNum, wantDen, line, width);
+			const Common::String note = Common::String::format("font %d: a %dx%d px face line is scaled by %u/%u to fit the "
+			                                                   "engine's %dx%d cell (cell=glyph)", plan.id, width, line, num,
+			                                                   den, params.fitWidth, params.fitLine);
+			if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
+				_notes.push_back(note);
 		}
+		if (tallest && num != den)
+			chain->setScale(num, den);
 		if (chain->getFaceCount())
 			chain->setSyllableCache(kSyllableCacheSlots);
 		addChain(chain, plan.chains[c].original, DisposeAfterUse::YES);
@@ -221,10 +238,11 @@ uint32 HiResFontSet::substitute(uint32 cp, int chain) const {
 int HiResFontSet::getAdvance(uint32 cp, const HiResOriginalFont *original) const {
 	const int c = route(cp);
 	if (c < 0)
-		return original ? original->getAdvance(cp) : 0;
+		return original ? MAX(0, original->getAdvance(cp)) : 0;
 	switch (_plan.advanceFor(cp)) {
 	case kHiResAdvanceGame:
-		if (original)
+		// The game font's advance where it has a glyph for cp (an SCI font has no Hangul): else the face's.
+		if (original && original->getAdvance(cp) >= 0)
 			return original->getAdvance(cp);
 		break;
 	case kHiResAdvanceCell:

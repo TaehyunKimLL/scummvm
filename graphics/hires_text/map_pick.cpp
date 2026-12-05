@@ -51,6 +51,13 @@ bool scopeAvailable(const HiResFontScope &s, HiResFiles &files, Common::String &
 	return true;
 }
 
+bool mapAvailable(const HiResMap &map, HiResFiles &files, Common::String &missing) {
+	bool ok = scopeAvailable(map.font, files, missing);
+	for (Common::HashMap<int, HiResFontScope>::const_iterator it = map.fontIds.begin(); ok && it != map.fontIds.end(); ++it)
+		ok = scopeAvailable(it->_value, files, missing);
+	return ok;
+}
+
 bool loadPath(HiResFiles &files, const Common::Path &path, const Common::String &name, const HiResMapQualifiers &q,
               HiResMap &map) {
 	Common::ScopedPtr<Common::SeekableReadStream> s(files.open(path));
@@ -82,6 +89,13 @@ bool pickHiResMap(const HiResOptions &options, const Common::Path &gameDir, cons
 			notes.push_back(out.map.warnings);
 			return false;
 		}
+		// The same check as an auto-picked map: a font value with no face on disk refuses the map, and the engine falls back
+		// to its own map instead of drawing nothing of that id.
+		Common::String missing;
+		if (!mapAvailable(out.map, files, missing)) {
+			notes.push_back("hires_text_map " + options.map + ": face " + missing + " is missing");
+			return false;
+		}
 		return true;
 	}
 	if (options.font == kHiResFontTtf)
@@ -102,10 +116,7 @@ bool pickHiResMap(const HiResOptions &options, const Common::Path &gameDir, cons
 			continue;
 		}
 		Common::String missing;
-		bool ok = scopeAvailable(map.font, files, missing);
-		for (Common::HashMap<int, HiResFontScope>::const_iterator it = map.fontIds.begin(); ok && it != map.fontIds.end(); ++it)
-			ok = scopeAvailable(it->_value, files, missing);
-		if (!ok) {
+		if (!mapAvailable(map, files, missing)) {
 			notes.push_back(Common::String::format("%s map %s: face %s is missing", hiResFontKindName(order[i]), name,
 			                                       missing.c_str()));
 			continue;

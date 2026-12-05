@@ -200,4 +200,33 @@ public:
 		// a bare "C:" is a drive here as it is when a game's map is looked up (findGameMapFile): not under the map's folder.
 		TS_ASSERT_EQUALS(Graphics::HiResFontMap::resolveFace("C:", Common::Path("game")).key(), "C:");
 	}
+
+	// P8: the defaults are what the engines did before the keys were read: the glyph kept whole, centred in the cell.
+	void test_cellAndAlignDefaults() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[font]\nface=a.svf\n[font.1]\ncell=game\nalign=game\n", m));
+		TS_ASSERT_EQUALS(m.font.cell, Graphics::kHiResCellGlyph);
+		TS_ASSERT_EQUALS(m.font.align, Graphics::kHiResAlignCell);
+		TS_ASSERT(!m.font.cellSet && !m.font.alignSet);
+		TS_ASSERT_EQUALS(m.fontIdScope(1)->cell, Graphics::kHiResCellGame);
+		TS_ASSERT_EQUALS(m.fontIdScope(1)->align, Graphics::kHiResAlignGame);
+		TS_ASSERT(load("[map]\nversion=3\n[font]\ncell=cell\nalign=top\n", m));
+		TS_ASSERT(warned(m, "cell 'cell' is not game or glyph"));
+		TS_ASSERT(warned(m, "align 'top' is not game, cell or font"));
+		TS_ASSERT_EQUALS(m.font.cell, Graphics::kHiResCellGlyph);
+		TS_ASSERT_EQUALS(m.font.align, Graphics::kHiResAlignCell);
+	}
+
+	// Gap 6: a [fonts] name twice in one section warns; a qualified section replacing it does not.
+	void test_repeatedFaceName() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=A.SVF\nfb=B.SVF\nKO=C.SVF\n[fonts:clut8]\nko=D.SVF\nfb=E.SVF\n", m, "",
+		               Graphics::kHiResTargetClut8));
+		TS_ASSERT_EQUALS(m.warnings.size(), 1u);
+		TS_ASSERT(warned(m, "T.MAP:6: 'ko' repeats a face name of this section; the later line wins"));
+		TS_ASSERT_EQUALS(m.faces["ko"].path.toString('/'), "game/ko/D.SVF");
+		TS_ASSERT_EQUALS(m.faces["fb"].path.toString('/'), "game/ko/E.SVF");
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=A.SVF\n[fonts:clut8]\nko=D.SVF\n", m, "", Graphics::kHiResTargetClut8));
+		TS_ASSERT(m.warnings.empty());
+	}
 };

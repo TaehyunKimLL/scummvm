@@ -155,4 +155,40 @@ public:
 		TS_ASSERT_EQUALS(w.size(), 1u);
 		TS_ASSERT_EQUALS(w[0], "font 7: no face= names a face");
 	}
+
+	// Gap 6: a face twice in a chain, written so or through `same`, warns once per chain; distinct faces do not.
+	void test_repeatedFaceInAChain() {
+		const Graphics::HiResMap m = load("[map]\nversion=3\n[fonts]\na=A.SVF\nb=B.SVF\nc=C.SVF\nalso=A.SVF\n"
+		                                  "[font]\nface=a,b\n"
+		                                  "[font.1]\nface=b,same\n"
+		                                  "[font.2]\nface=c,also,a\n"
+		                                  "[font.3]\nface=c,same\nrange.basic-latin=a,same\n");
+		Common::Array<Common::String> w;
+		Graphics::compileIdPlan(m, 0, w);
+		TS_ASSERT(w.empty());
+		Graphics::compileIdPlan(m, 1, w); // b, a, b
+		TS_ASSERT_EQUALS(w.size(), 1u);
+		TS_ASSERT_EQUALS(w[0], "font 1: face b is in the chain twice; the second is never used");
+		w.clear();
+		Graphics::compileIdPlan(m, 2, w); // two names of one file
+		TS_ASSERT_EQUALS(w.size(), 1u);
+		TS_ASSERT(w[0].contains("face a is in the chain twice"));
+		w.clear();
+		Graphics::compileIdPlan(m, 3, w); // the range chain a, c, a, b
+		TS_ASSERT_EQUALS(w.size(), 1u);
+		TS_ASSERT(w[0].contains("face a is in a range chain twice"));
+	}
+
+	void test_cellAndAlignPrecedence() {
+		const Graphics::HiResMap m = load("[map]\nversion=3\n[fonts]\na=A.SVF\n[font]\nface=a\nalign=font\n"
+		                                  "[font.1]\ncell=game\n[font.2]\nalign=game\n");
+		Common::Array<Common::String> w;
+		TS_ASSERT_EQUALS(Graphics::compileIdPlan(m, 0, w).align, Graphics::kHiResAlignFont);
+		TS_ASSERT_EQUALS(Graphics::compileIdPlan(m, 0, w).cell, Graphics::kHiResCellGlyph);
+		TS_ASSERT_EQUALS(Graphics::compileIdPlan(m, 1, w).cell, Graphics::kHiResCellGame);
+		TS_ASSERT_EQUALS(Graphics::compileIdPlan(m, 1, w).align, Graphics::kHiResAlignFont);
+		TS_ASSERT_EQUALS(Graphics::compileIdPlan(m, 2, w).align, Graphics::kHiResAlignGame);
+		TS_ASSERT_EQUALS(Graphics::HiResIdPlan().cell, Graphics::kHiResCellGlyph);
+		TS_ASSERT_EQUALS(Graphics::HiResIdPlan().align, Graphics::kHiResAlignCell);
+	}
 };

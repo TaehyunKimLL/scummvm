@@ -24,7 +24,7 @@
 namespace Graphics {
 
 HiResIdPlan::HiResIdPlan()
-	: id(-1), advance(kHiResAdvanceFont), missing(0), size(0), shift(0), cell(kHiResCellGame), align(kHiResAlignGame) {
+	: id(-1), advance(kHiResAdvanceFont), missing(0), size(0), shift(0), cell(kHiResCellGlyph), align(kHiResAlignCell) {
 }
 
 uint HiResIdPlan::chainFor(uint32 cp) const {
@@ -125,6 +125,16 @@ HiResIdPlan compileIdPlan(const HiResMap &map, int id, Common::Array<Common::Str
 		advanceScopes.push_back(a);
 	}
 	plan.faceRules.compile(faceScopes);
+	// A face twice in a chain (often through `same`): the second is never reached.
+	for (uint c = 0; c < plan.chains.size(); ++c)
+		for (uint i = 1; i < plan.chains[c].faces.size(); ++i)
+			for (uint j = 0; j < i; ++j)
+				if (plan.chains[c].faces[i].key() == plan.chains[c].faces[j].key()) {
+					warnings.push_back(Common::String::format("font %d: face %s is in %s twice; the second is never used", id,
+					                                          plan.chains[c].faces[i].name.c_str(),
+					                                          c ? "a range chain" : "the chain"));
+					break;
+				}
 	plan.advanceRules.compile(advanceScopes);
 	return plan;
 }

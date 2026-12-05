@@ -41,9 +41,14 @@ enum HiResRenderTarget { kHiResTargetAuto = 0, kHiResTargetClut8, kHiResTargetRg
 enum HiResBlend { kHiResBlendAuto = 0, kHiResBlendOn, kHiResBlendOff };
 /** advance=: the face's own advance, the game font's, or the face's cell width. */
 enum HiResAdvance { kHiResAdvanceFont = 0, kHiResAdvanceGame, kHiResAdvanceCell };
-/** cell=: the layout cell is the engine's own, or the face's size= (read by the engine). */
+/**
+ * cell=: which box wins when the face's line and the engine's cell differ (docs/korean/plans/P8-map-keys.md). glyph (the
+ * default): the glyph is kept whole: the cell grows where the engine's layout can (SCI), else the chain is scaled down to
+ * fit it (AGI, SCUMM). game: the engine's cell is kept and the face is cut to it.
+ */
 enum HiResCellMode { kHiResCellGame = 0, kHiResCellGlyph };
-/** align=: the face's baseline on the game font's, centred in the cell, or the face's own line. */
+/** align=: the face's baseline on the game font's (game), the face's line centred in the cell (cell, the default), or the
+ *  face's line top on the cell top (font). */
 enum HiResAlign { kHiResAlignGame = 0, kHiResAlignCell, kHiResAlignFont };
 /** [load]: how a face file is held. */
 enum HiResLoadMode { kHiResLoadAuto = 0, kHiResLoadWhole, kHiResLoadStream };
