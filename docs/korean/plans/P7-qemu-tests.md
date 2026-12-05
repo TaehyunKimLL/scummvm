@@ -374,3 +374,13 @@ Before (round 16 start, converted maps without `:clut8` sections): QEMU KQ1 `ren
   Indy 4 dialogue frames (the credits were not reached: no `shift=` need observed). Indy 3 (v3) and MM/Zak (v2) run with S2 off: 1x game text, 5.4-5.7 MB free.
 - Loom: the CD-audio pop-up appears first (Enter), then the Korean level menu (`v3run-loom-pentium2-a..f.png`), as in round 15.
 - Not driven: any deep game play; Indy 4 credits; SQ4 and LSL2 reached only English frames (their Korean text starts later); the 486 runs of the five SCUMM games not listed (MI2, Indy 3/4, Loom, MM, Zak); real hardware speed.
+
+# Round 17 (DOSBox-X, 2026-12-05): paused before the runs
+
+Written so far: `backends/platform/dos/tools/qemu/dbxv3.sh TAG GAME START INTERVAL COUNT [at:SEC:KEY|at:SEC:type=TEXT|at:SEC:click=X,Y ...]`: one game of
+`games.tsv` on DOSBox-X with the converted v3 pack (`~/work/tmp/maps-v3-run/<game>/v3.pack/<PACK>`) and the stage `~/work/tmp/v3run-dos/stage`, a private
+conf passed with `-conf` only (machine svga_s3, memsize 32, cputype pentium, cycles fixed, sbtype sb16, `BLASTER` set), window frames into
+`~/work/tmp/dbx-v3/<TAG>/s001.png ...` plus `scummvm.log` and `emu.log`. Env: `CYCLES`, `CPUTYPE`, `MEMSIZE`, `EXTRA` (PLAY switches), `ARGS_OVERRIDE`, `DISP`.
+Checked once with KQ1: it reaches the title at 640x400 RGB565 (`dpmi_free` 20272 KB at 32 MB: not comparable with QEMU's 64 MB / 14848 KB phys_total; compare
+the cost `engine dpmi_free - first-frame dpmi_free` instead). Resume: run `dbxv3.sh` per game (8 in parallel, unique `DISP`), then the cycle (25000/60000), RGB565/CLUT8,
+SQ4/LSL2 target-id and language-folder question, save/load and deep-room items of the round 17 request. Nothing else was run.
