@@ -78,3 +78,28 @@ TTF is **not built**: `hires_text_font=ttf` logs `this build draws no TrueType h
 ## 7. Bugs
 
 None new found in the engine. Observations: AGI silently ignores a non-CLUT8 `render_target`; a Korean-typed first character can leave a stray jamo (`ㄴ`) in the KQ4 prompt; scripted mouse clicks never reach SCI dialogs under xdotool (test harness, not engine).
+
+# Deep run through `debug_cmd` (2026-12-05, `ko/native-deep`)
+
+The debug socket of the DESIGN is not in `ko-2026.4` (see `docs/korean/debug-cmd.md`); a 300-line FIFO channel, `configure --enable-debug-cmd`, `debug_cmd=<fifo>`, replaces what the verification needs:
+key and mouse events injected into the event queue, OS-IME syllables (`ime`), the Han/Yeong toggle (`custom 1`), `save`/`load` through the engine, and a PNG of the backend screen. Build `~/work/tmp/nat-deep`
+(`ko-2026.4` at `807824c9788` + the channel), driver `native-verify/ddrive.sh`. Pictures: `~/work/tmp/ko-screenshots/deep-<game>-*.png`, each opened with the viewer.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Channel works: keys, shot | KQ4: quiz screen, Return passes it, title | `deep-kq4-a.png`, `deep-kq4-b.png` |
+| **Save + load, Korean up before and after, SCUMM S2** | **MI1**: saved with the line `제 이름은 가이브러시 스립우드...` up; 14 s later another line; `load` -> back in the saved scene, the lines are drawn again in AA (`그렇게 등 뒤에서 살금살금 ...`). **DOTT**: save, Laverne moves, load -> the saved room. **MI2**: saved at the intro (monkeys), later line `어서 썩 나가지 못해!`, load -> the saved frame | `deep-mi1-sl-pre/mid/post.png`, `deep-dott-sl-*.png`, `deep-mi2-sl-*.png` |
+| Save + load, AGI | LSL1 AGI: `save 1` ok; a second process with `--save-slot=1` shows the same street scene and the Korean status line `점수: 0 / 222 소리: 켜짐` | `deep-lsl1agi-sv-0.png` -> `deep-lsl1agi-ld-1.png`, `-ld-2.png` |
+| Save + load, SCI | **not reachable by the channel**: `canSaveGameStateCurrently` is false (`SciEngine`: `canSaveFromGMM()`, false for SCI0/early SCI1 games, and not while a box is up): KQ4, LB2, QFG2, LSL2 answered `refused`. The games' own save dialog (F5/F7 or the ESC menu) was not reached: F5 is also ScummVM's global save key and did nothing visible in KQ4 | `deep-kq4-f5-*.png` (no dialog) |
+| Parser, Korean input (IME path) | KQ4: `ime 보`, `ime 다`, Return -> the room description in Korean (`동쪽에서 흘러온 강이 눈앞의 푸른 바다로 흘러든다 ...`); LSL2: `보` -> the Korean look text | `deep-kq4-sl-text.png`, `deep-lsl2-pr-ko1.png` |
+| Parser, English input (composer off with `custom 1`) | KQ4 and LSL2: `look` typed and accepted, the Korean room text answers | `deep-kq4-pr-en0/en1.png`, `deep-lsl2-pr-en0/en1.png` |
+| Parser after toggling back to Korean | KQ4: the prompt shows `다다`-like text and the game answers `무슨 말인지 분명하지 않다`; LSL2 keeps `보`. The first or second syllable after a toggle may be lost; not investigated further (a candidate bug: composer state after `custom 1` twice) | `deep-kq4-pr-ko0/ko1.png`, `deep-lsl2-pr-ko0/ko1.png` |
+| Parser prompts of KQ1, LSL1 EGA/VGA, QFG1/QFG2, LB1/LB2, PQ2 | **not reached**: no script was written to get them past their menus/quizzes (LSL1's age quiz, KQ1's prologue, the QFG character screens); only KQ4 and LSL2 were taken to the prompt | - |
+| S2 verbs and sentence line | **MI1**: after the intro the Korean verb grid (`열기 닫기 밀기 당기기 / 걸어가기 가지기 대화하기 주기 / 사용하기 관찰하기 켜기 끄기`) and the sentence line `걸어가기` in the lower third; **MI2** (`--boot-param=33`): verbs `주기 가지기 사용하기 열기 관찰하기 밀기 닫기 대화하기 당기기`, a Korean dialogue line at the top, four frames | `deep-mi1-verbs-a/b.png`, `deep-mi2-r33-a..d.png` |
+| MI2 room 33 palette cycling | room 33 (via `--boot-param=33`) drew correctly with verbs and dialogue; no palette cycling was distinguishable in four frames three seconds apart (the room's water/animation is static in those frames) | `deep-mi2-r33-*.png` |
+| Loom | CD-audio pop-up, Return, level menu (`표준레벨 연습레벨 전문가레벨`), click on `표준레벨` (backend coordinates 320,142) -> the LucasArts logo, the LOOM title, the first landscape. The distaff and dialogue were not reached in the 60 s scripted | `deep-loom-a..e.png` |
+| MM, Zak, Indy 3 (S2 off, S1 path) | Korean lines at 1x in the game font on the 320-wide frames (Zak `50년 전 ...`, Indy 3 dialogue) | `deep-mm-*`, `deep-zak-*`, `deep-indy3-*` |
+| DOTT newspaper headlines (`_blitAlso`), scroll and dissolve transitions with text, a scrolled room with `drawString` text, saving with a line up (SCI), language switch | **not reached**: no known room number or script for the first (a `--boot-param` guess was not made), no scripted play long enough for the others; `language=en` needs a second target | - |
+
+New findings: SCI `save` through the engine is refused in every SCI game tried (design of `canSaveFromGMM`); coordinates for injected mouse events must be backend pixels (a click at game coordinates in MI2 and Loom did nothing).
+`--enable-text-console` blocks the game on stdin when a restore fails (`Restoring gamestate failed!` -> `debug>`): do not combine it with scripted loads.
