@@ -179,9 +179,11 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 		    HiResPlacement::fitFactor(boxes, params.fitLine, params.fitWidth, num, den)) {
 			int line, width;
 			HiResPlacement::scaledBox(boxes, wantNum, wantDen, line, width);
+			const Common::String cell = params.fitWidth > 0 ? Common::String::format("%dx%d", params.fitWidth, params.fitLine) :
+			                            Common::String::format("%d px", params.fitLine);
 			const Common::String note = Common::String::format("font %d: a %dx%d px face line is scaled by %u/%u to fit the "
-			                                                   "engine's %dx%d cell (cell=glyph)", plan.id, width, line, num,
-			                                                   den, params.fitWidth, params.fitLine);
+			                                                   "engine's %s cell (cell=glyph)", plan.id, width, line, num,
+			                                                   den, cell.c_str());
 			if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
 				_notes.push_back(note);
 		}
