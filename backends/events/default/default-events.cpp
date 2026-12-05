@@ -81,6 +81,19 @@ void DefaultEventManager::init() {
 
 bool DefaultEventManager::pollEvent(Common::Event &event) {
 	_dispatcher.dispatch();
+#ifdef USE_DEBUG_CMD
+	if (!_debugCmdTried) {
+		_debugCmdTried = true;
+		if (ConfMan.hasKey("debug_cmd", Common::ConfigManager::kTransientDomain) || ConfMan.hasKey("debug_cmd"))
+			_debugCmd.open(ConfMan.get("debug_cmd"));
+	}
+	if (_debugCmd.isOpen()) {
+		Common::Array<Common::Event> injected;
+		_debugCmd.poll(injected);
+		for (uint i = 0; i < injected.size(); ++i)
+			pushEvent(injected[i]);
+	}
+#endif
 
 	if (g_engine)
 		// Handle autosaves if enabled

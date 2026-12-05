@@ -24,6 +24,9 @@
 
 #include "common/events.h"
 #include "common/queue.h"
+#ifdef USE_DEBUG_CMD
+#include "backends/events/default/debug-cmd.h"
+#endif
 
 namespace Common {
 class Keymapper;
@@ -46,6 +49,10 @@ class DefaultEventManager : public Common::EventManager, Common::EventObserver {
 	Common::ArtificialEventSource _artificialEventSource;
 
 	Common::Queue<Common::Event> _eventQueue;
+#ifdef USE_DEBUG_CMD
+	Common::DebugCmd _debugCmd;
+	bool _debugCmdTried = false;
+#endif
 	bool notifyEvent(const Common::Event &ev) override {
 		_eventQueue.push(ev);
 		return true;

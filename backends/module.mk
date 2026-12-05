@@ -6,6 +6,8 @@ MODULE_OBJS := \
 	audiocd/audiocd-stream.o \
 	audiocd/default/default-audiocd.o \
 	events/default/default-events.o \
+	events/default/debug-cmd.o \
+	events/default/debug-cmd-input.o \
 	fs/abstract-fs.o \
 	fs/stdiostream.o \
 	keymapper/action.o \
