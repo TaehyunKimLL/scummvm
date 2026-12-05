@@ -302,7 +302,8 @@ because they halve the colour levels of the whole VGA picture. The SCI driver as
 of the resolved target, else of the next RGB target (`hiResPickScreenFormat`; `initGraphics` takes the first backend format
 its list has, so the list is that one format), and the text follows the screen it got (`SciHiResText::setScreenFormat`: another RGB format, or CLUT8, loads the map's `[font:clut8]`/`[font:rgb]`
 sections again). 1-bpp faces look the same on both. Anti-aliased faces are for the RGB targets (15/16-bit
-mandatory); a map keeps CLUT8 on a 1 bpp face with a `[font:clut8]` section.
+mandatory); a map keeps CLUT8 on a 1 bpp face with a `[font:clut8]` section. The default of `render_target` (and of every other
+hi-res setting) per platform, engine and game comes from the defaults file (decision 19; DOS: `clut8`, elsewhere `auto`).
 
 ### 5.2 Font technology
 
@@ -434,6 +435,7 @@ Keys (ConfMan, engine-neutral; `jamo`'s `sci_hangul_*`/`agi_hangul_*` renamed):
 | `hangul_break` | word, any | word | `TextLayout` |
 | `hires_text_log` | bool | false | misses/coverage log |
 | `hires_text_whole_kb` | 0..16384 | 256 (DOS 64) | a face file up to this many KB is read whole, a larger one streamed (P7) |
+| `hires_text_defaults` | file | `data:hires_text/defaults.ini` | the defaults file (decision 19): the default of each key above per platform, engine and game |
 
 Surfaces:
 
@@ -594,7 +596,7 @@ where noted. The numbering is kept so earlier references still work.
 | 16 | `render_target=auto` picks the pixel format in the order **RGB888 > RGB565 > RGB555**; an explicit `clut8` always wins. A single backend format is passed to `initGraphics`, because it takes the first format of a list. |
 | 17 | DOS: save names are mapped to 8.3 (first four characters plus four base-36 hash digits) with a `SAVEIDX.TXT` index so wildcard listings still match engine names; engine data names in 8.3 (M6) remain a DOS release blocker for LFN-less systems. MMX is allowed **only** inside the text composite (CPUID-gated, scalar exact-table fallback, byte-identical output). |
 | 18 | Implementation reviews run on the Opus lane plus agy and opencode in parallel (agy later set aside as a merge gate); from 2026-11-24 reviews and independent work are launched through the LiteLLM gateway. |
-| 19 | **Platform defaults of `render_target` (owner, 2026-12-05): DOS is CLUT8 (1 bpp faces, the maps' `[font:clut8]` sections; RGB565 costs about 1.1 MB of the 4-5 MB free), every other platform stays `auto` (RGB, AA faces, decision 16).** The DOS backend registers it as a ConfMan default (`hiResRegisterPlatformDefaults`); any explicit setting wins. The defaults are rows of a pure lookup `(platform, engine, game, key) -> value` (`hires_options.cpp`), the shape a defaults file would feed. |
+| 19 | **Platform defaults of `render_target` (owner, 2026-12-05): DOS is CLUT8 (1 bpp faces, the maps' `[font:clut8]` sections; RGB565 costs about 1.1 MB of the 4-5 MB free), every other platform stays `auto` (RGB, AA faces, decision 16).** **The defaults live in a file (owner, 2026-12-05, "기본값 파일 만든다"):** `dists/engine-data/hires_text/defaults.ini` (`data:hires_text/defaults.ini`; DOS `DATA\HIRES_TE\DEFAULTS.INI`), sections `[platform]`, `[platform:engine]`, `[platform:engine:game]` of rows `(platform, engine, game, key) -> value` (most specific wins), shipped with `[dos] render_target=clut8, hires_text_whole_kb=64` only; the same rows are built in for a missing or invalid file (`hiResBuiltinDefaults`). Engines and the DOS screen cap read through one lookup (`hiResSetting`, `hires_options.cpp`), keyed by the active domain's engine and game; any explicit setting (command line, game, `[scummvm]`, a pack INI) wins. `P9-defaults-file.md`. |
 
 Consequence of decision 10: the old CP949 in-place data of LB1 and Camelot is not read by the new tree. Their
 existing translations are converted by the harness builders (`build_sci_*.py`) into the new packaging, so the

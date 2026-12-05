@@ -57,44 +57,59 @@ struct HiResOptions {
 };
 
 /**
- * One platform default (owner 2026-12-05; a defaults file can feed the same rows later). An empty platform, engine or game
- * matches any; platform is "dos" or "" (others as needed), engine an engine id ("sci", "scumm", "agi"), game a game id.
+ * One default of a hi-res text setting (owner 2026-12-05): a row of the defaults file (hires_defaults.h) or of the built-in
+ * table. An empty platform, engine or game matches any; platform is an hiResPlatform() id ("dos", "linux", ...), engine an
+ * engine id ("sci", "scumm", "agi"), game a game id or a target name.
  */
 struct HiResDefaultRule {
-	const char *platform;
-	const char *engine;
-	const char *game;
-	const char *key;
-	const char *value;
+	Common::String platform;
+	Common::String engine;
+	Common::String game;
+	Common::String key;
+	Common::String value;
 };
+typedef Common::Array<HiResDefaultRule> HiResDefaultRules;
 
-/** The built-in rows: {"dos", "", "", "render_target", "clut8"}. Other platforms have none: every key keeps its own default. */
-const HiResDefaultRule *hiResBuiltinDefaults(uint &count);
+/**
+ * The built-in rows, what the shipped defaults file says (dists/engine-data/hires_text/defaults.ini): {dos, render_target,
+ * clut8} and {dos, hires_text_whole_kb, 64}. Used when that file cannot be read. No row for any other platform.
+ */
+const HiResDefaultRules &hiResBuiltinDefaults();
 /**
  * Pure lookup of the default of @p key for (@p platform, @p engine, @p game) among @p rules: the matching row with the most
- * specific scope wins (game over engine over platform; a later row wins a tie). False with @p value untouched when no row
- * matches (the key's own default stands). Explicit user settings are not consulted here: ConfMan layers them above.
+ * specific scope wins (game over engine over platform; a later row wins a tie). A row's game matches @p game or @p target
+ * (the target name, the ConfMan domain). False with @p value untouched when no row matches (the key's own default stands).
+ * Explicit user settings are not consulted here: hiResSetting() puts them above.
  */
-bool hiResLookupDefault(const HiResDefaultRule *rules, uint count, const Common::String &platform, const Common::String &engine,
-                        const Common::String &game, const char *key, Common::String &value);
+bool hiResLookupDefault(const HiResDefaultRules &rules, const Common::String &platform, const Common::String &engine,
+                        const Common::String &game, const Common::String &target, const char *key, Common::String &value);
+
 /**
- * render_target default of @p platform (DOS: clut8, an 8-bit screen with the maps' 1 bpp [font:clut8] faces, since RGB565 costs
- * about 1.1 MB of the 4-5 MB DOS leaves free; every other platform: auto, RGB with the anti-aliased faces).
+ * The platform id the defaults are looked up for: what hiResSetPlatform() set (the DOS backend sets "dos" in initBackend()),
+ * else from the compiler: "dos", "windows", "macos", "ios", "android", "linux", "unix" or "other".
  */
-Common::String hiResPlatformTargetDefault(const Common::String &platform);
+const Common::String &hiResPlatform();
+void hiResSetPlatform(const Common::String &platform);
+
 /**
- * Registers the defaults of @p platform that hold for any engine and game in ConfMan (render_target for "dos"; nothing
- * elsewhere). A registered default is read by readHiResOptions() and by the DOS backend's screen-format cap; any value the
- * user sets (command line, game or application section) wins over it.
+ * The value of a hi-res text setting: an explicit ConfMan value (transient, session, active game and application domains),
+ * else the defaults table (hiResActiveDefaults(), looked up for hiResPlatform() and the active domain's engineid, gameid and
+ * name), else a registered ConfMan default. False when none has it. @p isExplicit (optional): the value is an explicit one.
  */
-void hiResRegisterPlatformDefaults(const Common::String &platform);
+bool hiResSetting(const char *key, Common::String &value, bool *isExplicit = nullptr);
+/**
+ * hires_text through hiResSetting() (explicit, defaults file, registered default): true unless it says false. What SCI and
+ * AGI decide their text mode by before readHiResOptions() runs; a value that is not a boolean counts as true (the
+ * readHiResOptions() warning names it).
+ */
+bool hiResTextEnabled();
 
 /** One key lookup: true with @p value when @p key is set. */
 typedef bool (*HiResConfigGetFn)(const char *key, Common::String &value, void *ctx);
 
 /** Reads every key through @p get; a bad value is a warning in @p warnings and keeps the default. */
 HiResOptions parseHiResOptions(HiResConfigGetFn get, void *ctx, Common::Array<Common::String> &warnings);
-/** parseHiResOptions() over ConfMan: the transient, active game and application domains. */
+/** parseHiResOptions() over hiResSetting(): explicit settings, then the defaults file, then registered defaults. */
 HiResOptions readHiResOptions(Common::Array<Common::String> &warnings);
 
 const char *hiResFontKindName(HiResFontKind kind);

@@ -109,3 +109,11 @@ New files never conflict and are not listed.
 | `ko/03-sci` | `engines/sci/graphics/scifont.{h,cpp}` | (P8) `GfxFont::getInkBottom()` (default -1) and `GfxFontFromResource::getInkBottom()`: the row under a glyph's lowest ink | `align=game`: the game font's baseline |
 | `ko/04-agi` | `engines/agi/agi.cpp` | (P8) `AgiHiResText::setGameFont()` after `_font->init()` (8x8 fonts only) | `align=game`: AGI's font's baseline |
 | `ko/05-scumm` | `engines/scumm/charset.h` | (P8) `CharsetRendererClassic::hiResGameBaseline()` declared next to `drawHiResChar()` | `align=game`: the charset's baseline |
+| `ko/01-core` | `graphics/module.mk` | (P9) `hires_text/hires_defaults.o` | the hi-res text defaults file: parser, loader, active table (`docs/korean/plans/P9-defaults-file.md`) |
+| `ko/03-sci` | `Makefile.common` | (P9) `defaults.ini` in `DIST_FILES_HIRES_TEXT` | `install-data` puts the defaults file next to the fallback map (`data:hires_text/defaults.ini`) |
+| `ko/01-core` | `graphics/hires_text/hires_options.{h,cpp}` | (P9) `HiResDefaultRule` holds strings; `hiResBuiltinDefaults()` = the shipped file's two DOS rows; `hiResLookupDefault` also matches the target name; `hiResSetting()` (explicit > defaults file > registered default) read by `readHiResOptions()`; `hiResSetPlatform()` replaces `hiResRegisterPlatformDefaults()` | engines and the DOS cap read one resolution |
+| `ko/08-dos` | `backends/platform/dos/dos.cpp`, `dos-modes.h`, `backends/graphics/dos/dos-graphics.cpp` | (P9) `initBackend()` names the platform (`hiResSetPlatform("dos")`) instead of registering `render_target`/`hires_text_whole_kb`; `renderTargetCapFromConf()` reads through `hiResSetting()` | the DOS defaults come from `DATA\HIRES_TE\DEFAULTS.INI` |
+| `ko/01-core` | `base/main.cpp` | (P9) `runGame()` calls `Graphics::hiResForgetDefaults()` before the engine is created | every game start reads the hi-res text defaults file again (an edit made in the launcher counts) |
+| `ko/03-sci` | `engines/sci/sci.cpp` | (P9) `textModeInputs()` reads `hires_text` through `Graphics::hiResTextEnabled()` | the defaults file reaches the text-mode decision |
+| `ko/04-agi` | `engines/agi/agi.cpp` | (P9) the same for AGI's `textModeInputs()` | the same |
+| `ko/01-core` | `test/module.mk` | (P9) `clean-test` removes `test/hires-defaults-edit.ini` | the file the defaults-edit test writes |

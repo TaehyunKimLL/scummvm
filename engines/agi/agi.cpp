@@ -37,6 +37,7 @@
 #include "base/version.h"
 
 #include "graphics/cursorman.h"
+#include "graphics/hires_text/hires_options.h"
 
 #include "audio/mididrv.h"
 
@@ -675,7 +676,7 @@ TextModeInputs AgiEngine::textModeInputs(const Common::FSNode &gameDataDir) cons
 				in.stringTable = !files[i].isDirectory() || folderHasFile(files[i], table);
 		}
 	}
-	in.hiresText = !ConfMan.hasKey("hires_text") || ConfMan.getBool("hires_text");
+	in.hiresText = Graphics::hiResTextEnabled();	// the hires_text_* reader: explicit, then the defaults file
 	return in;
 }
 

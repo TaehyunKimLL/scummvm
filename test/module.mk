@@ -138,6 +138,7 @@ clean-test:
 	-$(RM) test/runner.cpp test/runner test/engine-data/encoding.dat test/system/null_osystem.o
 	-rmdir test/engine-data
 	-rmdir test/dos-savenames-tmp
+	-$(RM) test/hires-defaults-edit.ini
 
 test/engine-data/encoding.dat: $(srcdir)/dists/engine-data/encoding.dat
 	$(MKDIR) test/engine-data

@@ -138,7 +138,8 @@ Common::List<Graphics::PixelFormat> DosGraphicsManager::getSupportedFormats() co
 	// SCI asks before its initGraphics(640, 400), while the last initSize()
 	// is still the launcher's 320x200: answer for 640x400 (exact or line
 	// repeat) unless something larger was asked for. While a game runs,
-	// render_target (game domain, then [scummvm]) caps what is offered
+	// render_target (game domain, then [scummvm], then the defaults file:
+	// Graphics::hiResSetting(), what the engine reads too) caps what is offered
 	// (DOS::supportedFormats(): 4-byte XRGB8888 only for rgb888, CLUT8
 	// alone for clut8); the engine chooses among the formats offered. The
 	// launcher and its options dialogs see every format.

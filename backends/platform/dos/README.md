@@ -141,6 +141,10 @@ targets with `hires_text=false` stay at 320x200.
   `render_target=rgb565` (or `auto`) for the anti-aliased look, in a game's INI section, USER.INI, `[scummvm]`
   or `PLAY --set=render_target=rgb565 ID`. Any `render_target` in a pack's `[scummvm]` section (also `auto`) replaces the default,
   so packs do not carry one. SCI's `rgb_rendering` / `palette_mods` still get an RGB screen. Other platforms default to `auto`.
+  The DOS defaults (`render_target=clut8`, `hires_text_whole_kb=64`) are the `[dos]` lines of `DATA\HIRES_TE\DEFAULTS.INI`, the
+  hi-res text defaults file (`[platform]`, `[platform:engine]`, `[platform:engine:game]` sections, e.g. `[dos:sci:kq1sci]
+  render_target=rgb565` for one game; `docs/korean/plans/P9-defaults-file.md`). Any setting still beats it; a missing or broken
+  file gives the same two built-in defaults and a warning in the log; `hires_text_defaults=<file>` reads another file.
   `auto` gives a face with anti-aliasing 5-6-5, then 1-5-5-5, then 8 bpp with the
   map's 1 bpp face (`[font:clut8]`): 16 bit costs half the copy of 32 bit on a DOS bus and is
   required to work. 32-bit XRGB8888 is offered only when `render_target=rgb888` asks for it. A

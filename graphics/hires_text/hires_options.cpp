@@ -20,6 +20,7 @@
  */
 
 #include "graphics/hires_text/hires_options.h"
+#include "graphics/hires_text/hires_defaults.h"
 
 #include "common/config-manager.h"
 #include "common/util.h"
@@ -38,36 +39,43 @@ void bad(Common::Array<Common::String> &warnings, const char *key, const Common:
 }
 
 bool confManGet(const char *key, Common::String &value, void *) {
-	// hasKey() ignores the defaults domain: a platform's registerDefault() (DOS: hires_text_whole_kb) would never be read.
-	if (!ConfMan.hasKey(key) && !ConfMan.hasDefault(key))
-		return false;
-	value = ConfMan.get(key);
-	return true;
+	return hiResSetting(key, value);
 }
 
 } // End of anonymous namespace
 
-namespace {
-const HiResDefaultRule kBuiltinDefaults[] = {
-	{ "dos", "", "", "render_target", "clut8" },
-};
-} // End of anonymous namespace
-
-const HiResDefaultRule *hiResBuiltinDefaults(uint &count) {
-	count = ARRAYSIZE(kBuiltinDefaults);
-	return kBuiltinDefaults;
+const HiResDefaultRules &hiResBuiltinDefaults() {
+	// What dists/engine-data/hires_text/defaults.ini says; the rows when that file cannot be read.
+	static const char *const kRows[][5] = {
+		{ "dos", "", "", "render_target", "clut8" },
+		{ "dos", "", "", "hires_text_whole_kb", "64" },
+	};
+	static HiResDefaultRules *rows = nullptr;
+	if (!rows) {
+		rows = new HiResDefaultRules();
+		for (uint i = 0; i < ARRAYSIZE(kRows); ++i) {
+			HiResDefaultRule r;
+			r.platform = kRows[i][0];
+			r.engine = kRows[i][1];
+			r.game = kRows[i][2];
+			r.key = kRows[i][3];
+			r.value = kRows[i][4];
+			rows->push_back(r);
+		}
+	}
+	return *rows;
 }
 
-bool hiResLookupDefault(const HiResDefaultRule *rules, uint count, const Common::String &platform, const Common::String &engine,
-                        const Common::String &game, const char *key, Common::String &value) {
+bool hiResLookupDefault(const HiResDefaultRules &rules, const Common::String &platform, const Common::String &engine,
+                        const Common::String &game, const Common::String &target, const char *key, Common::String &value) {
 	int best = -1, bestRank = -1;
-	for (uint i = 0; i < count; ++i) {
+	for (uint i = 0; i < rules.size(); ++i) {
 		const HiResDefaultRule &r = rules[i];
-		if (!r.key || !*r.key || !Common::String(key).equalsIgnoreCase(r.key))
+		if (r.key.empty() || !r.key.equalsIgnoreCase(key))
 			continue;
-		const bool hp = r.platform && *r.platform, he = r.engine && *r.engine, hg = r.game && *r.game;
+		const bool hp = !r.platform.empty(), he = !r.engine.empty(), hg = !r.game.empty();
 		if ((hp && !platform.equalsIgnoreCase(r.platform)) || (he && !engine.equalsIgnoreCase(r.engine)) ||
-		    (hg && !game.equalsIgnoreCase(r.game)))
+		    (hg && !game.equalsIgnoreCase(r.game) && !target.equalsIgnoreCase(r.game)))
 			continue;
 		const int rank = (hg ? 4 : 0) + (he ? 2 : 0) + (hp ? 1 : 0);
 		if (rank >= bestRank) {
@@ -81,19 +89,67 @@ bool hiResLookupDefault(const HiResDefaultRule *rules, uint count, const Common:
 	return true;
 }
 
-Common::String hiResPlatformTargetDefault(const Common::String &platform) {
-	uint n;
-	const HiResDefaultRule *rules = hiResBuiltinDefaults(n);
-	Common::String v;
-	return hiResLookupDefault(rules, n, platform, "", "", "render_target", v) ? v : Common::String("auto");
+namespace {
+
+Common::String *g_platform = nullptr;
+
+const char *compiledPlatform() {
+#if defined(DOS_DJGPP) || defined(__DJGPP__)
+	return "dos";
+#elif defined(WIN32) || defined(_WIN32)
+	return "windows";
+#elif defined(IPHONE)
+	return "ios";
+#elif defined(MACOSX) || defined(__APPLE__)
+	return "macos";
+#elif defined(ANDROID) || defined(__ANDROID__)
+	return "android";
+#elif defined(__linux__)
+	return "linux";
+#elif defined(__unix__) || defined(POSIX)
+	return "unix";
+#else
+	return "other";
+#endif
 }
 
-void hiResRegisterPlatformDefaults(const Common::String &platform) {
-	uint n;
-	const HiResDefaultRule *rules = hiResBuiltinDefaults(n);
+} // End of anonymous namespace
+
+const Common::String &hiResPlatform() {
+	if (!g_platform)
+		g_platform = new Common::String(compiledPlatform());
+	return *g_platform;
+}
+
+void hiResSetPlatform(const Common::String &platform) {
+	hiResPlatform();
+	*g_platform = platform;	// the lookup ignores case
+}
+
+bool hiResSetting(const char *key, Common::String &value, bool *isExplicit) {
+	if (isExplicit)
+		*isExplicit = false;
+	if (ConfMan.hasKey(key)) {
+		value = ConfMan.get(key);
+		if (isExplicit)
+			*isExplicit = true;
+		return true;
+	}
+	if (hiResLookupDefault(hiResActiveDefaults(), hiResPlatform(), ConfMan.get("engineid"), ConfMan.get("gameid"),
+	                       ConfMan.getActiveDomainName(), key, value))
+		return true;
+	// hasKey() ignores the defaults domain: a value a platform or engine registered is read here.
+	if (ConfMan.hasDefault(key)) {
+		value = ConfMan.get(key);
+		return true;
+	}
+	return false;
+}
+
+bool hiResTextEnabled() {
 	Common::String v;
-	if (hiResLookupDefault(rules, n, platform, "", "", "render_target", v))
-		ConfMan.registerDefault("render_target", v);
+	bool b = true;
+	return !hiResSetting("hires_text", v) || !HiResFontMap::parseBool(v, b) || b;
 }
 
 HiResOptions parseHiResOptions(HiResConfigGetFn get, void *ctx, Common::Array<Common::String> &warnings) {
