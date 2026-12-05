@@ -1,0 +1,80 @@
+# Native (Linux) verification of the Korean hi-res text, 2026-12-05
+
+Engine: `ko-2026.4` at `a9b9b3b409c` (native, out of tree `~/work/tmp/nat-build-new`, `--enable-engine=sci,scumm,agi`, FreeType on) and, for before/after,
+`49931e01cdf` (`~/work/tmp/nat-build-base`). Packs: the converted v3 packs of `~/work/tmp/maps-v3` over `~/work/tmp/qt-packs`
+(`~/work/tmp/maps-v3-run/<game>/v3.pack`). Xvfb 1600x1000, SDL surface, scale 1, `platform=pc`, `language=ko`, `--debugflags=Korean`.
+Runner: `docs/korean/plans/native-verify/nrun.sh NEW|BASE GAME TAG "steps" [key=value]` (+ `run2.sh`, `sess.sh` with `rclick:`). Screenshots: `~/work/tmp/ko-screenshots/native-<game>-<NEW|BASE><tag>-N.png`.
+Every picture cited here was opened with the image viewer. Mouse clicks sent by xdotool did not reach the SCI dialogs in this setup (keys do); drives use keys.
+
+## 1. SQ4 and LSL2: why they looked English
+
+- **SQ4** (`native-sq4-NEWc-4.png`): the pack translates only the MESSAGE resources (`sci-ko.str`: "No script strings are translated"; no `sci-ko.dat`: SQ4 is an icon game, no parser). The title screen's "Would you like to skip the introduction"
+  dialog is a script string, English by design. With the keys Return (the title), Return (Skip), Return (the "Space Quest XII" gag screen) the game reaches its first narrator message, a long Korean paragraph in a grey box (`그런데 내가 도대체 어디에 있는 건가? ...`), legible, fits. Target id `sq4`, `language=ko` are right.
+  The earlier "English only" frames were timing: three Returns are needed.
+- **LSL2** (`native-lsl2-NEWa-1.png`): Korean from the first frame (the photo copy-protection screen: `설명서의 수첩에서 이 여성의 사진을 찾아 전화번호를 입력하세요.`), then the street scene; the parser prompt answers Korean input
+  (`native-lsl2-NEWpark-5.png`: typing the 2-set keys `qhek` = `보다` gave the room description in Korean). The earlier frames showed the street scene after the Return presses, i.e. after that screen.
+
+## 2. Results: game x feature (native, new build)
+
+`+` seen and right, `-` not reached, `!` see section 4. Figures are the images named in the last column.
+
+| Game | First text | Dialogue / box | Parser / GUI | Save / GMM | Evidence |
+|---|---|---|---|---|---|
+| Camelot | title menu | `카멜롯 게임 선택` box | - | - | `spec-all-camelot-3` |
+| KQ1 | title buttons | prologue boxes | parser not reached (title only in 3 Returns) | - | `spec-all-kq1-*` |
+| KQ4 | quiz | narration box over the room (`오래전에 잃어버린 아들 알렉산더가 ...`) | Korean prompt `입력하세요`; `보다` -> `이 게임은 "ㄴ 보다"(을)를 알아듣지 못한다` (the word unknown to KQ4; a stray `ㄴ` was typed before it) | GMM (Ctrl+F5) opens over the line; **save refused**: `This game cannot be saved at this time` while the box is up (SCI rule) | `native-kq4-NEWpark-5`, `-NEWsl2-5` |
+| LB1 | clue sheet | `이제 막이 오르려 합니다` | - | - | `spec-all-lb1-*` |
+| LB2 | menu | boxes (Laura) | - | - | `spec-all-lb2-*` |
+| LSL1 EGA/VGA | age quiz box | - | quiz not passed | - | `spec-all-lsl1ega-3` |
+| LSL2 | copy-protection | `이브와 행복한 미래를 ...` | `보다` works | - | `native-lsl2-NEWpark-5` |
+| PQ2 | character sheet | message window | - | - | `native-pq2-*-rgb-1` |
+| QFG1 VGA/EGA/QFG2 | intro boxes | boxes | menu / character choice reached, parser not | - | `native-qfg*-NEWpark-5` |
+| SQ4 | gag screen | narrator paragraph | icon game | - | `native-sq4-NEWc-4` |
+| LSL1 AGI | quiz box | status line `점수` | - | - | `spec-all-lsl1agi-*` |
+| MI1 (S2) | credits | Lookout dialogue lines (AA, game outline) | SCUMM F5 screen (Save/Load/Play/Quit) | Ctrl+F5 GMM over the scene (English GMM) | `native-mi1-NEWsv-2,4,5` |
+| MI2, DOTT, Loom, Indy 4 (S2) | MI2 choice menu, DOTT subtitles, Loom level menu after the CD pop-up, Indy 4 credits | as DOS | - | - | `spec-all-*` |
+| Indy 3, MM, Zak | 1x game text, `Hi-res text: off (SCUMM v4-v6 only)` (the S1 path) | - | - | - | `spec-all-indy3-4` |
+
+- **Indy 4 credits colon** (`native-indy4-credits-colon.png`, 3x crop): `목소리 제작 & 감독 :` the colon sits on the middle of the line, not low; no `shift=` need was seen at this size.
+- **Pause / GMM with a line up**: GMM opens on SCI and SCUMM with the Korean line kept under it (`native-kq4-NEWsl-5.png`, `native-mi1-NEWsv-5.png`).
+- **Language switch**: not run (`language=en` needs a second target and the DOS INIs cover it).
+
+## 3. Not reached natively, and why
+
+- A save then load round trip: `autosave_period` produced no save file for MI1 or KQ4 in 25 s; SCI refuses a save under a message box; GMM Save by keys only reached the About dialog (GMM focus by keys not scripted); mouse clicks do not reach it.
+  Text after load: not seen.
+- Parser typing in English: the Hangul composer is on by default and the F12 toggle did not take in the scripted run (`native-kq4-NEWpark-6`: the prompt shows the Korean `입력하세요`, the typed Latin was not accepted). Korean input works (LSL2).
+- KQ1, LSL1 EGA/VGA, QFG1, QFG2, LB1/LB2, PQ2 parser prompts: the games are not past their menu/quiz/intro in the time scripted; no tool played them through.
+- DOTT newspaper headlines (`_blitAlso`), MI2 room 33 palette cycling, scroll/dissolve on screen, a scrolled room with `drawString` text, Loom distaff, verbs/inventory of MI1/MI2/DOTT, MM/Zak/Indy 3 deeper than the title: not reached (need long scripted play).
+
+## 4. Map keys (`cell`, `align`, `scale`, `advance=game`) in real games: before/after
+
+Base `49931e01cdf`, now `a9b9b3b409c`, same converted packs, same step scripts, native.
+
+- **RGB565 (the shipped default) is unchanged**: first and second frames of QFG1, QFG1 EGA, QFG2, PQ2: **0 differing pixels** (threshold 8/255); LB2 frame 1: 36 px (cursor). Scenes that animate (KQ1 prologue) cannot be compared.
+- **CLUT8 (`render_target=clut8`, the 1 bpp `:clut8` sections with `align=game`)**: text moves up by **3 screen pixels** (1.5 game pixels) in **QFG1 EGA and QFG2** (best vertical alignment 3 px; the residual after shifting 913-924 px against about 7,000 unshifted), by **1 px in QFG1 VGA**
+  (1,320 vs 3,520), by about **1 px (inconclusive: 1,594 vs 1,226 residual)** in LSL2 (`native-compare-clut8-lsl2-base-over-new.png`), and by **0** in LB2, PQ2, LSL1 EGA/VGA, KQ1 (PQ2 frame 1 differs 1,856 px, cursor only), KQ4. Camelot, SQ4: their frames differ in content (animation timing), no text-only comparison possible.
+  Images (base on top, new below, 3x crops): `native-compare-clut8-qfg2-base-over-new.png`, `native-compare-clut8-qfg1ega-base-over-new.png`, `native-compare-clut8-lsl2-base-over-new.png`; whole frames `native-<game>-BASEc8-N.png` / `native-<game>-NEWc8-N.png`.
+  New placement: the face baseline is on the game font's baseline (`align=game`), so the lines sit higher in QFG; the owner's call whether that is the right baseline.
+
+## 5. Render formats and settings (LB1 static screen, LSL1 AGI, MI1; `native-lb1-NEWf-*`, `native-mi1-NEWf-*`)
+
+| Setting | SCI (LB1) | AGI (LSL1) | SCUMM S2 (MI1) |
+|---|---|---|---|
+| auto | RGB565 AA | CLUT8 1 bpp (`PC-BIOS font` line is AGI's own) | `640x400 RGB565@2` |
+| `render_target=rgb888` | `not offered by this backend; using rgb565` (SDL surface offers 565/1555/CLUT8) | CLUT8 (the key is ignored, no log) | the same note, rgb565 |
+| rgb565 / rgb555 | `RGB565@2` / `ARGB1555@2`, identical pixels | CLUT8 | `RGB565@2` / `ARGB1555@2` |
+| clut8 | 1 bpp `[font:clut8]` faces | CLUT8 | `640x400 CLUT8`, game-font census 0 |
+| `hires_text_font=bitmap` | `HIRESBIT.MAP`: CLUT8 + 1 bpp | - | CLUT8 |
+| `hires_text_font=svf` | as auto | - | - |
+| `hires_text_blend=off` | CLUT8 (blend off picks CLUT8) | - | CLUT8 |
+| `hires_text_scale=2` | as default | as default | as default |
+| `hires_text_scale=1` | **faces drawn at their size in game pixels: twice as big** (log `text scale 1: faces drawn 2 times`; `native-lb1-NEWf-scale1-1.png`, lines overflow) | `WARNING: AGI draws hi-res text at scale 2 only ...; scale=1 is ignored` | `WARNING: SCUMM draws hi-res text at scale 2 only; scale=1 is ignored` |
+
+## 6. TTF
+
+TTF is **not built**: `hires_text_font=ttf` logs `this build draws no TrueType hi-res text` and `HIRESTTF.MAP` is never read, with FreeType on (decision 2: TTF last). No TTF run was possible.
+
+## 7. Bugs
+
+None new found in the engine. Observations: AGI silently ignores a non-CLUT8 `render_target`; a Korean-typed first character can leave a stray jamo (`ㄴ`) in the KQ4 prompt; scripted mouse clicks never reach SCI dialogs under xdotool (test harness, not engine).
