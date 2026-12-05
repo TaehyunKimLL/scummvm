@@ -429,6 +429,8 @@ public:
 		       "[font.11]\nsize=32\n"
 		       "[font.12]\nalign=font\n"
 		       "[font.13]\nalign=game\n"
+		       "[font.16]\nalign=game\nsize=12\n"
+		       "[font.17]\nalign=game\ncell=game\nsize=32\n"
 		       "[font.14]\nface=marks,jamo\nrange.basic-latin=same\nadvance=game\n"
 		       "[font.15]\nface=marks,jamo\nrange.basic-latin=same\n";
 	}
@@ -507,10 +509,28 @@ public:
 		TS_ASSERT(drawGa(t, f12, first, last) == expectGa(s12, 20 + a));
 		// game: the baseline on the game font's (ink of H I E X Z 0 ends on row 7: 14 hi-res rows below the top); the line
 		// grows to hold the descent under it
-		TS_ASSERT_EQUALS(f13.getHeight(), MAX(MAX(8, (a + d + 1) / 2), (14 + d + 1) / 2));
-		TS_ASSERT(drawGa(t, f13, first, last) == expectGa(s13, 20 + 14));
+		const int g = MAX(14, a); // the glyph whole: not above the line top
+		TS_ASSERT_EQUALS(f13.getHeight(), MAX(MAX(8, (a + d + 1) / 2), (g + d + 1) / 2));
+		TS_ASSERT(drawGa(t, f13, first, last) == expectGa(s13, 20 + g));
+		// a smaller face: its baseline exactly on the game's row 14
+		const Graphics::HiResFontSet &s16 = *t.getFontSet(16);
+		Sci::GfxFontHiRes f16(new LatinFont(), s16, t.getPlane());
+		TS_ASSERT_LESS_THAN(s16.getAscent(), 14);
+		TS_ASSERT(drawGa(t, f16, first, last) == expectGa(s16, 20 + 14));
+		// cell=game: the baseline stays on row 14 however tall the face, and the face is cut to the 16-row line
+		const Graphics::HiResFontSet &s17 = *t.getFontSet(17);
+		Sci::GfxFontHiRes f17(new LatinFont(), s17, t.getPlane());
+		TS_ASSERT_LESS_THAN(14, s17.getAscent());
+		TS_ASSERT_EQUALS(f17.getHeight(), 8);
+		Common::Array<byte> want = expectGa(s17, 20 + 14);
+		for (int y = 0; y < 400; ++y)
+			for (int x = 0; x < 640; ++x)
+				if (y < 20 || y >= 36)
+					want[y * 640 + x] = 0;
+		TS_ASSERT(drawGa(t, f17, first, last) == want);
 		// a game font without the probes' ink: centred
-		Sci::GfxFontHiRes blind(new FakeFont(new Common::String()), s13, t.getPlane());
+		Common::String drawn;
+		Sci::GfxFontHiRes blind(new FakeFont(&drawn), s13, t.getPlane());
 		TS_ASSERT(drawGa(t, blind, first, last) == expectGa(s13, 20 + (2 * blind.getHeight() - (a + d)) / 2 + a));
 	}
 

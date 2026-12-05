@@ -58,7 +58,10 @@ struct HiResBuildParams {
 	HiResBuildParams() : multiplier(1), fitLine(0), fitWidth(0) {}
 	/** Plane px per face px: 1 at scale=2, 2 at scale=1 (the face drawn pixel-doubled). */
 	int multiplier;
-	/** cell=glyph in a cell the engine cannot grow: a chain whose line is taller than this is scaled down (0: never). */
+	/**
+	 * cell=glyph in a cell the engine cannot grow: a chain whose ascent is taller than this is scaled down until its line
+	 * fits (HiResPlacement::needsFit(); 0: never).
+	 */
 	int fitLine;
 	/** ... or whose widest cell is wider than this (0: no limit). */
 	int fitWidth;

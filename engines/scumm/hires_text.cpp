@@ -234,9 +234,14 @@ bool ScummHiResText::renderGlyph(int id, uint32 cp, const Common::Rect &place, c
 	int x, baseline;
 	HiResS2::placeGlyph(place, set->getAdvance(cp, &box), set->getAscent(), set->getDescent(), x, baseline);
 	const Graphics::HiResAlign align = set->getPlan().align;
-	if (align != Graphics::kHiResAlignCell)
+	if (align != Graphics::kHiResAlignCell) {
 		baseline = Graphics::HiResPlacement::baseline(align, place.top, place.height(), set->getAscent(), set->getDescent(),
 		                                              gameBaseline);
+		// cell=glyph: the glyph whole, so a baseline that would put it past the box is moved into it
+		if (set->getPlan().cell == Graphics::kHiResCellGlyph)
+			baseline = Graphics::HiResPlacement::keepInside(baseline, place.top, place.height(), set->getAscent(),
+			                                                set->getDescent());
+	}
 	x -= clip.left;
 	baseline -= clip.top;
 	const Common::Rect pclip(0, 0, w, h);

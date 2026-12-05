@@ -234,4 +234,46 @@ public:
 		const byte h[8] = { 0x66, 0x66, 0x7E, 0x66, 0x66, 0x66, 0x00, 0x00 }; // an 8x8 'H': ink ends on row 5
 		TS_ASSERT_EQUALS(Graphics::HiResPlacement::bitmapInkBottom(h, 8, 8, 1), 6);
 	}
+
+	void test_keepInside() {
+		for (int top = 0; top <= 10; top += 10)
+			for (int cell = 4; cell <= 24; ++cell)
+				for (int a = 0; a <= 20; ++a)
+					for (int d = 0; d <= 6; ++d)
+						for (int b = -10; b <= 40; ++b) {
+							const int got = Graphics::HiResPlacement::keepInside(top + b, top, cell, a, d);
+							if (a + d > cell) {
+								TS_ASSERT_EQUALS(got, top + b);
+								continue;
+							}
+							// inside, and the nearest such baseline
+							TS_ASSERT(got - a >= top && got + d <= top + cell);
+							const int nearest = b < a ? top + a : (b + d > cell ? top + cell - d : top + b);
+							TS_ASSERT_EQUALS(got, nearest);
+						}
+	}
+
+	void test_needsFitIsTheAscentOrTheWidth() {
+		uint32 seed = 5;
+		int yes = 0, no = 0;
+		for (int n = 0; n < 3000; ++n) {
+			Common::Array<Box> faces;
+			const int h = 10 + next(seed) % 30;
+			faces.push_back(Box(h - 2 - next(seed) % 6, h, h - next(seed) % 4));
+			const uint p = 1 + next(seed) % 16, q = 1 + next(seed) % 16;
+			const int maxLine = 8 + next(seed) % 30, maxWidth = (n % 3) ? 8 + next(seed) % 30 : 0;
+			int line, width;
+			modelBox(faces, p, q, line, width);
+			const bool want = roundDiv(faces[0].ascent * p, q) > maxLine || (maxWidth > 0 && width > maxWidth);
+			TS_ASSERT_EQUALS(Graphics::HiResPlacement::needsFit(faces, p, q, maxLine, maxWidth), want);
+			(want ? yes : no)++;
+		}
+		TS_ASSERT(yes > 300 && no > 300);
+		// MI1's charset 2: a 20 px line (ascent 16) in an 18 px cell keeps its size; MARUS24A (ascent 20) in it is fitted
+		Common::Array<Box> mi1;
+		mi1.push_back(Box(16, 20, 18));
+		TS_ASSERT(!Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0));
+		mi1[0] = Box(20, 24, 24);
+		TS_ASSERT(Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0));
+	}
 };

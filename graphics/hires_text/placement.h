@@ -55,6 +55,14 @@ bool chainFactor(int size, int tallest, int multiplier, uint &num, uint &den);
 void scaledBox(const Common::Array<FaceBox> &faces, uint num, uint den, int &line, int &width);
 
 /**
+ * cell=glyph where the engine's cell cannot grow: whether the chain at num/den must be fitted: its ascent (the body of the
+ * glyphs, all of a Hangul syllable) is taller than @p maxLine, or (when @p maxWidth > 0) its widest cell is wider than
+ * @p maxWidth. A chain that only overhangs the cell with its descent keeps its size: the engines always drew it so (the
+ * shipped SCUMM maps have faces one or two rows taller than the charset's cell), and only descender rows are lost.
+ */
+bool needsFit(const Common::Array<FaceBox> &faces, uint num, uint den, int maxLine, int maxWidth);
+
+/**
  * cell=glyph where the engine's cell cannot grow: the largest factor p/q (1..16) not above @p num/@p den with which the
  * chain's line fits @p maxLine and (when @p maxWidth > 0) its widest cell fits @p maxWidth. False, and num/den unchanged,
  * when the chain fits already; when no factor fits, the smallest (1/16).
@@ -67,6 +75,13 @@ bool fitFactor(const Common::Array<FaceBox> &faces, int maxLine, int maxWidth, u
  * (the game font's baseline below the cell top), or as cell when it is unknown (negative). shift= is not included.
  */
 int baseline(HiResAlign align, int top, int cellHeight, int ascent, int descent, int gameBaseline);
+
+/**
+ * cell=glyph where the cell cannot grow (AGI, SCUMM): @p baseline moved, as little as possible, so that the face line
+ * (@p ascent, @p descent) lies inside the cell of @p cellHeight rows from @p top; a line taller than the cell is left
+ * where it is (it was fitted already, or cell=game cuts it).
+ */
+int keepInside(int baseline, int top, int cellHeight, int ascent, int descent);
 
 /**
  * The game font's baseline in its own pixels: the row under the lowest ink of the probe characters (H I E X Z 0), the

@@ -164,8 +164,10 @@ bool AgiHiResText::glyph(uint32 cp, uint16 rows[16]) {
 	const AgiCellMetrics cellMetrics;
 	const int advance = CLIP<int>(_set->getAdvance(cp, &cellMetrics), 0, kCell);
 	const int x = (kCell - advance) / 2;
-	const int baseline = Graphics::HiResPlacement::baseline(_set->getPlan().align, 0, kCell, _set->getAscent(),
-	                                                         _set->getDescent(), _gameBaseline); // drawChar() adds shift=
+	int baseline = Graphics::HiResPlacement::baseline(_set->getPlan().align, 0, kCell, _set->getAscent(), _set->getDescent(),
+	                                                   _gameBaseline); // drawChar() adds shift=
+	if (_set->getPlan().cell == Graphics::kHiResCellGlyph) // the glyph whole: align=game/font moved into the cell
+		baseline = Graphics::HiResPlacement::keepInside(baseline, 0, kCell, _set->getAscent(), _set->getDescent());
 	const Common::Rect clip(0, 0, kCell, kCell);
 	_set->drawChar(cp, x, baseline, _cell, 1, &clip, &cellMetrics);
 	// hires_text_log: each character no face has (drawn as the missing box) once, for the harness's coverage diff

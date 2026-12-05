@@ -716,6 +716,8 @@ public:
 		TS_ASSERT(layerIs(l, *t.getFontSet(2), area, x, 40 + a));          // font: its top on the box's
 		TS_ASSERT(t.renderGlyph(3, 0xAC00, place, area, 15, -1, 0, l, 20));
 		TS_ASSERT(layerIs(l, *t.getFontSet(3), area, x, 40 + 20));         // game: on the charset's baseline
+		TS_ASSERT(t.renderGlyph(3, 0xAC00, place, area, 15, -1, 0, l, 30));
+		TS_ASSERT(layerIs(l, *t.getFontSet(3), area, x, 64 - d));         // past the box: moved up into it (cell=glyph)
 		TS_ASSERT(t.renderGlyph(3, 0xAC00, place, area, 15, -1, 0, l, -1));
 		TS_ASSERT(layerIs(l, *t.getFontSet(3), area, x, 40 + (24 - (a + d)) / 2 + a)); // no baseline: centred
 		// advance=game: the box's width, the glyph at the pen; font: centred by the face's (12 px) advance

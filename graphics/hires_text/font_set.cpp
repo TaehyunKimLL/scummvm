@@ -175,6 +175,7 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 			                                          plan.id, plan.size, tallest));
 		const uint wantNum = num, wantDen = den;
 		if (tallest && params.fitLine > 0 && plan.cell == kHiResCellGlyph &&
+		    HiResPlacement::needsFit(boxes, num, den, params.fitLine, params.fitWidth) &&
 		    HiResPlacement::fitFactor(boxes, params.fitLine, params.fitWidth, num, den)) {
 			int line, width;
 			HiResPlacement::scaledBox(boxes, wantNum, wantDen, line, width);

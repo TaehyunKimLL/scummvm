@@ -19,6 +19,7 @@
  *
  */
 
+#include "common/debug.h"
 #include "common/ptr.h"
 #include "common/stream.h"
 #include "common/textconsole.h"
@@ -29,6 +30,7 @@
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/svfface.h"
 
+#include "sci/sci.h"
 #include "sci/graphics/hirestext.h"
 
 namespace Sci {
@@ -201,12 +203,18 @@ GfxFontHiRes::GfxFontHiRes(GfxFont *original, const Graphics::HiResFontSet &set,
 			debug(1, "Hi-res text, font %d: align=game, but the game font has no baseline (no ink in %s): centred",
 			      plan.id, Graphics::HiResPlacement::kBaselineProbes);
 	}
-	// cell=game: the game font's line; cell=glyph: grown to hold the face's line where it goes (align=).
+	// cell=game: the game font's line; cell=glyph: grown to hold the face's line where it goes (align=), and the glyph kept
+	// whole: a game baseline above the face's ascent is moved down to it (the line cannot grow upwards).
 	int need = _lineHeight;
-	if (_gameBaseline >= 0)
+	if (_gameBaseline >= 0 && plan.cell == Graphics::kHiResCellGlyph) {
+		_gameBaseline = MAX(_gameBaseline, _set.getAscent());
 		need = MAX(need, _gameBaseline + _set.getDescent());
+	}
 	_height = plan.cell == Graphics::kHiResCellGame ? _original->getHeight() :
 	          (byte)MIN<int>(255, MAX<int>(_original->getHeight(), (need + s - 1) / s));
+	debugC(1, kDebugLevelKorean, "Hi-res font %d: line %d (game %d), faces %d+%d, game baseline %d, cell=%s align=%d",
+	       plan.id, _height, _original->getHeight(), _set.getAscent(), _set.getDescent(), _gameBaseline,
+	       plan.cell == Graphics::kHiResCellGame ? "game" : "glyph", (int)plan.align);
 }
 
 GfxFontHiRes::~GfxFontHiRes() {

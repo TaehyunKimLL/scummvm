@@ -60,6 +60,14 @@ void scaledBox(const Common::Array<FaceBox> &faces, uint num, uint den, int &lin
 	line = ascent + descent;
 }
 
+bool needsFit(const Common::Array<FaceBox> &faces, uint num, uint den, int maxLine, int maxWidth) {
+	int line, width, ascent = 0;
+	scaledBox(faces, num, den, line, width);
+	for (uint i = 0; i < faces.size(); ++i)
+		ascent = MAX(ascent, SvfChain::scaleLength(faces[i].ascent, num, den));
+	return ascent > maxLine || (maxWidth > 0 && width > maxWidth);
+}
+
 bool fitFactor(const Common::Array<FaceBox> &faces, int maxLine, int maxWidth, uint &num, uint &den) {
 	int line, width;
 	scaledBox(faces, num, den, line, width);
@@ -90,6 +98,12 @@ int baseline(HiResAlign align, int top, int cellHeight, int ascent, int descent,
 	if (align == kHiResAlignGame && gameBaseline >= 0)
 		return top + gameBaseline;
 	return top + (cellHeight - (ascent + descent)) / 2 + ascent;
+}
+
+int keepInside(int baseline, int top, int cellHeight, int ascent, int descent) {
+	if (ascent + descent > cellHeight)
+		return baseline;
+	return CLIP(baseline, top + ascent, top + cellHeight - descent);
 }
 
 int gameBaseline(const int *inkBottoms, int count) {
