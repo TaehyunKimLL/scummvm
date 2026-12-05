@@ -332,9 +332,9 @@ The engine logs only failures of a map (a map that loads prints nothing): "which
 | LSL1 AGI | AGI | 320x200 -> 640x400 CLUT8 | 8056 -> 7888 | quiz box, status line | NEODG16 (= default look) |
 | MI1 | SCUMM v5 S2 | 640x480 RGB565 (`Hi-res text: on, 2x`) | 5892 (S1) -> **3580** | credits, dialogue | AA NGOTB / MaruBuri |
 | MI2 | SCUMM v6 S2 | RGB565 | - -> **2240** | choice menu, dialogue | AA |
-| DOTT | SCUMM v7?-v6 S2 | RGB565 | 5484 (S1) -> 3160 | subtitles | AA with the game's outline |
+| DOTT | SCUMM v6 S2 | RGB565 | 5484 (S1) -> 3160 | subtitles | AA with the game's outline |
 | Indy 4 | SCUMM v5 S2 | RGB565 | - -> **2120** | dialogue after Esc, click | AA; `...` is the game's own glyph (heavy dots) |
-| Loom | SCUMM v3 S2 | RGB565 | 6144 (round 15) -> 4636 | pop-up (CD audio), Enter, level menu | AA |
+| Loom (VGA) | SCUMM v4 S2 | RGB565 | 6144 (round 15) -> 4636 | pop-up (CD audio), Enter, level menu | AA |
 | Indy 3 | SCUMM v3 | 320x200 CLUT8, `Hi-res text: off (SCUMM v4-v6 only)` | -> 5424 | dialogue at 1x | DUMB patch font |
 | MM, Zak | SCUMM v2 | 320x200 CLUT8, `off (SCUMM v4-v6 only)` | -> 5700 / 5456 | Korean at 1x | DUMB patch font: S2 does not apply |
 
