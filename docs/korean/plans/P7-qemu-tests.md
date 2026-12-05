@@ -388,18 +388,30 @@ SQ4/LSL2 target-id and language-folder question, save/load and deep-room items o
 # Round 18 (2026-12-05): DOS defaults to CLUT8 (`ko/dos-clut8-default`)
 
 Owner decision: DOS renders on an 8-bit screen with the 1 bpp faces unless told otherwise; other platforms keep `auto`. The DOS backend registers `render_target=clut8`
-(`hiResRegisterPlatformDefaults("dos")`); the packs' HIRESVF.MAP carries the `[font:clut8]` sections, so no setting and no `anti-aliased face on a CLUT8 screen` warning.
-Package: `build-dos.sh sci|scumm|agi|play|stage` (SDL3 `~/work/tmp/p7/sdl3-r10/min`, irqcheck clean), packs `~/work/tmp/maps-v3-run/<game>/v3.pack`, QEMU `-cpu pentium2`, 64 MB
-(`~/work/tmp/d8-job.sh`). No `render_target`/`hires_text_font` setting; first-frame `dpmi_free` KB (same session and QEMU, `render_target=rgb565` on the command line for comparison):
+(`hiResRegisterPlatformDefaults("dos")`); the packs' HIRESVF.MAP carries the `[font:clut8]` sections.
 
-| Game | no setting | mode | `render_target=rgb565` | mode |
-|---|---|---|---|---|
-| KQ1 | 5436 | 640x400 CLUT8 | 4308 | 640x480 RGB565 |
-| LB2 | 3692 | 640x400 CLUT8 | 2580 | 640x480 RGB565 |
-| MI2 | 4060 | 640x400 CLUT8 | 3448 | 640x480 RGB565 |
-| Indy 4 | 3336 | 640x400 CLUT8 | 2620 | 640x480 RGB565 |
-| MI1 | 5064 | 640x400 CLUT8 | - | - |
-| DOTT | 4664 | 640x400 CLUT8 | - | - |
-| LSL1 AGI | 8044 | AGI at 320x200 start (CLUT8) | - | - |
+**What was wrong in the first run of this round (withdrawn).** The staged package (`build-dos.sh stage`) had only the engine's own DATA (`HIRES_TE`, `ENCODING.DAT`), not the
+128 v3 faces and 13 engine maps of the round 16 stage, so the SCUMM runs logged `hires_text_map data:M2KO.MAP: not found` and drew the default one-face map (CLUT8 whatever `auto`
+said), and the SCI runs could not load the packs' faces. Its memory table and "RGB565 shows AA" screenshots were not evidence. Also, every shipped SCUMM pack INI had
+`render_target=auto` in `[scummvm]`; PLAY copies that into the application domain, which beats the registered default, so those packs stayed on RGB565 (builders and the
+converted packs are fixed in the harness, `maps-v3` `pack_ini.py`).
 
-No game logged the CLUT8 coverage warning. Screenshots: `~/work/tmp/ko-screenshots/dos-clut8-<game>-*.png`, `dos-rgb565-<game>-*.png`.
+**Second run.** Stage = `build-dos.sh stage` of this tree + `~/work/tmp/v3run-dos/stage/DATA` (the 147 files: v3 faces, engine maps; same bytes as `~/work/tmp/maps-v3/DATA`), packs
+`~/work/tmp/maps-v3-run/<game>/v3.pack` with the `render_target=auto` lines dropped (`pack_ini.py`), QEMU `-cpu pentium2`, 64 MB, irqcheck clean (`~/work/tmp/d8-job.sh`).
+No `render_target`/`hires_text_font` setting vs `--set=render_target=rgb565`; first-frame `dpmi_free` KB. The logs have no `not found` / `does not load` / CLUT8 coverage warning
+(only the SFX-file warnings of the SCUMM games); `Hi-res text: render target clut8|rgb565` (SCUMM) and the mode line confirm the target. The map and faces are told apart by the pictures:
+default one-face glyphs (round 15 look) against the packs' faces; a glyph box has 2 colours on CLUT8 and 4 on RGB565 (KQ1, LB2).
+
+| Game | no setting | mode | `render_target=rgb565` | mode | saved |
+|---|---|---|---|---|---|
+| KQ1 | 4848 | 640x400 CLUT8 | 3728 | 640x480 RGB565 | 1120 |
+| LB2 | 3416 | 640x400 CLUT8 | 2304 | 640x480 RGB565 | 1112 |
+| MI2 | 2836 | 640x400 CLUT8 | 2224 | 640x480 RGB565 | 612 |
+| Indy 4 | 2720 | 640x400 CLUT8 | 2112 | 640x480 RGB565 | 608 |
+| MI1 | 4180 | 640x400 CLUT8 | 3568 | 640x480 RGB565 | 612 |
+| DOTT | 3760 | 640x400 CLUT8 | 3152 | 640x480 RGB565 | 608 |
+| LSL1 AGI | 7884 | 320x200 CLUT8 at start | 7888 | same | 0 (AGI is CLUT8 either way) |
+
+The RGB565 column agrees with round 16 (LB2 2312, MI2 2240, Indy4 2120). SCUMM games save about 0.6 MB (their S2 text plane stays), SCI about 1.1 MB.
+`--set=rgb_rendering=true` (SCI, KQ1) gives 640x480 RGB565 (the default does not cancel it); with `--set=render_target=clut8` too it is CLUT8 (explicit wins; the engine warns
+"RGB rendering not available"). Screenshots: `~/work/tmp/ko-screenshots/dos-clut8b-<game>-*.png`, `dos-rgb565b-<game>-*.png`.
