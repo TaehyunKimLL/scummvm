@@ -384,3 +384,34 @@ conf passed with `-conf` only (machine svga_s3, memsize 32, cputype pentium, cyc
 Checked once with KQ1: it reaches the title at 640x400 RGB565 (`dpmi_free` 20272 KB at 32 MB: not comparable with QEMU's 64 MB / 14848 KB phys_total; compare
 the cost `engine dpmi_free - first-frame dpmi_free` instead). Resume: run `dbxv3.sh` per game (8 in parallel, unique `DISP`), then the cycle (25000/60000), RGB565/CLUT8,
 SQ4/LSL2 target-id and language-folder question, save/load and deep-room items of the round 17 request. Nothing else was run.
+
+# Round 18 (2026-12-05): DOS defaults to CLUT8 (`ko/dos-clut8-default`)
+
+Owner decision: DOS renders on an 8-bit screen with the 1 bpp faces unless told otherwise; other platforms keep `auto`. The DOS backend registers `render_target=clut8`
+(`hiResRegisterPlatformDefaults("dos")`); the packs' HIRESVF.MAP carries the `[font:clut8]` sections.
+
+**What was wrong in the first run of this round (withdrawn).** The staged package (`build-dos.sh stage`) had only the engine's own DATA (`HIRES_TE`, `ENCODING.DAT`), not the
+128 v3 faces and 13 engine maps of the round 16 stage, so the SCUMM runs logged `hires_text_map data:M2KO.MAP: not found` and drew the default one-face map (CLUT8 whatever `auto`
+said), and the SCI runs could not load the packs' faces. Its memory table and "RGB565 shows AA" screenshots were not evidence. Also, every shipped SCUMM pack INI had
+`render_target=auto` in `[scummvm]`; PLAY copies that into the application domain, which beats the registered default, so those packs stayed on RGB565 (builders and the
+converted packs are fixed in the harness, `maps-v3` `pack_ini.py`).
+
+**Second run.** Stage = `build-dos.sh stage` of this tree + `~/work/tmp/v3run-dos/stage/DATA` (the 147 files: v3 faces, engine maps; same bytes as `~/work/tmp/maps-v3/DATA`), packs
+`~/work/tmp/maps-v3-run/<game>/v3.pack` with the `render_target=auto` lines dropped (`pack_ini.py`), QEMU `-cpu pentium2`, 64 MB, irqcheck clean (`~/work/tmp/d8-job.sh`).
+No `render_target`/`hires_text_font` setting vs `--set=render_target=rgb565`; first-frame `dpmi_free` KB. The logs have no `not found` / `does not load` / CLUT8 coverage warning
+(only the SFX-file warnings of the SCUMM games); `Hi-res text: render target clut8|rgb565` (SCUMM) and the mode line confirm the target. The map and faces are told apart by the pictures:
+default one-face glyphs (round 15 look) against the packs' faces; a glyph box has 2 colours on CLUT8 and 4 on RGB565 (KQ1, LB2).
+
+| Game | no setting | mode | `render_target=rgb565` | mode | saved |
+|---|---|---|---|---|---|
+| KQ1 | 4848 | 640x400 CLUT8 | 3728 | 640x480 RGB565 | 1120 |
+| LB2 | 3416 | 640x400 CLUT8 | 2304 | 640x480 RGB565 | 1112 |
+| MI2 | 2836 | 640x400 CLUT8 | 2224 | 640x480 RGB565 | 612 |
+| Indy 4 | 2720 | 640x400 CLUT8 | 2112 | 640x480 RGB565 | 608 |
+| MI1 | 4180 | 640x400 CLUT8 | 3568 | 640x480 RGB565 | 612 |
+| DOTT | 3760 | 640x400 CLUT8 | 3152 | 640x480 RGB565 | 608 |
+| LSL1 AGI | 7884 | 320x200 CLUT8 at start | 7888 | same | 0 (AGI is CLUT8 either way) |
+
+The RGB565 column agrees with round 16 (LB2 2312, MI2 2240, Indy4 2120). SCUMM games save about 0.6 MB (their S2 text plane stays), SCI about 1.1 MB.
+`--set=rgb_rendering=true` (SCI, KQ1) gives 640x480 RGB565 (the default does not cancel it); with `--set=render_target=clut8` too it is CLUT8 (explicit wins; the engine warns
+"RGB rendering not available"). Screenshots: `~/work/tmp/ko-screenshots/dos-clut8b-<game>-*.png`, `dos-rgb565b-<game>-*.png`.

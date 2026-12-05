@@ -136,7 +136,12 @@ text plane and the backend only says which screen formats it can set. Korean tar
 targets with `hires_text=false` stay at 320x200.
 
 - `render_target=auto|clut8|rgb565|rgb555|rgb888`: the screen the hi-res text is drawn on.
-  `auto` (the default) gives a face with anti-aliasing 5-6-5, then 1-5-5-5, then 8 bpp with the
+  **On DOS the default is `clut8`** (owner 2026-12-05): 640x400 8 bpp with the map's 1 bpp
+  `[font:clut8]` faces, because RGB565 costs about 1.1 MB of the 4-5 MB DOS leaves free; set
+  `render_target=rgb565` (or `auto`) for the anti-aliased look, in a game's INI section, USER.INI, `[scummvm]`
+  or `PLAY --set=render_target=rgb565 ID`. Any `render_target` in a pack's `[scummvm]` section (also `auto`) replaces the default,
+  so packs do not carry one. SCI's `rgb_rendering` / `palette_mods` still get an RGB screen. Other platforms default to `auto`.
+  `auto` gives a face with anti-aliasing 5-6-5, then 1-5-5-5, then 8 bpp with the
   map's 1 bpp face (`[font:clut8]`): 16 bit costs half the copy of 32 bit on a DOS bus and is
   required to work. 32-bit XRGB8888 is offered only when `render_target=rgb888` asks for it. A
   target the card cannot set falls back (rgb888 to 565, 565 to 555, then clut8) and says so in the log

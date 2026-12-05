@@ -372,6 +372,113 @@ public:
 #endif
 	}
 
+	// The platform default of render_target (owner 2026-12-05): DOS clut8, everything else auto.
+	void test_platformTargetDefaultFunction() {
+		TS_ASSERT_EQUALS(Common::String(Graphics::hiResPlatformTargetDefault("dos")), "clut8");
+		TS_ASSERT_EQUALS(Common::String(Graphics::hiResPlatformTargetDefault("sdl")), "auto");
+	}
+
+	// The pure lookup: platform/engine/game scopes, most specific wins, later row wins a tie, unmatched keys have no default.
+	void test_lookupDefaultScopes() {
+		const Graphics::HiResDefaultRule rules[] = {
+			{ "dos", "", "", "render_target", "clut8" },
+			{ "dos", "sci", "", "render_target", "rgb565" },
+			{ "dos", "sci", "kq1ko", "render_target", "rgb888" },
+			{ "", "", "", "hangul_break", "any" },
+			{ "dos", "", "", "hangul_break", "word" },
+			{ "dos", "", "", "hangul_break", "any" },
+			{ "", "sci", "", "scale", "2" },
+			{ "", "", "kq1ko", "scale", "1" },
+		};
+		Common::String v;
+		TS_ASSERT(Graphics::hiResLookupDefault(rules, 8, "dos", "agi", "lsl1", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+		TS_ASSERT(Graphics::hiResLookupDefault(rules, 8, "dos", "sci", "lb2", "render_target", v));
+		TS_ASSERT_EQUALS(v, "rgb565");
+		TS_ASSERT(Graphics::hiResLookupDefault(rules, 8, "DOS", "sci", "kq1ko", "RENDER_TARGET", v));
+		TS_ASSERT_EQUALS(v, "rgb888");
+		v = "keep";
+		TS_ASSERT(!Graphics::hiResLookupDefault(rules, 8, "sdl", "sci", "kq1ko", "render_target", v));
+		TS_ASSERT_EQUALS(v, "keep");
+		TS_ASSERT(!Graphics::hiResLookupDefault(rules, 8, "dos", "sci", "kq1ko", "hires_text_blend", v));
+		TS_ASSERT(Graphics::hiResLookupDefault(rules, 8, "dos", "sci", "x", "hangul_break", v));
+		TS_ASSERT_EQUALS(v, "any");	// tie: the later row
+		TS_ASSERT(Graphics::hiResLookupDefault(rules, 8, "sdl", "sci", "x", "hangul_break", v));
+		TS_ASSERT_EQUALS(v, "any");	// the wildcard row
+		TS_ASSERT(Graphics::hiResLookupDefault(rules, 8, "dos", "sci", "kq1ko", "scale", v));
+		TS_ASSERT_EQUALS(v, "1");	// a game row beats an engine row
+		TS_ASSERT(Graphics::hiResLookupDefault(rules, 8, "dos", "sci", "lb2", "scale", v));
+		TS_ASSERT_EQUALS(v, "2");
+		TS_ASSERT(!Graphics::hiResLookupDefault(nullptr, 0, "dos", "sci", "x", "render_target", v));
+	}
+
+	// Specificity is weighted (game > engine > platform), not counted, and independent of the row order.
+	void test_lookupDefaultRanking() {
+		Common::String v;
+		const Graphics::HiResDefaultRule a[] = {		// a platform+engine row, then a game-only row
+			{ "dos", "sci", "", "k", "engine" }, { "", "", "kq1", "k", "game" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(a, 2, "dos", "sci", "kq1", "k", v));
+		TS_ASSERT_EQUALS(v, "game");		// one scope (game) beats two (platform, engine)
+		const Graphics::HiResDefaultRule b[] = {		// the more specific row first, a less specific one later
+			{ "dos", "sci", "", "k", "specific" }, { "dos", "", "", "k", "later" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(b, 2, "dos", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "specific");
+		const Graphics::HiResDefaultRule c[] = {		// a dos row first, a wildcard row later: the platform row is more specific
+			{ "dos", "", "", "k", "dos" }, { "", "", "", "k", "any" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(c, 2, "dos", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "dos");
+		TS_ASSERT(Graphics::hiResLookupDefault(c, 2, "sdl", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "any");
+		const Graphics::HiResDefaultRule d[] = {		// engine row beats platform row
+			{ "dos", "", "", "k", "platform" }, { "", "sci", "", "k", "engine" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(d, 2, "dos", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "engine");
+	}
+
+	// DOS branch through ConfMan, from the defaults to the resolved target: no setting gives CLUT8 with the stamp, any
+	// explicit setting (transient = command line, application domain, auto too) wins; a non-DOS platform keeps auto.
+	void test_platformTargetDefaultResolves() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Common::install_null_g_system();
+		const uint32 offered = (1u << Graphics::kHiResTargetRgb565) | (1u << Graphics::kHiResTargetRgb888);
+		Common::Array<Common::String> w;
+		Common::String note;
+
+		Graphics::hiResRegisterPlatformDefaults("sdl");		// non-DOS: nothing registered, auto, RGB with an AA face
+		Graphics::HiResOptions o = Graphics::readHiResOptions(w);
+		TS_ASSERT_EQUALS(o.target, Graphics::kHiResTargetAuto);
+		TS_ASSERT_EQUALS(Graphics::resolveRenderTarget(o, nullptr, true, offered, note), Graphics::kHiResTargetRgb888);
+
+		Graphics::hiResRegisterPlatformDefaults("dos");		// DOS
+		o = Graphics::readHiResOptions(w);
+		TS_ASSERT_EQUALS(o.target, Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(Graphics::resolveRenderTarget(o, nullptr, true, offered, note), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(Graphics::composeMode(Graphics::kHiResTargetClut8, Graphics::kHiResBlendAuto), Graphics::TextCompose::kStamp);
+
+		ConfMan.set("render_target", "rgb565", Common::ConfigManager::kTransientDomain);
+		o = Graphics::readHiResOptions(w);
+		TS_ASSERT_EQUALS(Graphics::resolveRenderTarget(o, nullptr, true, offered, note), Graphics::kHiResTargetRgb565);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kTransientDomain);
+
+		ConfMan.set("render_target", "auto", Common::ConfigManager::kTransientDomain);
+		o = Graphics::readHiResOptions(w);
+		TS_ASSERT_EQUALS(o.target, Graphics::kHiResTargetAuto);
+		TS_ASSERT_EQUALS(Graphics::resolveRenderTarget(o, nullptr, true, offered, note), Graphics::kHiResTargetRgb888);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kTransientDomain);
+
+		ConfMan.set("render_target", "rgb888", Common::ConfigManager::kApplicationDomain);
+		o = Graphics::readHiResOptions(w);
+		TS_ASSERT_EQUALS(o.target, Graphics::kHiResTargetRgb888);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kApplicationDomain);
+
+		o = Graphics::readHiResOptions(w);
+		TS_ASSERT_EQUALS(o.target, Graphics::kHiResTargetClut8);	// the default is back once the settings are gone
+		TS_ASSERT(w.empty());
+		ConfMan.registerDefault("render_target", "auto");	// put the default back: registerDefault cannot be undone
+		Common::uninstall_null_g_system();
+#endif
+	}
+
 	// The ConfMan path: transient keys are read, a bad one is a warning.
 	void test_readThroughConfMan() {
 		Common::install_null_g_system();

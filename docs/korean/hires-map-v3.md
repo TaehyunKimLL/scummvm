@@ -102,10 +102,18 @@ a missing list -> `preload NAME (path): not found` (run `Jpre`, shown as `Hi-res
 | `hires_text_font` | `auto svf bitmap ttf` | auto | order of maps: the named kind first, then svf, bitmap (`hiResFontOrder`, `:139-149`); `HIRESVF.MAP`, `HIRESBIT.MAP`; `ttf` -> note `hires_text_font=ttf: this build draws no TrueType hi-res text` (**`HIRESTTF.MAP` is never read**, section 7); a bad value -> `hires_text_font 'x' is not auto, svf, bitmap or ttf; ignoring it` |
 | `hires_text_scale` | auto 1 2 | auto | beats `[render] scale` (see there); bad value warns |
 | `hires_text_blend` | auto on off | auto | beats `[render] blend` |
-| `render_target` | auto clut8 rgb565 rgb555 rgb888 | auto | beats `[render] target`; see below |
+| `render_target` | auto clut8 rgb565 rgb555 rgb888 | auto (**DOS: clut8**) | beats `[render] target`; see below and "Platform defaults" |
 | `hangul_break` | word any | word | beats `[layout] hangul` |
 | `hires_text_log` | bool | false | AGI and SCUMM log each character a chain lacks once (`agi/hirestext.cpp:174`); SCI ignores it |
 | `hires_text_whole_kb` | 0..16384 | 256 (DOS 64) | whole-or-stream limit; 0 streams everything |
+
+Platform defaults (owner 2026-12-05): "DOS default is CLUT8; Windows and other platforms default to RGB565 or 32-bit with AA." The DOS backend registers `render_target=clut8` in ConfMan at start (`hiResRegisterPlatformDefaults("dos")`, `hires_options.cpp`; rows of `hiResBuiltinDefaults`). With **no `render_target` set anywhere** a DOS build draws on a 640x400 CLUT8 screen and the engine loads the map's `[font:clut8]` sections (the shipped packs carry them in HIRESVF.MAP, so no `anti-aliased face on a CLUT8 screen` warning). Every other platform registers nothing and keeps `auto` (rgb888 > rgb565 > rgb555 with the AA faces).
+
+"Set anywhere" is literal: PLAY copies the pack INI's `[scummvm]` section into RUN.INI's application domain, and ConfigManager reads that before a registered default. A pack INI with `render_target=auto` in `[scummvm]` therefore **undoes** the DOS default (every SCUMM pack of the first v3 round had one; the builders no longer write it and `pack_ini.py` / `convert_packs_v3.py` drop it from built packs). A pack opts into RGB, or a user does, by setting `render_target=rgb565` (or `auto`, which picks rgb565 on DOS) in a game's own INI section, in USER.INI, in `[scummvm]` of SCUMMVM.INI, or per run with `PLAY --set=render_target=rgb565 ID`. Only `render_target` brings the AA look back; `hires_text_font=` and `hires_text_map=` choose which map or faces are read and do not change the screen (on the CLUT8 default an AA-only map named by `hires_text_map=` is stamped at coverage >= 128, with the warning). The DOS default is a ConfMan default, so it also beats a map's `[render] target`.
+
+SCI's own `rgb_rendering` and `palette_mods` (read by `SciGfxDriver::create`, `drivers/init.cpp`) ask for an RGB screen; the default clut8 must not cancel them: while `render_target` itself is unset, the DOS backend's screen-format cap (`DOS::renderTargetCapFromConf`, `dos-modes.h`) is open (RGB offered) when either option is true. An explicitly set `render_target=clut8` still wins. The hi-res text then stays on its CLUT8 1 bpp faces (`render_target` resolves clut8) drawn on the RGB screen.
+
+The lookup `hiResLookupDefault(rules, platform, engine, game, key)` is pure (rows `{platform, engine, game, key, value}`, empty = any, most specific wins) so a defaults file can feed it later.
 
 Bad values of any setting: `key 'v' is not <allowed>; ignoring it` (run `Rbad`: all four warned, defaults kept, `spec-lb1-Rbad.png` = default).
 

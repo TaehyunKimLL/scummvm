@@ -23,6 +23,7 @@
 #define BACKENDS_PLATFORM_DOS_DOS_MODES_H
 
 #include "common/array.h"
+#include "common/config-manager.h"
 #include "common/list.h"
 #include "common/util.h"
 #include "common/str.h"
@@ -112,15 +113,41 @@ inline Common::List<Graphics::PixelFormat> supportedFormats(const Common::Array<
  * so the options can list every screen the hardware has. Otherwise @p value
  * (the ConfMan render_target, empty when unset) is parsed; a value that is
  * not auto, clut8, rgb565, rgb555 or rgb888 gives no cap and sets @p invalid.
+ * @p valueExplicit: the user set render_target (command line, game or application
+ * section); false when @p value is only the registered platform default (clut8).
+ * @p userAsksRgb: the user set an option the engine honours as a request for an
+ * RGB screen (SCI rgb_rendering, palette_mods). The default must not cancel that
+ * request: a default (not explicit) value gives no cap then. An explicit value always wins.
  */
-inline Graphics::HiResRenderTarget renderTargetCap(bool gameActive, const Common::String &value, bool &invalid) {
+inline Graphics::HiResRenderTarget renderTargetCap(bool gameActive, const Common::String &value, bool &invalid,
+                                                   bool valueExplicit = true, bool userAsksRgb = false) {
 	if (!gameActive || value.empty())
+		return Graphics::kHiResTargetAuto;
+	if (!valueExplicit && userAsksRgb)
 		return Graphics::kHiResTargetAuto;
 	Graphics::HiResRenderTarget t;
 	if (Graphics::HiResFontMap::parseRenderTarget(value, t))
 		return t;
 	invalid = true;
 	return Graphics::kHiResTargetAuto;
+}
+
+/** A ConfMan key as a bool without ever aborting: ConfMan.getBool() error()s on a value that is not a boolean. */
+inline bool confBoolOrFalse(const char *key) {
+	bool b = false;
+	return ConfMan.hasKey(key) && Common::parseBool(ConfMan.get(key), b) && b;
+}
+
+/**
+ * renderTargetCap() over ConfMan: render_target (default included), whether it was set, rgb_rendering / palette_mods.
+ * The two RGB options are read only while a game runs and render_target is not set by the user (all that can matter),
+ * and a value that is not a boolean counts as false instead of aborting.
+ */
+inline Graphics::HiResRenderTarget renderTargetCapFromConf(bool gameActive, bool &invalid, Common::String &value) {
+	value = ConfMan.get("render_target");
+	const bool explicitValue = ConfMan.hasKey("render_target");
+	const bool userRgb = gameActive && !explicitValue && (confBoolOrFalse("palette_mods") || confBoolOrFalse("rgb_rendering"));
+	return renderTargetCap(gameActive, value, invalid, explicitValue, userRgb);
 }
 
 /** The size getSupportedFormats() answers for; see formatsSize(). */

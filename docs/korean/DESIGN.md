@@ -427,7 +427,7 @@ Keys (ConfMan, engine-neutral; `jamo`'s `sci_hangul_*`/`agi_hangul_*` renamed):
 | `hires_text_font` | auto, svf, bitmap, ttf | auto (svf -> bitmap -> ttf) | `pickHiResMap` |
 | `hires_text_scale` | auto, 1, 2 | auto (2 at 320x200) | engine |
 | `hires_text_blend` | auto, on, off | auto | compositor |
-| `render_target` | auto, clut8, rgb565, rgb555, rgb888 | auto | engine driver choice |
+| `render_target` | auto, clut8, rgb565, rgb555, rgb888 | auto (DOS: clut8, decision 19) | engine driver choice |
 | `hires_text_map` | path | - | override of the picked map |
 | `text_encoding` | auto, utf8, cp949 | auto | `TextMode` |
 | `hangul_input`, `hangul_start`, `hangul_builtin` | bool | auto/true/true | event manager |
@@ -594,6 +594,7 @@ where noted. The numbering is kept so earlier references still work.
 | 16 | `render_target=auto` picks the pixel format in the order **RGB888 > RGB565 > RGB555**; an explicit `clut8` always wins. A single backend format is passed to `initGraphics`, because it takes the first format of a list. |
 | 17 | DOS: save names are mapped to 8.3 (first four characters plus four base-36 hash digits) with a `SAVEIDX.TXT` index so wildcard listings still match engine names; engine data names in 8.3 (M6) remain a DOS release blocker for LFN-less systems. MMX is allowed **only** inside the text composite (CPUID-gated, scalar exact-table fallback, byte-identical output). |
 | 18 | Implementation reviews run on the Opus lane plus agy and opencode in parallel (agy later set aside as a merge gate); from 2026-11-24 reviews and independent work are launched through the LiteLLM gateway. |
+| 19 | **Platform defaults of `render_target` (owner, 2026-12-05): DOS is CLUT8 (1 bpp faces, the maps' `[font:clut8]` sections; RGB565 costs about 1.1 MB of the 4-5 MB free), every other platform stays `auto` (RGB, AA faces, decision 16).** The DOS backend registers it as a ConfMan default (`hiResRegisterPlatformDefaults`); any explicit setting wins. The defaults are rows of a pure lookup `(platform, engine, game, key) -> value` (`hires_options.cpp`), the shape a defaults file would feed. |
 
 Consequence of decision 10: the old CP949 in-place data of LB1 and Camelot is not read by the new tree. Their
 existing translations are converted by the harness builders (`build_sci_*.py`) into the new packaging, so the

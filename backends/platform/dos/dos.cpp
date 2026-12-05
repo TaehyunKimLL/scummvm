@@ -57,6 +57,7 @@
 #include "backends/platform/dos/dos-silence.h"
 #include "backends/platform/dos/blaster.h"
 #include "common/textconsole.h"
+#include "graphics/hires_text/hires_options.h"
 #include "graphics/hires_text/text_compose.h"
 #include "backends/fs/posix/posix-fs-factory.h"
 #include "backends/mutex/dos/dos-mutex.h"
@@ -240,6 +241,10 @@ void OSystem_DOS::initBackend() {
 	// whole; jamo measured the per-seek cost of streaming under DOSBox and chose whole-file reads up to
 	// 512 KB for MI1 talkie fonts: revisit with the acceptance numbers (P7 Task g6).
 	ConfMan.registerDefault("hires_text_whole_kb", 64);
+	// render_target: DOS starts on an 8-bit screen with the maps' 1 bpp [font:clut8] faces (owner 2026-12-05; RGB565 costs
+	// about 1.1 MB of the free memory). render_target=rgb565 (or any setting) still wins; read by the engines'
+	// readHiResOptions() and by DosGraphicsManager::getSupportedFormats() through ConfMan.
+	Graphics::hiResRegisterPlatformDefaults("dos");
 	// The GUI's two overlay-sized screens (600 KB each at 640x480 RGB565)
 	// are given back while no dialog is open.
 	ConfMan.registerDefault("gui_release_buffers", true);
