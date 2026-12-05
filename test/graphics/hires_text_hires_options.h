@@ -412,6 +412,29 @@ public:
 		TS_ASSERT(!Graphics::hiResLookupDefault(nullptr, 0, "dos", "sci", "x", "render_target", v));
 	}
 
+	// Specificity is weighted (game > engine > platform), not counted, and independent of the row order.
+	void test_lookupDefaultRanking() {
+		Common::String v;
+		const Graphics::HiResDefaultRule a[] = {		// a platform+engine row, then a game-only row
+			{ "dos", "sci", "", "k", "engine" }, { "", "", "kq1", "k", "game" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(a, 2, "dos", "sci", "kq1", "k", v));
+		TS_ASSERT_EQUALS(v, "game");		// one scope (game) beats two (platform, engine)
+		const Graphics::HiResDefaultRule b[] = {		// the more specific row first, a less specific one later
+			{ "dos", "sci", "", "k", "specific" }, { "dos", "", "", "k", "later" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(b, 2, "dos", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "specific");
+		const Graphics::HiResDefaultRule c[] = {		// a dos row first, a wildcard row later: the platform row is more specific
+			{ "dos", "", "", "k", "dos" }, { "", "", "", "k", "any" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(c, 2, "dos", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "dos");
+		TS_ASSERT(Graphics::hiResLookupDefault(c, 2, "sdl", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "any");
+		const Graphics::HiResDefaultRule d[] = {		// engine row beats platform row
+			{ "dos", "", "", "k", "platform" }, { "", "sci", "", "k", "engine" } };
+		TS_ASSERT(Graphics::hiResLookupDefault(d, 2, "dos", "sci", "x", "k", v));
+		TS_ASSERT_EQUALS(v, "engine");
+	}
+
 	// DOS branch through ConfMan, from the defaults to the resolved target: no setting gives CLUT8 with the stamp, any
 	// explicit setting (transient = command line, application domain, auto too) wins; a non-DOS platform keeps auto.
 	void test_platformTargetDefaultResolves() {

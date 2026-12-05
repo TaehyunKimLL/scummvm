@@ -143,9 +143,9 @@ Common::List<Graphics::PixelFormat> DosGraphicsManager::getSupportedFormats() co
 	// alone for clut8); the engine chooses among the formats offered. The
 	// launcher and its options dialogs see every format.
 	const DOS::FormatsSize size = DOS::formatsSize(_lastInitW, _lastInitH);
-	const Common::String value = ConfMan.get("render_target");
+	Common::String value;
 	bool invalid = false;
-	const Graphics::HiResRenderTarget cap = DOS::renderTargetCap(ConfMan.getActiveDomain() != nullptr, value, invalid);
+	const Graphics::HiResRenderTarget cap = DOS::renderTargetCapFromConf(ConfMan.getActiveDomain() != nullptr, invalid, value);
 	if (invalid) {
 		// Asked for often (engines, videos, the options): say it once per
 		// value while a game runs; engineStopped() forgets it.

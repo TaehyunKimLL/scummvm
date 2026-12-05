@@ -1,6 +1,7 @@
 #include <cxxtest/TestSuite.h>
 #include "backends/platform/dos/dos-modes.h"
 #include "graphics/hires_text/hires_options.h"
+#include "test/system/null_osystem.h"
 
 class DosModesTestSuite : public CxxTest::TestSuite {
 	static Common::Array<DOS::VideoMode> staging() {
@@ -136,7 +137,8 @@ public:
 		TS_ASSERT_EQUALS(DOS::supportedFormats(m, 320, 200, Graphics::kHiResTargetAuto).size(), 1u);
 	}
 
-	// The DOS default (render_target=clut8 registered in ConfMan, which getSupportedFormats() reads) offers CLUT8 alone.
+	// The DOS default's value (render_target=clut8) fed straight into renderTargetCap() offers CLUT8 alone; the ConfMan path
+	// that getSupportedFormats() runs is test_cap_from_conf_*.
 	void test_dos_default_target_offers_clut8_alone() {
 		bool invalid = false;
 		const Graphics::HiResRenderTarget cap =
@@ -147,6 +149,53 @@ public:
 		TS_ASSERT(sameList(DOS::supportedFormats(dosboxX(), 640, 400, cap), want, 1));
 		// Elsewhere (and on DOS with render_target=auto) the caps stay open.
 		TS_ASSERT_EQUALS(DOS::renderTargetCap(true, Graphics::hiResPlatformTargetDefault("sdl"), invalid), Graphics::kHiResTargetAuto);
+	}
+
+	// The real path (renderTargetCapFromConf, what getSupportedFormats() calls): the registered DOS default, an explicit
+	// setting, and SCI's rgb_rendering / palette_mods, which the default must not cancel.
+	void test_cap_from_conf_default_and_explicit() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Common::install_null_g_system();
+		Graphics::hiResRegisterPlatformDefaults("dos");
+		bool invalid = false;
+		Common::String v;
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);	// nothing set
+		TS_ASSERT_EQUALS(v, "clut8");
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(false, invalid, v), Graphics::kHiResTargetAuto);	// the launcher
+		ConfMan.set("render_target", "rgb565", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetRgb565);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kTransientDomain);
+		ConfMan.set("render_target", "clut8", Common::ConfigManager::kApplicationDomain);	// explicit clut8
+		ConfMan.set("rgb_rendering", "true", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);	// explicit wins
+		ConfMan.removeKey("rgb_rendering", Common::ConfigManager::kTransientDomain);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT(!invalid);
+		ConfMan.registerDefault("render_target", "auto");	// registerDefault cannot be undone
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	void test_cap_from_conf_rgb_requests_beat_the_default() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Common::install_null_g_system();
+		Graphics::hiResRegisterPlatformDefaults("dos");
+		bool invalid = false;
+		Common::String v;
+		const char *keys[] = { "rgb_rendering", "palette_mods" };
+		for (int i = 0; i < 2; ++i) {
+			ConfMan.set(keys[i], "true", Common::ConfigManager::kTransientDomain);
+			TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetAuto);	// RGB offered
+			ConfMan.set(keys[i], "false", Common::ConfigManager::kTransientDomain);
+			TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);	// set but false
+			ConfMan.removeKey(keys[i], Common::ConfigManager::kTransientDomain);
+		}
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);
+		TS_ASSERT(DOS::renderTargetCap(true, "clut8", invalid, false, true) == Graphics::kHiResTargetAuto);
+		TS_ASSERT(DOS::renderTargetCap(true, "clut8", invalid, true, true) == Graphics::kHiResTargetClut8);
+		ConfMan.registerDefault("render_target", "auto");
+		Common::uninstall_null_g_system();
+#endif
 	}
 
 	void test_render_target_cap_only_while_a_game_runs() {
