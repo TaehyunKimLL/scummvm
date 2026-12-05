@@ -71,8 +71,10 @@ public:
 	Graphics::HiResRenderTarget getTarget() const { return _target; }
 	/** The screen format the target needs: CLUT8, or the RGB format the driver asks the backend for. */
 	Graphics::PixelFormat getScreenFormat() const { return Graphics::hiResTargetFormat(_target); }
-	/** How many times the engine has said that an anti-aliased face is drawn on the CLUT8 screen (once per run at most). */
+	/** How many times the engine has said that an anti-aliased face is drawn on the CLUT8 screen (once per font id at most). */
 	uint coverageOnClut8Warnings() const { return _coverageWarnings; }
+	/** scale= / hires_text_scale resolved: 2 (hi-res text) or 1 (a face pixel is a game pixel: faces drawn pixel-doubled). */
+	int getTextScale() const { return _textScale; }
 	/**
 	 * The screen the driver really got from the backend. When the text wanted RGB and the screen is another target (another
 	 * RGB format, or CLUT8: an RGB request the backend could not give) the text switches to the screen's target: the map is
@@ -109,6 +111,8 @@ private:
 	void loadTargetSections(Common::Array<Common::String> &notes);
 
 	uint _coverageWarnings;
+	Common::HashMap<int, bool> _coverageWarned; ///< font ids the anti-aliased-face warning named
+	int _textScale;
 	uint _generation;
 	Common::Array<Graphics::HiResFontSet *> _retiredSets; ///< replaced by setScreenFormat, kept for the fonts built over them
 	bool _hangulBreakSet;
@@ -126,9 +130,23 @@ private:
 };
 
 /**
+ * The game's SCI font as the font set sees it (advance=game): widths in hi-res pixels, -1 where the font has no glyph.
+ */
+class SciGameFontMetrics : public Graphics::HiResOriginalFont {
+public:
+	explicit SciGameFontMetrics(GfxFont *font) : _font(font) {}
+	int getAdvance(uint32 cp) const override;
+
+private:
+	GfxFont *_font;
+};
+
+/**
  * A SCI font whose code points the map routes to faces are drawn into the
  * text plane at SciHiResText::kScale; the rest (range ...=original) by the
- * game's own font. Widths are low-res pixels, rounded up.
+ * game's own font. Widths are low-res pixels, rounded up. The map's cell=,
+ * align= and advance= decide the line height, where the face's baseline goes
+ * in the line and the pen's travel (docs/korean/plans/P8-map-keys.md).
  */
 class GfxFontHiRes : public GfxFont {
 public:
@@ -147,10 +165,12 @@ private:
 	bool isOriginal(uint32 chr) const;
 
 	GfxFont *_original;
+	SciGameFontMetrics _metrics;
 	const Graphics::HiResFontSet &_set;
 	Graphics::TextPlane &_plane;
 	byte _height;
-	int _lineHeight; ///< hi-res px of the faces' ascent + descent
+	int _lineHeight;   ///< hi-res px of the faces' ascent + descent
+	int _gameBaseline; ///< hi-res px below the line top of the game font's baseline; -1 unknown (align=game only)
 };
 
 } // End of namespace Sci

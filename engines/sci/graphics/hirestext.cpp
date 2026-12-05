@@ -25,6 +25,7 @@
 
 #include "graphics/hires_text/font_map.h"
 #include "graphics/hires_text/id_plan.h"
+#include "graphics/hires_text/placement.h"
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/svfface.h"
 
@@ -34,7 +35,7 @@ namespace Sci {
 
 const char *const SciHiResText::kDefaultMap = "data:hires_text/maps/korean-default.map";
 
-SciHiResText::SciHiResText() : _coverageWarnings(0), _generation(0), _hangulBreakSet(false), _hangulBreak(Graphics::kHangulBreakWord), _active(false), _files(nullptr), _ownFiles(false), _faces(nullptr),
+SciHiResText::SciHiResText() : _coverageWarnings(0), _textScale(kScale), _generation(0), _hangulBreakSet(false), _hangulBreak(Graphics::kHangulBreakWord), _active(false), _files(nullptr), _ownFiles(false), _faces(nullptr),
 	_target(Graphics::kHiResTargetClut8), _blend(Graphics::kHiResBlendAuto) {
 }
 
@@ -86,6 +87,10 @@ bool SciHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	_blend = Graphics::resolveBlend(options, &_pick.map);
 
 	loadTargetSections(notes);
+	// scale=: the plane is kScale times the game (the upscaled driver); a text scale of 1 draws each face pixel as a game pixel.
+	_textScale = CLIP<int>(Graphics::resolveScale(options, &_pick.map, 320, 200), 1, (int)kScale);
+	if (_textScale != kScale)
+		notes.push_back(Common::String::format("text scale %d: faces drawn %d times", _textScale, (int)kScale / _textScale));
 	_breakRules = _pick.map.layout.apply(Graphics::BreakRules());
 	_hangulBreakSet = options.hangulBreakSet;
 	_hangulBreak = options.hangulBreak;
@@ -150,29 +155,58 @@ const Graphics::HiResFontSet *SciHiResText::getFontSet(int fontId) {
 		return _sets[fontId];
 	Common::Array<Common::String> warnings;
 	Graphics::HiResFontSet *set = new Graphics::HiResFontSet();
-	if (!set->build(Graphics::compileIdPlan(_pick.map, fontId, warnings), _pick.map, *_faces, warnings)) {
+	Graphics::HiResBuildParams params;
+	params.multiplier = (int)kScale / _textScale; // SCI's line grows with the face (cell=glyph): no fit
+	if (!set->build(Graphics::compileIdPlan(_pick.map, fontId, warnings), _pick.map, *_faces, warnings, params)) {
 		delete set;
 		set = nullptr;
 	}
-	// A face with coverage on a CLUT8 screen is stamped at coverage >= 128 (its edges are cut): say so once.
-	for (uint c = 0; set && _target == Graphics::kHiResTargetClut8 && !_coverageWarnings && c < set->getChainCount(); ++c)
-		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !_coverageWarnings; ++f)
-			if (set->getChain(c)->getFace(f)->getBpp() > 1) {
-				++_coverageWarnings;
-				warning("Hi-res text, font %d: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; "
-				        "give the map a [font:clut8] section with a 1 bpp face", fontId);
-			}
+	// A face with coverage on a CLUT8 screen is stamped at coverage >= 128 (its edges are cut): said once per font id.
+	bool aa = false;
+	for (uint c = 0; set && _target == Graphics::kHiResTargetClut8 && !aa && c < set->getChainCount(); ++c)
+		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !aa; ++f)
+			aa = set->getChain(c)->getFace(f)->getBpp() > 1;
+	if (aa && !_coverageWarned.contains(fontId)) {
+		_coverageWarned[fontId] = true;
+		++_coverageWarnings;
+		warning("Hi-res text, font %d: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; "
+		        "give the map a [font:clut8] section with a 1 bpp face", fontId);
+	}
 	for (uint i = 0; i < warnings.size(); ++i)
 		warning("Hi-res text, font %d: %s", fontId, warnings[i].c_str());
+	for (uint i = 0; set && i < set->getNotes().size(); ++i)
+		debug(1, "Hi-res text: %s", set->getNotes()[i].c_str());
 	_sets[fontId] = set;
 	return set;
 }
 
+int SciGameFontMetrics::getAdvance(uint32 cp) const {
+	const int w = _font->getCharWidth(cp);
+	return w > 0 ? w * SciHiResText::kScale : -1;
+}
+
 GfxFontHiRes::GfxFontHiRes(GfxFont *original, const Graphics::HiResFontSet &set, Graphics::TextPlane &plane) :
-	_original(original), _set(set), _plane(plane) {
-	_lineHeight = _set.getAscent() + _set.getDescent();
+	_original(original), _metrics(original), _set(set), _plane(plane), _gameBaseline(-1) {
 	const int s = SciHiResText::kScale;
-	_height = (byte)MAX<int>(_original->getHeight(), (_lineHeight + s - 1) / s);
+	const Graphics::HiResIdPlan &plan = _set.getPlan();
+	_lineHeight = _set.getAscent() + _set.getDescent();
+	if (plan.align == Graphics::kHiResAlignGame) {
+		int bottoms[8];
+		const int n = strlen(Graphics::HiResPlacement::kBaselineProbes);
+		for (int i = 0; i < n; ++i)
+			bottoms[i] = _original->getInkBottom((byte)Graphics::HiResPlacement::kBaselineProbes[i]);
+		const int b = Graphics::HiResPlacement::gameBaseline(bottoms, n);
+		_gameBaseline = b < 0 ? -1 : b * s;
+		if (_gameBaseline < 0)
+			debug(1, "Hi-res text, font %d: align=game, but the game font has no baseline (no ink in %s): centred",
+			      plan.id, Graphics::HiResPlacement::kBaselineProbes);
+	}
+	// cell=game: the game font's line; cell=glyph: grown to hold the face's line where it goes (align=).
+	int need = _lineHeight;
+	if (_gameBaseline >= 0)
+		need = MAX(need, _gameBaseline + _set.getDescent());
+	_height = plan.cell == Graphics::kHiResCellGame ? _original->getHeight() :
+	          (byte)MIN<int>(255, MAX<int>(_original->getHeight(), (need + s - 1) / s));
 }
 
 GfxFontHiRes::~GfxFontHiRes() {
@@ -189,7 +223,7 @@ byte GfxFontHiRes::getCharWidth(uint32 chr) {
 	if (isOriginal(chr))
 		return _original->getCharWidth(chr);
 	const int s = SciHiResText::kScale;
-	return (byte)MIN<int>(255, (_set.getAdvance(chr) + s - 1) / s);
+	return (byte)MIN<int>(255, (_set.getAdvance(chr, &_metrics) + s - 1) / s);
 }
 
 void GfxFontHiRes::draw(uint32 chr, int16 top, int16 left, byte color, bool greyedOutput) {
@@ -197,10 +231,18 @@ void GfxFontHiRes::draw(uint32 chr, int16 top, int16 left, byte color, bool grey
 		_original->draw(chr, top, left, color, greyedOutput);
 		return;
 	}
-	// The faces' line is centred in the SCI line; shift= moves it down.
+	// align=: the faces' line centred in the SCI line (the default), its top on the line's top, or its baseline on the
+	// game font's; shift= moves it down (drawChar() adds it). cell=game cuts the face to the line's rows.
 	const int s = SciHiResText::kScale;
-	const int baseline = top * s + (_height * s - _lineHeight) / 2 + _set.getAscent(); // drawChar() adds the shift
-	_set.drawChar(chr, left * s, baseline, _plane, color);
+	const Graphics::HiResIdPlan &plan = _set.getPlan();
+	const int baseline = Graphics::HiResPlacement::baseline(plan.align, top * s, _height * s, _set.getAscent(),
+	                                                         _set.getDescent(), _gameBaseline);
+	if (plan.cell == Graphics::kHiResCellGame) {
+		const Common::Rect line(0, top * s, _plane.getWidth(), (top + _height) * s);
+		_set.drawChar(chr, left * s, baseline, _plane, color, &line, &_metrics);
+	} else {
+		_set.drawChar(chr, left * s, baseline, _plane, color, nullptr, &_metrics);
+	}
 }
 
 } // End of namespace Sci

@@ -303,7 +303,7 @@ public:
 	}
 
 	// A map that names an AA face for CLUT8 anyway (no [font:clut8]): the plane keeps the coverage and the sink stamps it at
-	// 128 (the defined fallback); the engine says so once.
+	// 128 (the defined fallback); the engine says so once per font id.
 	void test_aaFaceOnClut8IsStampedAndWarnedOnce() {
 		HiResTest::MemoryFiles files;
 		files.addText("game/ko/HIRESVF.MAP", "[map]\nversion=3\n[fonts]\nng=data:aa/NG16P.SVF\nja=data:aa/NG16JA.SVF\n[font]\nface=ng,ja\nsize=16\n");
@@ -317,11 +317,14 @@ public:
 		TS_ASSERT_EQUALS(t.coverageOnClut8Warnings(), 0u);
 		TS_ASSERT_EQUALS(chainBpps(t.getFontSet(0)), "2 2");
 		TS_ASSERT_EQUALS(t.coverageOnClut8Warnings(), 1u);
-		// once: the same id again, other font ids and a second call give no second warning
+		// once per font id (gap 7: each id names itself): the same id again gives no second warning, other ids one each
 		TS_ASSERT(t.getFontSet(0));
+		TS_ASSERT_EQUALS(t.coverageOnClut8Warnings(), 1u);
 		TS_ASSERT(t.getFontSet(300));
 		TS_ASSERT(t.getFontSet(4));
-		TS_ASSERT_EQUALS(t.coverageOnClut8Warnings(), 1u);
+		TS_ASSERT_EQUALS(t.coverageOnClut8Warnings(), 3u);
+		TS_ASSERT(t.getFontSet(300));
+		TS_ASSERT_EQUALS(t.coverageOnClut8Warnings(), 3u);
 		TS_ASSERT_EQUALS(levelsOf(t.getFontSet(0)), 7u);	// the plane has the levels; TextCompose::kStamp cuts them at 128
 		TS_ASSERT_EQUALS(t.getComposeMode(), Graphics::TextCompose::kStamp);
 	}
@@ -406,5 +409,163 @@ public:
 		}
 		TS_ASSERT(topRow[0] >= 0 && topRow[1] >= 0);
 		TS_ASSERT_EQUALS(topRow[1] - topRow[0], 2);
+	}
+
+	// --- P8: cell=, align=, advance=game and scale= (docs/korean/plans/P8-map-keys.md) ---
+
+	// A game font with Latin only (an SCI font has no Hangul): 6 px wide, 8 high, the capitals' ink ending on row 7.
+	class LatinFont : public Sci::GfxFont {
+	public:
+		byte getHeight() override { return 8; }
+		byte getCharWidth(uint32 chr) override { return chr < 0x80 ? 6 : 0; }
+		int getInkBottom(uint32 chr) override { return chr < 0x80 ? 7 : -1; }
+		void draw(uint32 chr, int16 top, int16 left, byte color, bool greyedOutput) override {}
+	};
+
+	static const char *keysMap() {
+		return "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\nmarks=data:fixture/MARKS.SVF\n"
+		       "[font]\nface=jamo\nrange.basic-latin=original\n"
+		       "[font.10]\ncell=game\nsize=32\n"
+		       "[font.11]\nsize=32\n"
+		       "[font.12]\nalign=font\n"
+		       "[font.13]\nalign=game\n"
+		       "[font.14]\nface=marks,jamo\nrange.basic-latin=same\nadvance=game\n"
+		       "[font.15]\nface=marks,jamo\nrange.basic-latin=same\n";
+	}
+
+	// The plane's coverage after @p font drew U+AC00 at low-res (20, 10); @p rows gets the first and last ink row (-1: none).
+	static Common::Array<byte> drawGa(Sci::SciHiResText &t, Sci::GfxFontHiRes &font, int &first, int &last) {
+		t.getPlane().clearLowresRect(Common::Rect(0, 0, 320, 200));
+		font.draw(0xAC00, 10, 20, 15, false);
+		first = last = -1;
+		for (int y = 0; y < t.getPlane().getHeight(); ++y)
+			for (int x = 0; x < t.getPlane().getWidth(); ++x)
+				if (t.getPlane().getCoverage(x, y)) {
+					if (first < 0)
+						first = y;
+					last = y;
+				}
+		return HiResTest::coverageOf(t.getPlane());
+	}
+
+	// What the set draws with its baseline at @p baseline (hi-res) and the pen at hi-res x 40: the model of each align.
+	static Common::Array<byte> expectGa(const Graphics::HiResFontSet &set, int baseline) {
+		Graphics::TextPlane p;
+		p.create(320, 200, 2);
+		set.drawChar(0xAC00, 40, baseline, p, 15);
+		return HiResTest::coverageOf(p);
+	}
+
+	bool setupKeys(Sci::SciHiResText &t, HiResTest::MemoryFiles &files, const Graphics::HiResOptions &o = Graphics::HiResOptions()) {
+		files.addText("game/ko/HIRESVF.MAP", keysMap());
+		Common::Array<Common::String> notes;
+		return t.setup(&files, o, Common::Path("game"), "ko", allTargets(), notes) && t.createPlane(320, 200);
+	}
+
+	void test_cellGlyphGrowsTheLineCellGameCutsTheFace() {
+		HiResTest::MemoryFiles files;
+		Sci::SciHiResText t;
+		TS_ASSERT(setupKeys(t, files));
+		const Graphics::HiResFontSet &s0 = *t.getFontSet(0), &s10 = *t.getFontSet(10), &s11 = *t.getFontSet(11);
+		Sci::GfxFontHiRes f0(new LatinFont(), s0, t.getPlane()), f10(new LatinFont(), s10, t.getPlane()),
+			f11(new LatinFont(), s11, t.getPlane());
+		const int line0 = s0.getAscent() + s0.getDescent(), line32 = s11.getAscent() + s11.getDescent();
+		TS_ASSERT_LESS_THAN(16, line32);
+		TS_ASSERT_EQUALS(f0.getHeight(), MAX(8, (line0 + 1) / 2));      // the default: as before
+		TS_ASSERT_EQUALS(f11.getHeight(), (line32 + 1) / 2);            // cell=glyph: grown to the 32 px face
+		TS_ASSERT_EQUALS(f10.getHeight(), 8);                           // cell=game: the game's 8 rows
+		TS_ASSERT_EQUALS(f10.getCharWidth(0xAC00), f11.getCharWidth(0xAC00)); // the pen is advance='s business
+		int first, last;
+		const Common::Array<byte> cut = drawGa(t, f10, first, last);
+		TS_ASSERT(first >= 20 && last < 36);                            // inside the line's 16 hi-res rows
+		const Common::Array<byte> whole = drawGa(t, f11, first, last);
+		TS_ASSERT(first >= 20 && last < 20 + 2 * f11.getHeight());
+		// cell=game: the same placement as glyph would give in an 8-row line (centred), cut to it
+		const int b = 20 + (16 - line32) / 2 + s10.getAscent();
+		Common::Array<byte> want = expectGa(s10, b);
+		for (int y = 0; y < 200 * 2; ++y)
+			for (int x = 0; x < 640; ++x)
+				if (y < 20 || y >= 36)
+					want[y * 640 + x] = 0;
+		TS_ASSERT(cut == want);
+		TS_ASSERT(cut != whole);
+	}
+
+	void test_alignPlacesTheBaseline() {
+		HiResTest::MemoryFiles files;
+		Sci::SciHiResText t;
+		TS_ASSERT(setupKeys(t, files));
+		const Graphics::HiResFontSet &s0 = *t.getFontSet(0), &s12 = *t.getFontSet(12), &s13 = *t.getFontSet(13);
+		Sci::GfxFontHiRes f0(new LatinFont(), s0, t.getPlane()), f12(new LatinFont(), s12, t.getPlane()),
+			f13(new LatinFont(), s13, t.getPlane());
+		const int a = s0.getAscent(), d = s0.getDescent();
+		int first, last;
+		// cell (default): centred in the line, as before
+		TS_ASSERT(drawGa(t, f0, first, last) == expectGa(s0, 20 + (2 * f0.getHeight() - (a + d)) / 2 + a));
+		// font: the face's line top on the line's top
+		TS_ASSERT_EQUALS(f12.getHeight(), f0.getHeight());
+		TS_ASSERT(drawGa(t, f12, first, last) == expectGa(s12, 20 + a));
+		// game: the baseline on the game font's (ink of H I E X Z 0 ends on row 7: 14 hi-res rows below the top); the line
+		// grows to hold the descent under it
+		TS_ASSERT_EQUALS(f13.getHeight(), MAX(MAX(8, (a + d + 1) / 2), (14 + d + 1) / 2));
+		TS_ASSERT(drawGa(t, f13, first, last) == expectGa(s13, 20 + 14));
+		// a game font without the probes' ink: centred
+		Sci::GfxFontHiRes blind(new FakeFont(new Common::String()), s13, t.getPlane());
+		TS_ASSERT(drawGa(t, blind, first, last) == expectGa(s13, 20 + (2 * blind.getHeight() - (a + d)) / 2 + a));
+	}
+
+	void test_advanceGameIsTheGameFontsWidth() {
+		HiResTest::MemoryFiles files;
+		Sci::SciHiResText t;
+		TS_ASSERT(setupKeys(t, files));
+		Sci::GfxFontHiRes game(new LatinFont(), *t.getFontSet(14), t.getPlane()), font(new LatinFont(), *t.getFontSet(15), t.getPlane());
+		TS_ASSERT_EQUALS(game.getCharWidth('i'), 6);                          // the game font's 6 px
+		TS_ASSERT_EQUALS(font.getCharWidth('i'), (t.getFontSet(15)->getAdvance('i') + 1) / 2); // the face's
+		TS_ASSERT_DIFFERS(font.getCharWidth('i'), 6);
+		TS_ASSERT_EQUALS(game.getCharWidth(0xAC00), font.getCharWidth(0xAC00)); // no game glyph: the face's
+	}
+
+	void test_scaleOneDrawsFacePixelsAsGamePixels() {
+		HiResTest::MemoryFiles f1, f2, f3;
+		Sci::SciHiResText one, two, mapOne;
+		Graphics::HiResOptions o;
+		o.scale = 1;
+		TS_ASSERT(setupKeys(one, f1, o));
+		TS_ASSERT(setupKeys(two, f2));
+		TS_ASSERT_EQUALS(one.getTextScale(), 1);
+		TS_ASSERT_EQUALS(two.getTextScale(), 2);
+		Sci::GfxFontHiRes a(new LatinFont(), *one.getFontSet(0), one.getPlane()), b(new LatinFont(), *two.getFontSet(0), two.getPlane());
+		TS_ASSERT_EQUALS(a.getCharWidth(0xAC00), 2 * b.getCharWidth(0xAC00));
+		const Graphics::HiResFontSet &s1 = *one.getFontSet(0), &s2 = *two.getFontSet(0);
+		TS_ASSERT_EQUALS(s1.getAscent() + s1.getDescent(), 2 * (s2.getAscent() + s2.getDescent()));
+		TS_ASSERT_EQUALS(a.getHeight(), MAX(8, (s1.getAscent() + s1.getDescent() + 1) / 2));
+		// every face pixel is a 2x2 block: the plane at scale 1 is the scale 2 plane doubled
+		int first, last;
+		const Common::Array<byte> big = drawGa(one, a, first, last), small = drawGa(two, b, first, last);
+		int ink = 0;
+		for (int y = 0; y + 1 < 400; y += 2)
+			for (int x = 0; x + 1 < 640; x += 2) {
+				const byte c = big[y * 640 + x];
+				TS_ASSERT(big[y * 640 + x + 1] == c && big[(y + 1) * 640 + x] == c && big[(y + 1) * 640 + x + 1] == c);
+				ink += c != 0;
+			}
+		int smallInk = 0;
+		for (uint i = 0; i < small.size(); ++i)
+			smallInk += small[i] != 0;
+		TS_ASSERT_EQUALS(ink, smallInk);
+		// the map's [render] scale=1, and the setting beats it
+		f3.addText("game/ko/HIRESVF.MAP", "[map]\nversion=3\n[render]\nscale=1\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+		Common::Array<Common::String> notes;
+		TS_ASSERT(mapOne.setup(&f3, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT_EQUALS(mapOne.getTextScale(), 1);
+		Sci::SciHiResText mapOverridden;
+		Graphics::HiResOptions o2;
+		o2.scale = 2;
+		TS_ASSERT(mapOverridden.setup(&f3, o2, Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT_EQUALS(mapOverridden.getTextScale(), 2);
+	}
+
+	void test_gameFontInkBottomOfTheResourceFormat() {
+		TS_ASSERT_EQUALS(Sci::GfxFont().getInkBottom('H'), -1); // the base class has no glyphs
 	}
 };
