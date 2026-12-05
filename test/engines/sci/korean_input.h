@@ -83,6 +83,45 @@ public:
 		TS_ASSERT_EQUALS(text, "\xEB\xAC\xB8\xEC\x9D\x84");
 	}
 
+	// Two syllables that reach the script together (an IME commit of a word, `ime 보다`): each key gets its own.
+	void test_twoSyllablesQueuedTogether() {
+		Sci::OsImeQueue q;
+		q.push(0xBCF4);	// 보
+		q.push(0xB2E4);	// 다
+		L line;
+		Common::String text("x");
+		uint cursor = 1;
+		TS_ASSERT(line.adoptWantsKey(text, cursor));
+		TS_ASSERT(line.adopt(text, cursor, false, q.take(), 40));
+		line.remember(text);
+		TS_ASSERT(!line.adoptWantsKey(text, cursor));
+		TS_ASSERT_EQUALS(line.key('x', false, false, q.take(), text, cursor, 40), L::kChanged);
+		TS_ASSERT_EQUALS(text, "\xEB\xB3\xB4\xEB\x8B\xA4");	// 보다, not 다다
+		TS_ASSERT_EQUALS(q.size(), 0u);
+	}
+
+	// A real 'x' (pushed as 0) is not replaced by an older syllable.
+	void test_realXKeepsItsLetter() {
+		Sci::OsImeQueue q;
+		q.push(0);
+		L line;
+		Common::String text("x");
+		uint cursor = 1;
+		TS_ASSERT(!line.adopt(text, cursor, false, q.take(), 40));
+		TS_ASSERT_EQUALS(text, "x");
+		TS_ASSERT_EQUALS(q.take(), 0u);
+	}
+
+	void test_osImeQueueOrderAndLimit() {
+		Sci::OsImeQueue q;
+		for (uint i = 0; i < 40; ++i)
+			q.push(0x1000 + i);
+		TS_ASSERT_EQUALS(q.size(), 32u);
+		TS_ASSERT_EQUALS(q.take(), 0x1008u);	// the oldest 8 were dropped
+		q.clear();
+		TS_ASSERT_EQUALS(q.take(), 0u);
+	}
+
 	void test_firstKeyOfANewPromptIsComposed() {
 		L line;
 		Common::String text("a");

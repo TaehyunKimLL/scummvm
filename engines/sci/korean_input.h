@@ -23,6 +23,7 @@
 #define SCI_KOREAN_INPUT_H
 
 #include "common/hangul.h"
+#include "common/array.h"
 #include "common/str.h"
 
 namespace Sci {
@@ -37,6 +38,33 @@ namespace Sci {
  * The syllable being composed is written into the text as it grows (the
  * pre-edit is drawn as text), from runStart() to the cursor.
  */
+/**
+ * The OS-IME syllables of the surrogate keys a script has taken from the event queue and its edit control has not
+ * yet used, in order. One global "last syllable" was wrong when two syllables arrived together (an IME commit of
+ * a word): the control then put the second one in twice. A real 'x' key pushes 0 so the order stays 1:1.
+ */
+class OsImeQueue {
+public:
+	void push(uint32 syllable) {
+		if (_q.size() >= 32)
+			_q.remove_at(0);
+		_q.push_back(syllable);
+	}
+	/** The oldest unused syllable (0: none, or the key was a real 'x'). */
+	uint32 take() {
+		if (_q.empty())
+			return 0;
+		const uint32 s = _q[0];
+		_q.remove_at(0);
+		return s;
+	}
+	void clear() { _q.clear(); }
+	uint size() const { return _q.size(); }
+
+private:
+	Common::Array<uint32> _q;
+};
+
 class KoreanEditLine {
 public:
 	/** SCI key codes the line handles (engines/sci/event.h kSciKey*). */
@@ -75,6 +103,14 @@ public:
 	 * jamo key becomes the first jamo. True when @p text changed.
 	 */
 	bool adopt(Common::String &text, uint &cursor, bool hangulMode, uint32 osImeCp, uint maxBytes);
+
+	/**
+	 * Whether adopt() would use the key behind the surrogate: a text the line did not write last that is the surrogate
+	 * key alone. The control asks the OsImeQueue for the syllable only then, so a key is never taken without being used.
+	 */
+	bool adoptWantsKey(const Common::String &text, uint cursor) const {
+		return text != _last && text.size() == 1 && cursor == 1 && text[0] == kOsImeSurrogateKey;
+	}
 
 	/**
 	 * One key. @p ctrl: Control held. @p osImeCp: the syllable behind a

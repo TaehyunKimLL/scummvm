@@ -187,12 +187,14 @@ void GfxControls16::texteditChangeUtf8(reg_t controlObject, reg_t eventObject) {
 	// The script's cursor counts code points; the line works in bytes.
 	uint cursor = utf8OffsetOf((const byte *)text.c_str(), readSelectorValue(_segMan, controlObject, SELECTOR(cursor)));
 	EventManager *events = g_sci->getEventManager();
-	bool changed = _koreanLine.adopt(text, cursor, events->hangulMode(), events->lastOsImeKey(), maxChars);
+	bool changed = _koreanLine.adopt(text, cursor, events->hangulMode(),
+	                                 _koreanLine.adoptWantsKey(text, cursor) ? events->takeOsImeKey() : 0, maxChars);
 
 	if (!eventObject.isNull() && readSelectorValue(_segMan, eventObject, SELECTOR(type)) == kSciEventKeyDown) {
 		const uint16 key = readSelectorValue(_segMan, eventObject, SELECTOR(message));
 		const uint16 modifiers = readSelectorValue(_segMan, eventObject, SELECTOR(modifiers));
-		changed = _koreanLine.key(key, (modifiers & kSciKeyModCtrl) != 0, events->hangulMode(), events->lastOsImeKey(), text,
+		changed = _koreanLine.key(key, (modifiers & kSciKeyModCtrl) != 0, events->hangulMode(),
+		                          key == KoreanEditLine::kOsImeSurrogateKey ? events->takeOsImeKey() : 0, text,
 		                          cursor, maxChars, (modifiers & kSciKeyModAlt) != 0) == KoreanEditLine::kChanged || changed;
 	}
 

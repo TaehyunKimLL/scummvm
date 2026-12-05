@@ -507,8 +507,11 @@ SciEvent EventManager::getSciEvent(SciEventType mask) {
 		// OS-IME key is the one of the key the script gets, not of the last
 		// key that was drained with it
 		if (!(mask & kSciEventPeek)) {
-			if (event.type == kSciEventKeyDown)
+			if (event.type == kSciEventKeyDown) {
 				_lastOsImeKey = event.osImeChar;
+				if (_hangulInput && event.character == KoreanEditLine::kOsImeSurrogateKey)
+					_osImeQueue.push(event.osImeChar);
+			}
 			_events.erase(iter);
 		}
 	} else {

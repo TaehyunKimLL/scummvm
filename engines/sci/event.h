@@ -23,6 +23,7 @@
 #define SCI_EVENT_H
 
 #include "common/list.h"
+#include "sci/korean_input.h"
 #include "common/rect.h"
 
 namespace Sci {
@@ -168,6 +169,8 @@ public:
 	bool hangulMode() const { return _hangulMode; }
 	/** The OS-IME syllable behind the last key-down handed to a script, or 0. */
 	uint32 lastOsImeKey() const { return _lastOsImeKey; }
+	/** The syllable of the oldest surrogate key the edit control has not used (0: none or a real x). */
+	uint32 takeOsImeKey() { return _osImeQueue.take(); }
 
 private:
 	SciEvent getScummVMEvent();
@@ -177,6 +180,7 @@ private:
 	bool _hangulBuiltin; ///< hangul_builtin: the composer may be switched on
 	bool _hangulMode;
 	uint32 _lastOsImeKey;
+	OsImeQueue _osImeQueue;
 	Common::List<SciEvent> _events;
 #ifdef ENABLE_SCI32
 public:
