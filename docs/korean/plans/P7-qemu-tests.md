@@ -303,3 +303,74 @@ Branch `ko/dos-popup` (worktree `~/work/scummvm-2026.4-korean-popup`), from `ko-
   fire while a pop-up is open. QEMU pentium2 LOOMKO with `--set=dos_popup_selftest=11`: the CD-audio pop-up first
   (`qemu-popup-loom3-st11-pentium2-a.png`), Enter, then the self-test pop-up (`-b.png`, log `popup selftest (1 buttons): choice 0`), Enter, the
   Korean level menu (`-c.png`); without the option `qemu-popup-loom3-pentium2-a/b/c.png` as before.
+
+# Round 16 (2026-12-05): every game on the converted version 3 packs, rebuilt package (`ko/v3-runs`, from `ko-2026.4` at `66cd7b4e097`)
+
+Package: `build-dos.sh sci|scumm|agi|play` (SDL3 prefix `~/work/tmp/p7/sdl3-r10/min`, all four irqcheck-clean), `build-dos.sh stage` -> `~/work/tmp/v3run-dos/stage`
+(SCI.EXE 5,453,824, SCUMM.EXE 5,894,144: the DOS pre-mode pop-up and the SCUMM S2 2x hi-res text are in), `DATA\` + the 128 SVF v3 faces, the 13 engine maps (v3)
+and `HIRESVF/BIT/TTF.MAP` of the packs converted by the harness (`~/work/scummvm-maps-v3`, branch `maps-v3`: `maps_v3.py`, `convert_packs_v3.py`, `maps-v3.md`).
+Packs: `~/work/tmp/maps-v3/` over `~/work/tmp/qt-packs/`. QEMU: 8 isolated bases `~/work/tmp/v3run-q1..8` (`v3run-job.sh`, `v3run-job2.sh`), `-cpu pentium2`
+(all 22) and `-cpu 486` (the 13 SCI, LSL1 AGI, MI1, DOTT), SB16 `BLASTER=A220 I5 D1 H5 T6`, 64 MB, VGA std. Screenshots: `~/work/tmp/ko-screenshots/v3run-<game>-<cpu>-<a..h>.png`
+(variants: `v3run-<game>-<clut8|nohires|whole0|bitmap|try>-<a..>.png`). I looked at a contact sheet of every pentium2 run and the 486 ones of MI1, DOTT, KQ1, and at zoomed crops (Indy 4, KQ1 title).
+The engine logs only failures of a map (a map that loads prints nothing): "which map" is read from the render mode, the `Hi-res text: on, 2x` lines of SCUMM and the pictures.
+
+## Results (pentium2; 486 gave the same modes, memory and pictures)
+
+| Game | Engine | Mode | First-frame `dpmi_free` KB (round 14 default face -> now) | Korean text reached | Face drawn |
+|---|---|---|---|---|---|
+| Camelot | SCI | 640x480 RGB565 | - -> 3540 | title buttons | AA, pack faces |
+| KQ1 | SCI | 640x480 RGB565 | 5448 -> 3744 | title, message boxes (24 px) | MaruBuri 24 / Paperlogy 16 |
+| KQ4 | SCI | RGB565 | 5524 -> 3812 | ownership quiz, dialogs | AA |
+| LB1 | SCI | RGB565 | - -> **2836** | clue-sheet screen, "curtain" box | AA |
+| LB2 | SCI | RGB565 | 3708 -> **2312** | menu, Act 1, dialogue boxes | AA NGOTB16 |
+| LSL1 EGA / VGA | SCI | RGB565 | - -> 3736 / 3732 | warning box | AA |
+| LSL2 | SCI | RGB565 | - -> 4004 | title | game text + AA |
+| PQ2 | SCI | RGB565 | - -> 3456 | message window | AA |
+| QFG1 VGA / EGA | SCI | RGB565 | - -> 3476 / 3868 | intro boxes / prompt | AA |
+| QFG2 | SCI | RGB565 | 5084 -> 3552 | intro boxes | AA |
+| SQ4 | SCI | RGB565 | - -> 3652 | skip dialog (English), no Korean frame reached | - |
+| LSL1 AGI | AGI | 320x200 -> 640x400 CLUT8 | 8056 -> 7888 | quiz box, status line | NEODG16 (= default look) |
+| MI1 | SCUMM v5 S2 | 640x480 RGB565 (`Hi-res text: on, 2x`) | 5892 (S1) -> **3580** | credits, dialogue | AA NGOTB / MaruBuri |
+| MI2 | SCUMM v6 S2 | RGB565 | - -> **2240** | choice menu, dialogue | AA |
+| DOTT | SCUMM v7?-v6 S2 | RGB565 | 5484 (S1) -> 3160 | subtitles | AA with the game's outline |
+| Indy 4 | SCUMM v5 S2 | RGB565 | - -> **2120** | dialogue after Esc, click | AA; `...` is the game's own glyph (heavy dots) |
+| Loom | SCUMM v3 S2 | RGB565 | 6144 (round 15) -> 4636 | pop-up (CD audio), Enter, level menu | AA |
+| Indy 3 | SCUMM v3 | 320x200 CLUT8, `Hi-res text: off (SCUMM v4-v6 only)` | -> 5424 | dialogue at 1x | DUMB patch font |
+| MM, Zak | SCUMM v2 | 320x200 CLUT8, `off (SCUMM v4-v6 only)` | -> 5700 / 5456 | Korean at 1x | DUMB patch font: S2 does not apply |
+
+Round 14's SCUMM runs (5.3-5.9 MB, 320x200, S1) are the "before": S2 on a 640x480 RGB565 screen costs 1.7 to 3.7 MB. 486 vs Pentium II: identical modes, memory, pictures;
+QEMU TCG does not model the CPU, so the first-frame times (KQ1 4.7 s, LB2 14.7 s, MI1 6.3 s, DOTT 3.2 s) are the same within 5 % and say nothing about a real 486.
+
+## Memory
+
+- **Below about 3 MB free at the first frame: LB1 2836, LB2 2312, MI2 2240, Indy 4 2120 KB** (DOTT 3160 is just above). No `out of memory`, no halt, no warning in any log, and the
+  games reached text: the first-frame figure is before the game's own allocations (LB2 shows its dialogue boxes, MI2 and Indy 4 their dialogue at 2.1-2.3 MB free).
+  Not driven: deep game play, so a later room that needs more memory is untested.
+- `render_target=clut8` (a 640x400 8-bit screen, 1 bpp faces from the new `:clut8` sections, see below): LB2 2312 -> **3424**, LB1 2836 -> 3948, MI2 2240 -> 2840, Indy 4 2120 -> 2728, MI1 3580 -> 4180,
+  DOTT 3160 -> 3788, KQ1 3744 -> 4852: **about +1.1 MB (SCI) / +0.6 MB (SCUMM)**; that is the RGB screen, not the faces.
+- Hi-res text off (`hires_text=false`): LB2 3684 (CLUT8 640x400, game font), MI2 4592, Indy 4 3708, KQ1 (320x200 game text). So S2 on RGB565 costs LB2 1.4 MB, MI2 2.4 MB, Indy 4 1.6 MB.
+- `hires_text_whole_kb=0` (stream every face): LB2 unchanged 2312 (already streamed), Indy 4 2120 -> 2064: no gain, not recommended. Cheapest lever: CLUT8 with the 1 bpp faces
+  (INI `render_target=clut8` or a `[...l]` target), or the 1 bpp `hires_text_font=bitmap` (KQ1: 640x400 CLUT8, 5296 KB free).
+- No code change for memory was made.
+
+## (c) HIRESBIT vs HIRESVF
+
+`--set=hires_text_font=bitmap` on KQ1 picks `HIRESBIT.MAP` (1 bpp HTERM16/IYAGI16/MUNJO24/HWPHG24): the target becomes `640x400 CLUT8` by itself, text legible, boxes fit (`v3run-kq1-bitmap-*.png`).
+With `auto` (svf first) the same 1 bpp look now comes from the `:clut8` sections of `HIRESVF.MAP` when the screen is CLUT8 (next item).
+
+## (d) The CLUT8 warning (map without `[font:clut8]`): fixed in the harness
+
+Before (round 16 start, converted maps without `:clut8` sections): QEMU KQ1 `render_target=clut8` logged `Hi-res text, font 0: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; give the map a
+[font:clut8] section with a 1 bpp face!` and drew the AA faces hard-edged. Cause: `game_maps.vf_map` removed the `:clut8` sections and the per-game SCI sources never had them. Fix (harness `maps-v3`, `a72dc52`):
+`maps_v3.with_clut8(vf, bit)` appends `[render:clut8]`, `[font:clut8]`, `[font.N:clut8]` taken from `HIRESBIT.MAP` (face names that differ get a `_b` name), `game_maps` keeps the engine map's
+`:clut8` sections in `HIRESVF.MAP`, the 9 tracked SCI sources got them, `convert_packs_v3.py` adds them. After: KQ1 `render_target=clut8`, QEMU: 640x400 CLUT8, 4852 KB free, **no warning in the log**
+(`grep` of the log), the 1 bpp look (Linux crop `v3run-kq1-linux-clut8auto-1.png` equals the `HIRESBIT.MAP` frame); MI1/DOTT/Indy 4/MI2 `clut8` runs show hi-res text on CLUT8 (`v3run-mi1-clut8-d.png` ...).
+
+## Findings
+
+- No engine bug found. Real findings: the CLUT8 warning (fixed above); the packs' maps are version 3 now; `PLAY` rejects `target` words after the language switch when extra `--set=` come after the target
+  (put them before it; `PLAY: one target only` is its message).
+- SCUMM S2: MI1, MI2, DOTT, Indy 4, Loom draw AA hi-res text on DOS; the `^`-for-ellipsis approximation shows as the game's own bold three dots in Indy 4 (acceptable, not the face's `...`), no colon/period sitting low was seen in the
+  Indy 4 dialogue frames (the credits were not reached: no `shift=` need observed). Indy 3 (v3) and MM/Zak (v2) run with S2 off: 1x game text, 5.4-5.7 MB free.
+- Loom: the CD-audio pop-up appears first (Enter), then the Korean level menu (`v3run-loom-pentium2-a..f.png`), as in round 15.
+- Not driven: any deep game play; Indy 4 credits; SQ4 and LSL2 reached only English frames (their Korean text starts later); the 486 runs of the five SCUMM games not listed (MI2, Indy 3/4, Loom, MM, Zak); real hardware speed.
