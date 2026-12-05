@@ -1,7 +1,25 @@
 #include <cxxtest/TestSuite.h>
 #include "backends/platform/dos/dos-modes.h"
+#include "graphics/hires_text/hires_defaults.h"
 #include "graphics/hires_text/hires_options.h"
 #include "test/system/null_osystem.h"
+
+namespace {
+
+// The DOS platform with the built-in rows (what the shipped defaults file says) for one test; put back at its end.
+struct DosDefaults {
+	Common::String saved;
+	DosDefaults() : saved(Graphics::hiResPlatform()) {
+		Graphics::hiResSetPlatform("dos");
+		Graphics::hiResOverrideDefaults(&Graphics::hiResBuiltinDefaults());
+	}
+	~DosDefaults() {
+		Graphics::hiResSetPlatform(saved);
+		Graphics::hiResOverrideDefaults(nullptr);
+	}
+};
+
+} // End of anonymous namespace
 
 class DosModesTestSuite : public CxxTest::TestSuite {
 	static Common::Array<DOS::VideoMode> staging() {
@@ -156,7 +174,7 @@ public:
 	void test_cap_from_conf_default_and_explicit() {
 #if NULL_OSYSTEM_IS_AVAILABLE
 		Common::install_null_g_system();
-		Graphics::hiResRegisterPlatformDefaults("dos");
+		DosDefaults dosDefaults;
 		bool invalid = false;
 		Common::String v;
 		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);	// nothing set
@@ -171,7 +189,6 @@ public:
 		ConfMan.removeKey("rgb_rendering", Common::ConfigManager::kTransientDomain);
 		ConfMan.removeKey("render_target", Common::ConfigManager::kApplicationDomain);
 		TS_ASSERT(!invalid);
-		ConfMan.registerDefault("render_target", "auto");	// registerDefault cannot be undone
 		Common::uninstall_null_g_system();
 #endif
 	}
@@ -179,7 +196,7 @@ public:
 	void test_cap_from_conf_rgb_requests_beat_the_default() {
 #if NULL_OSYSTEM_IS_AVAILABLE
 		Common::install_null_g_system();
-		Graphics::hiResRegisterPlatformDefaults("dos");
+		DosDefaults dosDefaults;
 		bool invalid = false;
 		Common::String v;
 		const char *keys[] = { "rgb_rendering", "palette_mods" };
@@ -193,7 +210,74 @@ public:
 		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);
 		TS_ASSERT(DOS::renderTargetCap(true, "clut8", invalid, false, true) == Graphics::kHiResTargetAuto);
 		TS_ASSERT(DOS::renderTargetCap(true, "clut8", invalid, true, true) == Graphics::kHiResTargetClut8);
-		ConfMan.registerDefault("render_target", "auto");
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	// A game row of the defaults file reaches the cap through the same resolution as the engine's readHiResOptions(): only
+	// that game (by game id or target name) gets RGB offered; an explicit setting still beats the row; another game keeps
+	// the platform row; the launcher reads nothing.
+	void test_cap_from_conf_follows_a_game_row_of_the_defaults_file() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Common::install_null_g_system();
+		const Common::String saved = Graphics::hiResPlatform();
+		Graphics::hiResSetPlatform("dos");
+		Graphics::HiResDefaultRules rules = Graphics::hiResBuiltinDefaults();
+		Graphics::HiResDefaultRule r;
+		r.platform = "dos";
+		r.engine = "sci";
+		r.game = "kq1sci";
+		r.key = "render_target";
+		r.value = "rgb565";
+		rules.push_back(r);
+		Graphics::hiResOverrideDefaults(&rules);
+		bool invalid = false;
+		Common::String v;
+		Common::Array<Common::String> w;
+		ConfMan.set("engineid", "sci", Common::ConfigManager::kTransientDomain);
+		ConfMan.set("gameid", "kq1sci", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetRgb565);
+		TS_ASSERT_EQUALS(v, "rgb565");
+		TS_ASSERT_EQUALS(Graphics::readHiResOptions(w).target, Graphics::kHiResTargetRgb565);	// the engine sees the same
+		TS_ASSERT_EQUALS(Graphics::readHiResOptions(w).wholeKb, 64);	// the platform row of the other key still holds
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(false, invalid, v), Graphics::kHiResTargetAuto);	// the launcher
+		ConfMan.set("render_target", "clut8", Common::ConfigManager::kApplicationDomain);	// a pack INI's [scummvm]
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(Graphics::readHiResOptions(w).target, Graphics::kHiResTargetClut8);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kApplicationDomain);
+		ConfMan.set("gameid", "lsl1sci", Common::ConfigManager::kTransientDomain);	// another SCI game
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(Graphics::readHiResOptions(w).target, Graphics::kHiResTargetClut8);
+		ConfMan.set("engineid", "scumm", Common::ConfigManager::kTransientDomain);	// same game id, other engine: no match
+		ConfMan.set("gameid", "kq1sci", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetClut8);
+		ConfMan.removeKey("engineid", Common::ConfigManager::kTransientDomain);
+		ConfMan.removeKey("gameid", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT(!invalid);
+		TS_ASSERT(w.empty());
+		Graphics::hiResSetPlatform(saved);
+		Graphics::hiResOverrideDefaults(nullptr);
+		Common::uninstall_null_g_system();
+#endif
+	}
+
+	// On another platform no row matches: the cap stays open; a bad explicit value still sets invalid.
+	void test_cap_from_conf_reads_nothing_on_another_platform() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Common::install_null_g_system();
+		const Common::String saved = Graphics::hiResPlatform();
+		Graphics::hiResSetPlatform("linux");
+		Graphics::hiResOverrideDefaults(&Graphics::hiResBuiltinDefaults());
+		bool invalid = false;
+		Common::String v = "stale";
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetAuto);	// no row: open
+		TS_ASSERT(v.empty() || v == "auto");	// "auto" when another test left a registered default
+		ConfMan.set("render_target", "truecolor", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetAuto);
+		TS_ASSERT(invalid);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kTransientDomain);
+		Graphics::hiResSetPlatform(saved);
+		Graphics::hiResOverrideDefaults(nullptr);
 		Common::uninstall_null_g_system();
 #endif
 	}
@@ -202,7 +286,7 @@ public:
 	void test_cap_from_conf_junk_bool_values() {
 #if NULL_OSYSTEM_IS_AVAILABLE
 		Common::install_null_g_system();
-		Graphics::hiResRegisterPlatformDefaults("dos");
+		DosDefaults dosDefaults;
 		bool invalid = false;
 		Common::String v;
 		const char *keys[] = { "rgb_rendering", "palette_mods" };
@@ -218,7 +302,6 @@ public:
 		ConfMan.set("rgb_rendering", "yes", Common::ConfigManager::kApplicationDomain);	// a spelling parseBool accepts
 		TS_ASSERT_EQUALS(DOS::renderTargetCapFromConf(true, invalid, v), Graphics::kHiResTargetAuto);
 		ConfMan.removeKey("rgb_rendering", Common::ConfigManager::kApplicationDomain);
-		ConfMan.registerDefault("render_target", "auto");
 		Common::uninstall_null_g_system();
 #endif
 	}
