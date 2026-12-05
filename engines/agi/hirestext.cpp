@@ -26,6 +26,7 @@
 
 #include "graphics/hires_text/font_map.h"
 #include "graphics/hires_text/id_plan.h"
+#include "graphics/hires_text/placement.h"
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/svfface.h"
 
@@ -36,7 +37,7 @@ namespace Agi {
 const char *const AgiHiResText::kDefaultMap = "data:hires_text/maps/korean-default.map";
 
 AgiHiResText::AgiHiResText() : _files(nullptr), _ownFiles(false), _faces(nullptr), _set(nullptr), _hangulAny(false),
-	_coverageWarnings(0), _log(false) {
+	_coverageWarnings(0), _scaleWarnings(0), _gameBaseline(-1), _log(false) {
 }
 
 AgiHiResText::~AgiHiResText() {
@@ -87,14 +88,24 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	if (!_pick.map.fontIds.empty())
 		notes.push_back("AGI has one font: the map's [font.N] sections are not used");
 
+	// scale=: AGI's text grid is fixed (40x25 cells of 16x16 on the 640x400 display): text at scale 1 would be an 8 px face.
+	if (Graphics::resolveScale(options, &_pick.map, 320, 200) != 2) {
+		++_scaleWarnings;
+		warning("Hi-res text: AGI draws hi-res text at scale 2 only (16x16 cells on its 640x400 screen); scale=1 is ignored");
+	}
 	_faces = new Graphics::HiResFaceCache(*_files);
 	Common::Array<Common::String> warnings;
 	Graphics::HiResFontSet *set = new Graphics::HiResFontSet();
-	if (!set->build(Graphics::compileIdPlan(_pick.map, 0, warnings), _pick.map, *_faces, warnings) || !set->getChainCount()) {
+	Graphics::HiResBuildParams params;
+	params.fitLine = kCell;  // cell=glyph: the grid cannot grow, a larger face is scaled to fit
+	params.fitWidth = kCell;
+	if (!set->build(Graphics::compileIdPlan(_pick.map, 0, warnings), _pick.map, *_faces, warnings, params) || !set->getChainCount()) {
 		delete set;
 		set = nullptr;
 	}
 	notes.push_back(warnings);
+	if (set)
+		notes.push_back(set->getNotes());
 	if (!set) {
 		notes.push_back("no face of the map could be opened");
 		return false;
@@ -118,6 +129,30 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	return true;
 }
 
+void AgiHiResText::setGameFont(const byte *font8x8) {
+	_gameBaseline = -1;
+	if (!font8x8)
+		return;
+	int bottoms[8];
+	const int n = strlen(Graphics::HiResPlacement::kBaselineProbes);
+	for (int i = 0; i < n; ++i) {
+		bottoms[i] = Graphics::HiResPlacement::bitmapInkBottom(font8x8 + (byte)Graphics::HiResPlacement::kBaselineProbes[i] * 8,
+		                                                       8, 8, 1);
+	}
+	const int b = Graphics::HiResPlacement::gameBaseline(bottoms, n);
+	_gameBaseline = b < 0 ? -1 : b * 2; // AGI's 8x8 font is drawn doubled in the 16x16 cell
+}
+
+namespace {
+
+// advance=game: AGI's own advance is the whole cell, for every character.
+class AgiCellMetrics : public Graphics::HiResOriginalFont {
+public:
+	int getAdvance(uint32 cp) const override { return AgiHiResText::kCell; }
+};
+
+} // End of anonymous namespace
+
 bool AgiHiResText::hasGlyph(uint32 cp) const {
 	return _set && cp >= 0x80 && _set->route(cp) >= 0 && _set->getChain(_set->route(cp))->has(cp);
 }
@@ -126,12 +161,13 @@ bool AgiHiResText::glyph(uint32 cp, uint16 rows[16]) {
 	if (!_set || cp < 0x80 || _set->route(cp) < 0)
 		return false;
 	_cell.clear();
-	const int advance = CLIP<int>(_set->getAdvance(cp), 0, kCell);
+	const AgiCellMetrics cellMetrics;
+	const int advance = CLIP<int>(_set->getAdvance(cp, &cellMetrics), 0, kCell);
 	const int x = (kCell - advance) / 2;
-	const int line = _set->getAscent() + _set->getDescent();
-	const int baseline = (kCell - line) / 2 + _set->getAscent(); // drawChar() adds shift=
+	const int baseline = Graphics::HiResPlacement::baseline(_set->getPlan().align, 0, kCell, _set->getAscent(),
+	                                                         _set->getDescent(), _gameBaseline); // drawChar() adds shift=
 	const Common::Rect clip(0, 0, kCell, kCell);
-	_set->drawChar(cp, x, baseline, _cell, 1, &clip);
+	_set->drawChar(cp, x, baseline, _cell, 1, &clip, &cellMetrics);
 	// hires_text_log: each character no face has (drawn as the missing box) once, for the harness's coverage diff
 	if (_log && !_set->getChain(_set->route(cp))->has(cp) && !_missLogged.contains(cp)) {
 		_missLogged[cp] = true;

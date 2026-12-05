@@ -588,6 +588,8 @@ void AgiEngine::initialize() {
 	_inventory = new InventoryMgr(this, _gfx, _text, _systemUI);
 
 	_font->init();
+	if (_hiresText && !_font->isFontHires())
+		_hiresText->setGameFont(_font->getFontData()); // align=game: AGI's font's baseline
 	_gfx->initVideo();
 
 	_text->init(_systemUI);

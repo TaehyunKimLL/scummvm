@@ -74,7 +74,10 @@ public:
 	 * The 16x16 stencil of @p cp, bit 15 of rows[y] the leftmost pixel; false
 	 * when AGI's own font draws it: below U+0080, or the map leaves it to the
 	 * game (range=original, no face has it and the chain ends in original).
-	 * A narrower glyph is centred, the faces' line centred in the cell (shift= moves it down).
+	 * The map's keys (docs/korean/plans/P8-map-keys.md): the glyph is centred in the width advance= gives (font: the face's
+	 * advance, game: the whole cell, cell: the chain's widest cell); align= puts the faces' line in the cell (cell: centred,
+	 * font: its top on the cell's, game: its baseline on AGI's font's); shift= moves it down; cell=glyph scaled a chain
+	 * larger than the cell down to fit it at setup, cell=game cuts it at the cell.
 	 */
 	bool glyph(uint32 cp, uint16 rows[16]);
 	/** Whether a face has @p cp (glyph() answers true for a character no face has: it draws the missing box). */
@@ -82,6 +85,15 @@ public:
 
 	/** How many times the anti-aliased-face warning was given (0 or 1). */
 	uint coverageWarnings() const { return _coverageWarnings; }
+	/**
+	 * AGI's own 8x8 font (256 glyphs, 8 bytes each): its baseline is where align=game puts the faces' baseline. Without it
+	 * align=game centres the faces (align=cell).
+	 */
+	void setGameFont(const byte *font8x8);
+	/** The game font's baseline in the 16x16 cell, -1 when unknown. */
+	int getGameBaseline() const { return _gameBaseline; }
+	/** How many times the warning that scale=1 is not honoured was given (0 or 1). */
+	uint scaleWarnings() const { return _scaleWarnings; }
 
 private:
 	void clear();
@@ -94,6 +106,8 @@ private:
 	Graphics::TextPlane _cell; ///< one 16x16 cell, scale 1: the stencil is read from it
 	bool _hangulAny;
 	uint _coverageWarnings;
+	uint _scaleWarnings;
+	int _gameBaseline;
 	bool _log;                               ///< hires_text_log
 	Common::HashMap<uint32, bool> _missLogged;
 };
