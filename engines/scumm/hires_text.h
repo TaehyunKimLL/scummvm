@@ -89,7 +89,19 @@ public:
 	 * False when no face set draws the id.
 	 */
 	bool renderGlyph(int id, uint32 cp, const Common::Rect &place, const Common::Rect &clip, byte fgIndex, int shadowIndex,
-	                 int shadowKind, HiResS2::GlyphLayer &out);
+	                 int shadowKind, HiResS2::GlyphLayer &out, int gameBaseline = -1);
+	/**
+	 * The map's keys in S2 (docs/korean/plans/P8-map-keys.md): the layout is upstream's, so cell=glyph fits a chain whose
+	 * line is taller than @p height (the hi-res height of the charset's two-byte cell, 2 x korean.fnt's) by scaling it
+	 * down; tell it before the id's font set is built (the first drawsWithFace()). Kept from the first call.
+	 */
+	void setCellHeight(int id, int height);
+	/** align=game: the hi-res baseline of charset @p id below its line top, computed by the caller once (-1: none); -2 unknown yet. */
+	int getGameBaseline(int id) const { return _gameBaselines.contains(id) ? _gameBaselines[id] : -2; }
+	void setGameBaseline(int id, int baseline) { _gameBaselines[id] = baseline; }
+	/** How many times the warning that scale=1 is not honoured was given (0 or 1). */
+	uint scaleWarnings() const { return _scaleWarnings; }
+	uint coverageWarnings() const { return _coverageWarnings; }
 
 	/** Tests: glyph planes larger than @p pixels fail to allocate; negative: the second plane fails; 0: no limit. */
 	void setPlaneLimitForTests(int pixels) { _planeLimit = pixels; }
@@ -137,6 +149,10 @@ private:
 	Common::HashMap<int, Graphics::HiResFontSet *> _sets; ///< nullptr: the id is the game's font
 	Common::HashMap<int, Graphics::HiResIdPlan> _plans;
 	uint _coverageWarnings;
+	Common::HashMap<int, bool> _coverageWarned; ///< charset ids the anti-aliased-face warning named
+	uint _scaleWarnings;
+	Common::HashMap<int, int> _cellHeights;     ///< setCellHeight()
+	Common::HashMap<int, int> _gameBaselines;   ///< setGameBaseline()
 	bool _log;
 	Common::HashMap<uint32, bool> _missLogged;
 

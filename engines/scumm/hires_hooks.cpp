@@ -28,6 +28,8 @@
 
 #include "graphics/cursorman.h"
 
+#include "graphics/hires_text/placement.h"
+
 #include "scumm/charset.h"
 #include "scumm/hires_text.h"
 #include "scumm/scumm.h"
@@ -249,12 +251,45 @@ void ScummEngine::freeHiResText() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The glyph seam (CharsetRendererClassic::printChar()).
 
+int CharsetRendererClassic::hiResGameBaseline() {
+	// align=game: the charset's baseline (its H I E X Z 0, glyph y offsets included) below the line top, hi-res; once per id.
+	ScummHiResText *h = _vm->_hiResText;
+	const Graphics::HiResFontSet *set = h->getFontSet(_curId);
+	if (!set || set->getPlan().align != Graphics::kHiResAlignGame)
+		return -1;
+	int b = h->getGameBaseline(_curId);
+	if (b != -2)
+		return b;
+	int bottoms[8];
+	const int n = strlen(Graphics::HiResPlacement::kBaselineProbes);
+	for (int i = 0; i < n; ++i) {
+		const int chr = (byte)Graphics::HiResPlacement::kBaselineProbes[i];
+		bottoms[i] = -1;
+		const uint32 offs = (_fontPtr && chr < _numChars) ? READ_LE_UINT32(_fontPtr + chr * 4 + 4) : 0;
+		if (!offs || offs >= 0x14000)
+			continue;
+		const byte *g = _fontPtr + offs;
+		const int ink = HiResS2::charsetInkBottom(g + 4, _bitsPerPixel, g[0], g[1]);
+		if (ink > 0)
+			bottoms[i] = (signed char)g[3] + ink;
+	}
+	b = Graphics::HiResPlacement::gameBaseline(bottoms, n);
+	b = b < 0 ? -1 : b * HiResS2::kScale;
+	if (b < 0)
+		debug(1, "Hi-res text, charset %d: align=game, but the charset has no baseline (no ink in %s): centred", _curId,
+		      Graphics::HiResPlacement::kBaselineProbes);
+	h->setGameBaseline(_curId, b);
+	return b;
+}
+
 bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs, bool ignoreCharsetMask) {
 	ScummHiResText *h = _vm->_hiResText;
 	if (!h || _vm->_textSurfaceMultiplier != 2)
 		return false;
 	const uint32 cp = (uint32)chr;
+	h->setCellHeight(_curId, _vm->_2byteHeight * HiResS2::kScale); // cell=glyph fits a face line to it
 	const bool face = h->drawsWithFace(_curId, cp, is2byte);
+	const int gameBaseline = face ? hiResGameBaseline() : -1;
 	const bool toText = !ignoreCharsetMask && vs->hasTwoBuffers;
 	const int lineH = MAX<int>(_vm->_2byteHeight, _origHeight);
 	const int shadowKind = _vm->_2byteShadow;
@@ -283,7 +318,7 @@ bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs
 		HiResS2::GlyphLayer layer;
 		if (clip.isEmpty())
 			return true;
-		if (!h->renderGlyph(_curId, cp, place, clip, _color, _shadowColor, shadowKind, layer)) {
+		if (!h->renderGlyph(_curId, cp, place, clip, _color, _shadowColor, shadowKind, layer, gameBaseline)) {
 			// no face set or no memory: the game's glyph, doubled (renderGlyph() said why)
 			if (is2byte)
 				HiResS2::drawBits1Doubled(tp, ts.pitch, ts.w, ts.h, x2, y2, _charPtr, _origWidth, _origHeight, _color);
@@ -334,7 +369,7 @@ bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs
 	HiResS2::GlyphLayer layer;
 	debug(6, "Hi-res text: U+%04X charset %d screen %d box %d,%d %dx%d left %d right %d", cp, _curId, vs->number, box.left, box.top,
 	      box.width(), box.height(), _left, _right);
-	if (h->renderGlyph(_curId, cp, place, HiResS2::scaleRect(box), _color, _shadowColor, shadowKind, layer))
+	if (h->renderGlyph(_curId, cp, place, HiResS2::scaleRect(box), _color, _shadowColor, shadowKind, layer, gameBaseline))
 		h->getCells().addScreenCell(vs->number, box, before.begin(), after.begin(), layer, pix, vs->pitch, vs->pitch, rows);
 	// the face's box may reach past the 1x rect printChar() marked (a one-byte character's line box)
 	_vm->markRectAsDirty(vs->number, box.left - vs->xstart, box.right - vs->xstart, box.top, box.bottom);
