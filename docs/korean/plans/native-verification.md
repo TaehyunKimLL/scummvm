@@ -171,3 +171,8 @@ Fix: draw the glyph into the back buffer, and copy its stroke margin (2 left/rig
 `native2-dott-newspaper-padded-on-off.png`. Not covered: in the debugger-started run the room's entry script (`setScreen`) ran after the text in the same frame and a full redraw wiped it again, so the headline is only
 seen with a temporary local switch that suppressed that redraw; the real game's order (script slot of the caller) was not reproduced. Remaining oddities in the headline pictures: a few syllables are partly drawn
 (`색` as `ㅅ,`, `물체` as `솔ㅣ`) in both render modes, and with hi-res on some glyphs are the bold game glyph, others the face: not investigated (font data or cell matching).
+
+Follow-up: the dirty rect of a two-byte `_blitAlso` glyph now includes the stroke margin. Partial syllables (`색`, `물체`): `KOREAN07.FNT` (18x18, 3 bytes a row, header shadow mode 2) holds complete glyphs (dumped and rendered:
+`색` is whole), so it is not the font, the code mapping or `drawBits1Kor`; in the debugger-started run the page strips the spinning-paper actor passes are redrawn from the room image after the print, which erases an
+imprint (the room bitmap does not hold it) strip by strip: the likely cause of the partial and bold/thin look, not proven. A real flow (script 147 started by its game caller, text printed after the draw frame and
+after the room's entry script) was not reached.

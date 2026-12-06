@@ -1199,6 +1199,9 @@ void CharsetRendererClassic::printChar(int chr, bool ignoreCharsetMask) {
 	if (isSegaCDDialogChoice && _left < 35) {
 		_left += _origWidth;
 		return;
+	} else if (_blitAlso && is2byte) {
+		// the back-to-screen copy of the glyph also covers its stroke margin
+		_vm->markRectAsDirty(vs->number, MAX(0, _left - 2), _left + _width + 2, MAX(0, drawTop - 1), drawTop + _height + 2);
 	} else {
 		_vm->markRectAsDirty(vs->number, _left, _left + _width, drawTop, drawTop + _height);
 	}
