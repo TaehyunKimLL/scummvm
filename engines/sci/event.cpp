@@ -154,7 +154,7 @@ static bool autoBoolKey(const char *key, bool autoValue) {
 }
 
 EventManager::EventManager(bool fontIsExtended) :
-	_fontIsExtended(fontIsExtended), _lastOsImeKey(0)
+	_fontIsExtended(fontIsExtended)
 #ifdef ENABLE_SCI32
 	, _hotRectanglesActive(false)
 	, _activeRectIndex(-1)
@@ -508,9 +508,8 @@ SciEvent EventManager::getSciEvent(SciEventType mask) {
 		// key that was drained with it
 		if (!(mask & kSciEventPeek)) {
 			if (event.type == kSciEventKeyDown) {
-				_lastOsImeKey = event.osImeChar;
-				if (_hangulInput && event.character == KoreanEditLine::kOsImeSurrogateKey)
-					_osImeQueue.push(event.osImeChar);
+				if (_hangulInput)
+					_osImeQueue.keyTaken(event.character == KoreanEditLine::kOsImeSurrogateKey, event.osImeChar);
 			}
 			_events.erase(iter);
 		}
@@ -529,6 +528,7 @@ void EventManager::flushEvents() {
 	Common::Event event;
 	while (em->pollEvent(event)) {}
 	_events.clear();
+	_osImeQueue.clear();
 }
 
 #ifdef ENABLE_SCI32

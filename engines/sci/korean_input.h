@@ -29,6 +29,49 @@
 namespace Sci {
 
 /**
+ * The OS-IME syllables of the surrogate keys ('x', see KoreanEditLine) a script has taken from the event queue, newest
+ * last. Only the edit control uses them, and it reads the NEWEST ones: when it runs, the key that opened the prompt (if
+ * the line still has to adopt it) and the key it was handed are the last entries; anything older is a key the script took
+ * somewhere else (a message box, a cutscene, a press-a-key screen) and is dropped. A real 'x' key pushes 0 so it
+ * is never replaced by a syllable. One slot per key keeps two syllables that arrive together apart (an IME commit of a word).
+ */
+class OsImeQueue {
+public:
+	/**
+	 * A key-down the script took: @p surrogate when it is the surrogate key 'x' (an OS-IME syllable @p syllable, or a real 'x'
+	 * with 0). Other keys leave no entry.
+	 */
+	void keyTaken(bool surrogate, uint32 syllable) {
+		if (!surrogate)
+			return;
+		if (_q.size() >= 16)
+			_q.remove_at(0);
+		_q.push_back(syllable);
+	}
+	/**
+	 * The syllables for one edit control call: @p forAdopt for the key that opened the prompt (when @p wantAdopt), @p forKey
+	 * for the key handed to the control (when @p wantKey); 0 where there is none. Clears the queue when it is used.
+	 */
+	void takeFor(bool wantAdopt, bool wantKey, uint32 &forAdopt, uint32 &forKey) {
+		forAdopt = forKey = 0;
+		if (!wantAdopt && !wantKey)
+			return;
+		const uint n = _q.size();
+		if (wantKey && n)
+			forKey = _q[n - 1];
+		if (wantAdopt && n > (wantKey ? 1u : 0u))
+			forAdopt = _q[n - 1 - (wantKey ? 1 : 0)];
+		_q.clear();
+	}
+	void clear() { _q.clear(); }
+	uint size() const { return _q.size(); }
+
+private:
+	Common::Array<uint32> _q;
+};
+
+
+/**
  * The text of a SCI edit control (the parser prompt) while a Korean
  * (TextMode::kUtf8) game runs: UTF-8 bytes, a cursor that is a byte offset
  * on a code point boundary, Hangul composed by the built-in two-set
@@ -38,33 +81,6 @@ namespace Sci {
  * The syllable being composed is written into the text as it grows (the
  * pre-edit is drawn as text), from runStart() to the cursor.
  */
-/**
- * The OS-IME syllables of the surrogate keys a script has taken from the event queue and its edit control has not
- * yet used, in order. One global "last syllable" was wrong when two syllables arrived together (an IME commit of
- * a word): the control then put the second one in twice. A real 'x' key pushes 0 so the order stays 1:1.
- */
-class OsImeQueue {
-public:
-	void push(uint32 syllable) {
-		if (_q.size() >= 32)
-			_q.remove_at(0);
-		_q.push_back(syllable);
-	}
-	/** The oldest unused syllable (0: none, or the key was a real 'x'). */
-	uint32 take() {
-		if (_q.empty())
-			return 0;
-		const uint32 s = _q[0];
-		_q.remove_at(0);
-		return s;
-	}
-	void clear() { _q.clear(); }
-	uint size() const { return _q.size(); }
-
-private:
-	Common::Array<uint32> _q;
-};
-
 class KoreanEditLine {
 public:
 	/** SCI key codes the line handles (engines/sci/event.h kSciKey*). */
@@ -120,6 +136,14 @@ public:
 	 */
 	Result key(uint16 key, bool ctrl, bool hangulMode, uint32 osImeCp, Common::String &text, uint &cursor, uint maxBytes,
 	           bool alt = false);
+
+	/**
+	 * One call of the edit control: adopt() for a prompt just opened with its first key, then key() for the key event
+	 * @p keyEvent (when the control was handed a key-down: @p key, @p ctrl, @p alt). The OS-IME syllables come from
+	 * @p ime, the keys the script took, and only when this call uses them. True when @p text changed.
+	 */
+	bool process(Common::String &text, uint &cursor, bool hangulMode, uint maxBytes, OsImeQueue &ime, bool keyEvent,
+	             uint16 keyCode, bool ctrl, bool alt);
 
 	/** Undoes the last key that returned kChanged (the field could not show it). */
 	void undo(Common::String &text, uint &cursor);

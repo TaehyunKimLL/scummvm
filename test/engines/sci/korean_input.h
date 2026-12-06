@@ -83,43 +83,154 @@ public:
 		TS_ASSERT_EQUALS(text, "\xEB\xAC\xB8\xEC\x9D\x84");
 	}
 
-	// Two syllables that reach the script together (an IME commit of a word, `ime 보다`): each key gets its own.
-	void test_twoSyllablesQueuedTogether() {
-		Sci::OsImeQueue q;
-		q.push(0xBCF4);	// 보
-		q.push(0xB2E4);	// 다
+	// The production path of one parser prompt, as EventManager::getSciEvent (keyTaken, one call per surrogate key the script
+	// takes) and GfxControls16::texteditChangeUtf8 (KoreanEditLine::process) drive it.
+	struct Script {
 		L line;
-		Common::String text("x");
-		uint cursor = 1;
-		TS_ASSERT(line.adoptWantsKey(text, cursor));
-		TS_ASSERT(line.adopt(text, cursor, false, q.take(), 40));
-		line.remember(text);
-		TS_ASSERT(!line.adoptWantsKey(text, cursor));
-		TS_ASSERT_EQUALS(line.key('x', false, false, q.take(), text, cursor, 40), L::kChanged);
-		TS_ASSERT_EQUALS(text, "\xEB\xB3\xB4\xEB\x8B\xA4");	// 보다, not 다다
+		Sci::OsImeQueue ime;
+		Common::String text;
+		uint cursor;
+		Script() : cursor(0) {}
+		// The script takes a key outside any edit control (a message box, a cutscene, a press-a-key screen).
+		void take(uint32 syllable) { ime.keyTaken(true, syllable); }
+		// A prompt opened by the key whose syllable is @p syllable (0: a real x); @p keys: the keys it takes afterwards
+		// (a syllable, or 0 for a real x), each handed to the control; @p slow: the control runs before each of them.
+		void prompt(uint32 opener, const uint32 *keys, uint n, bool slow) {
+			take(opener);
+			text = "x";
+			cursor = 1;
+			control(false, 0);
+			for (uint i = 0; i < n; ++i) {
+				take(keys[i]);
+				if (slow || i + 1 == n)
+					control(true, 'x');
+			}
+		}
+		void control(bool keyEvent, uint16 key) { line.process(text, cursor, false, 40, ime, keyEvent, key, false, false); }
+	};
+	static Common::String ko(const char *s) { return Common::String(s); }
+	enum { BO = 0xBCF4, DA = 0xB2E4, GA = 0xAC00, NA = 0xB098, RA = 0xB77C };
+
+	void test_S1_twoSyllablesTogether() {
+		Script s;
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, false);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4\xEB\x8B\xA4"));	// 보다, not 다다
+	}
+
+	void test_S2_slow() {
+		Script s;
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, true);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4\xEB\x8B\xA4"));
+	}
+
+	void test_S3_syllableThenRealX() {
+		Script s;
+		const uint32 k[] = { 0 };
+		s.prompt(BO, k, 1, false);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4x"));	// kills "a real x is not pushed"
+	}
+
+	void test_S3b_realXThenSyllable() {
+		Script s;
+		const uint32 k[] = { BO };
+		s.prompt(0, k, 1, false);
+		TS_ASSERT_EQUALS(s.text, ko("x\xEB\xB3\xB4"));
+	}
+
+	void test_S4_staleSyllableFromAMessageBox() {
+		Script s;
+		s.take(GA);	// 가 dismissed a message box
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, true);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4\xEB\x8B\xA4"));
+		// the next prompt is not shifted either
+		Script t;
+		t.take(NA);
+		t.take(RA);
+		t.take(GA);	// stale
+		const uint32 k2[] = { RA };
+		t.prompt(NA, k2, 1, true);
+		TS_ASSERT_EQUALS(t.text, ko("\xEB\x82\x98\xEB\x9D\xBC"));	// 나라
+	}
+
+	void test_S5_realXClosedABox() {
+		Script s;
+		s.take(0);
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, false);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4\xEB\x8B\xA4"));
+	}
+
+	void test_S6_threeSyllablesDuringACutscene() {
+		Script s;
+		s.take(GA);
+		s.take(NA);
+		s.take(RA);
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, false);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4\xEB\x8B\xA4"));
+	}
+
+	void test_S7_realXOpenedAPromptThatWasCancelled() {
+		Script s;
+		s.take(0);
+		s.text = "x";
+		s.cursor = 1;
+		s.control(false, 0);	// the first prompt, opened by a real x, then Escape: no more calls
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, false);	// the same line object, a new prompt, text "x" again
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4\xEB\x8B\xA4"));
+	}
+
+	void test_S8_twoPromptsInARow() {
+		Script s;
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, false);
+		s.prompt(NA, k, 1, false);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\x82\x98\xEB\x8B\xA4"));	// 나다
+		TS_ASSERT_EQUALS(s.ime.size(), 0u);
+	}
+
+	// An unchanged line "x" (the user backed up to it) must not adopt or use up a stale syllable: kills the removal of
+	// `text != _last` from adoptWantsKey.
+	void test_unchangedXLineKeepsItsLetterAndTheQueue() {
+		Script s;
+		s.text = "x";
+		s.cursor = 1;
+		s.line.remember(s.text);
+		s.take(BO);
+		s.control(false, 0);
+		TS_ASSERT_EQUALS(s.text, ko("x"));
+		TS_ASSERT_EQUALS(s.ime.size(), 1u);
+	}
+
+	void test_otherKeysLeaveNoEntry() {
+		Sci::OsImeQueue q;
+		q.keyTaken(false, 0);
+		q.keyTaken(false, BO);
 		TS_ASSERT_EQUALS(q.size(), 0u);
+		q.keyTaken(true, 0);	// a real x
+		TS_ASSERT_EQUALS(q.size(), 1u);
 	}
 
-	// A real 'x' (pushed as 0) is not replaced by an older syllable.
-	void test_realXKeepsItsLetter() {
+	void test_queueTakeFor() {
 		Sci::OsImeQueue q;
-		q.push(0);
-		L line;
-		Common::String text("x");
-		uint cursor = 1;
-		TS_ASSERT(!line.adopt(text, cursor, false, q.take(), 40));
-		TS_ASSERT_EQUALS(text, "x");
-		TS_ASSERT_EQUALS(q.take(), 0u);
-	}
-
-	void test_osImeQueueOrderAndLimit() {
-		Sci::OsImeQueue q;
-		for (uint i = 0; i < 40; ++i)
-			q.push(0x1000 + i);
-		TS_ASSERT_EQUALS(q.size(), 32u);
-		TS_ASSERT_EQUALS(q.take(), 0x1008u);	// the oldest 8 were dropped
-		q.clear();
-		TS_ASSERT_EQUALS(q.take(), 0u);
+		for (uint i = 0; i < 20; ++i)
+			q.keyTaken(true, 0x1000 + i);
+		TS_ASSERT_EQUALS(q.size(), 16u);	// bounded
+		uint32 a, k;
+		q.takeFor(true, true, a, k);
+		TS_ASSERT_EQUALS(k, 0x1013u);
+		TS_ASSERT_EQUALS(a, 0x1012u);
+		TS_ASSERT_EQUALS(q.size(), 0u);
+		q.keyTaken(true, 5);
+		q.takeFor(false, false, a, k);	// nothing wanted: nothing used up
+		TS_ASSERT_EQUALS(q.size(), 1u);
+		q.takeFor(true, false, a, k);
+		TS_ASSERT_EQUALS(a, 5u);
+		TS_ASSERT_EQUALS(k, 0u);
 	}
 
 	void test_firstKeyOfANewPromptIsComposed() {

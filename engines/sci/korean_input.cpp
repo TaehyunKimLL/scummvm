@@ -77,6 +77,12 @@ bool KoreanEditLine::adopt(Common::String &text, uint &cursor, bool hangulMode, 
 	_last = text;
 	if (text.size() != 1 || cursor != 1)
 		return false;
+	if (text[0] == kOsImeSurrogateKey && osImeCp < 0x100) {
+		// A real 'x' opened the prompt: not a syllable, so nothing to adopt, and the next prompt that also starts
+		// with an 'x' must not be mistaken for this unchanged line.
+		_last.clear();
+		return false;
+	}
 	if (osImeCp >= 0x100 && text[0] == kOsImeSurrogateKey) {
 		const Common::String s = encode(osImeCp);
 		if (s.size() > maxBytes)
@@ -104,6 +110,18 @@ bool KoreanEditLine::adopt(Common::String &text, uint &cursor, bool hangulMode, 
 		return false;
 	}
 	return false;
+}
+
+bool KoreanEditLine::process(Common::String &text, uint &cursor, bool hangulMode, uint maxBytes, OsImeQueue &ime, bool keyEvent,
+                             uint16 keyCode, bool ctrl, bool alt) {
+	const bool wantAdopt = adoptWantsKey(text, cursor);
+	const bool wantKey = keyEvent && keyCode == kOsImeSurrogateKey && !ctrl && !alt;
+	uint32 forAdopt, forKey;
+	ime.takeFor(wantAdopt, wantKey, forAdopt, forKey);
+	bool changed = adopt(text, cursor, hangulMode, forAdopt, maxBytes);
+	if (keyEvent)
+		changed = key(keyCode, ctrl, hangulMode, forKey, text, cursor, maxBytes, alt) == kChanged || changed;
+	return changed;
 }
 
 KoreanEditLine::Result KoreanEditLine::key(uint16 key, bool ctrl, bool hangulMode, uint32 osImeCp,
