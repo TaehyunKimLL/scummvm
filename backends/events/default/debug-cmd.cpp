@@ -40,7 +40,9 @@
 #include "gui/debugger.h"
 #include "image/png.h"
 
+#include <errno.h>
 #include <fcntl.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -62,45 +64,85 @@ bool nextWord(const String &s, uint &pos, String &word) {
 
 } // End of anonymous namespace
 
-DebugCmd::DebugCmd() : _fd(-1) {
+DebugCmd::DebugCmd() : _fd(-1), _outFd(-1), _outBytes(0), _waitPolls(0) {
 }
 
 DebugCmd::~DebugCmd() {
 	if (_fd >= 0)
 		close(_fd);
+	if (_outFd >= 0)
+		close(_outFd);
 }
 
 bool DebugCmd::open(const String &path) {
-	mkfifo(path.c_str(), 0600);	// an existing FIFO or file is fine
-	_fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK);
 	_path = path;
-	if (_fd < 0)
-		warning("debug_cmd: cannot open %s", path.c_str());
-	return _fd >= 0;
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0
+#endif
+	if (mkfifo(path.c_str(), 0600) != 0 && errno != EEXIST) {
+		warning("debug_cmd: cannot create the FIFO %s: %s", path.c_str(), strerror(errno));
+		return false;
+	}
+	_fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+	struct stat st;
+	if (_fd < 0 || fstat(_fd, &st) != 0 || !S_ISFIFO(st.st_mode)) {
+		warning("debug_cmd: %s is not a FIFO that can be opened (symlinks and plain files are refused)", path.c_str());
+		if (_fd >= 0)
+			close(_fd);
+		_fd = -1;
+		return false;
+	}
+	_outFd = ::open((path + ".out").c_str(), O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0600);
+	if (_outFd < 0) {
+		warning("debug_cmd: cannot open %s.out: %s", path.c_str(), strerror(errno));
+		close(_fd);
+		_fd = -1;
+		return false;
+	}
+	warning("debug_cmd: reading commands from %s (a test channel: events, saves and screen dumps on request; never for a release build)",
+	        path.c_str());
+	return true;
 }
 
-void DebugCmd::poll(Array<Event> &out) {
+void DebugCmd::reply(const String &line) {
+	enum { kMaxOut = 4 * 1024 * 1024 };
+	if (_outFd < 0 || _outBytes > (uint)kMaxOut)
+		return;
+	String s = line + "\n";
+	if (_outBytes + s.size() > (uint)kMaxOut)
+		s = "log full: no more replies\n";
+	if (write(_outFd, s.c_str(), s.size()) > 0)
+		_outBytes += s.size();
+}
+
+void DebugCmd::poll(Array<Event> &out, bool queueEmpty) {
 	if (_fd < 0)
 		return;
 	char buf[1024];
 	ssize_t n;
 	while ((n = read(_fd, buf, sizeof(buf))) > 0)
-		_pending += String(buf, (uint)n);
-	for (;;) {
-		const char *nl = strchr(_pending.c_str(), '\n');
-		if (!nl)
-			break;
-		String line(_pending.c_str(), nl - _pending.c_str());
-		_pending = String(nl + 1);
+		_lines.add(buf, (uint)n);
+	if (_waitPolls > 0) {
+		--_waitPolls;
+		return;
+	}
+	String line;
+	bool tooLong;
+	while (queueEmpty && out.empty() && _lines.next(line, tooLong)) {
+		if (tooLong) {
+			reply(String::format("error: a line over %d bytes was dropped", (int)LineBuffer::kMaxLine));
+			continue;
+		}
 		line.trim();
 		if (line.empty())
 			continue;
-		const String reply = run(line, out);
-		FILE *f = fopen((_path + ".out").c_str(), "a");
-		if (f) {
-			fprintf(f, "%s\n", reply.c_str());
-			fclose(f);
-		}
+		const String r = run(line, out);
+		if (r != "\1sync")
+			reply(r);
+		else
+			reply("ok sync");
+		if (!out.empty() || _waitPolls > 0)
+			break;	// the events go out first; the next line runs when the engine has taken them
 	}
 }
 
@@ -121,7 +163,9 @@ String DebugCmd::run(const String &line, Array<Event> &out) {
 		nextWord(rest, p, slot);
 		String desc(rest.c_str() + MIN<uint>(p, rest.size()));
 		desc.trim();
-		const int n = atoi(slot.c_str());
+		int n;
+		if (!parseIntArg(slot, 0, 999, n))
+			return "error: the slot must be an integer 0..999";
 		U32String why;
 		if (!(cmd == "save" ? g_engine->canSaveGameStateCurrently(&why) : g_engine->canLoadGameStateCurrently(&why)))
 			return "refused: the engine cannot " + cmd + " now " + why.encode();
@@ -179,6 +223,15 @@ String DebugCmd::run(const String &line, Array<Event> &out) {
 		}
 		const Point m = g_system->getEventManager()->getMousePos();
 		return r + String::format(" mouse %d,%d", m.x, m.y);
+	}
+	if (cmd == "sync")
+		return "\1sync";
+	if (cmd == "wait") {
+		int n;
+		if (!parseIntArg(rest, 0, 100000, n))
+			return "error: wait N must be an integer 0..100000";
+		_waitPolls = n;
+		return "ok";
 	}
 	if (cmd == "debugger") {
 		if (!g_engine || !g_engine->getDebugger())

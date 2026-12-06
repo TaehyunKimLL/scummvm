@@ -6717,6 +6717,23 @@ fi
 define_in_config_h_if_yes "$_readline" 'USE_READLINE'
 
 define_in_config_h_if_yes "$_text_console" 'USE_TEXT_CONSOLE_FOR_DEBUGGER'
+if test "$_debug_cmd" = yes ; then
+	case $_host_os in
+		msdosdjgpp | mingw* | os2-emx* | amigaos* | dreamcast | ds | gamecube | wii | psp* | ps3 | n64 | riscos | morphos | kolibios | kolibrios)
+			echo "ERROR: --enable-debug-cmd is for POSIX hosts (FIFO and open flags); not for $_host_os"
+			exit 1
+			;;
+	esac
+	if test "$_posix" != yes ; then
+		echo "ERROR: --enable-debug-cmd needs a POSIX host"
+		exit 1
+	fi
+	echo ""
+	echo "WARNING: --enable-debug-cmd builds a command channel that injects input, saves and dumps the screen on request."
+	echo "         It is for tests only: never enable it in a release or distribution build."
+	echo ""
+	add_line_to_config_mk "USE_DEBUG_CMD = 1"
+fi
 define_in_config_h_if_yes "$_debug_cmd" 'USE_DEBUG_CMD'
 
 #

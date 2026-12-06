@@ -28,6 +28,9 @@
 
 #include "common/util.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 namespace Common {
 
 namespace {
@@ -116,6 +119,50 @@ void DebugCmd::imeEvents(const String &utf8, Array<Event> &out) {
 	}
 }
 
+void LineBuffer::add(const char *data, uint n) {
+	for (uint i = 0; i < n; ++i) {
+		const char c = data[i] ? data[i] : ' ';
+		if (_discarding) {
+			if (c == '\n')
+				_discarding = false;
+			continue;
+		}
+		_buf += c;
+		if (c != '\n' && _buf.size() > (uint)kMaxLine) {
+			_buf.clear();
+			_discarding = true;
+			_droppedReported = false;
+		}
+	}
+}
+
+bool LineBuffer::next(String &line, bool &tooLong) {
+	tooLong = false;
+	if (_discarding && !_droppedReported) {
+		_droppedReported = true;
+		tooLong = true;
+		line.clear();
+		return true;
+	}
+	const char *nl = strchr(_buf.c_str(), '\n');
+	if (!nl)
+		return false;
+	line = String(_buf.c_str(), nl - _buf.c_str());
+	_buf = String(nl + 1);
+	return true;
+}
+
+bool parseIntArg(const String &text, long lo, long hi, int &out) {
+	if (text.empty())
+		return false;
+	char *end = nullptr;
+	const long v = strtol(text.c_str(), &end, 10);
+	if (*end || v < lo || v > hi)
+		return false;
+	out = (int)v;
+	return true;
+}
+
 bool DebugCmd::runInput(const String &cmd, const String &rest, Array<Event> &out, String &reply) {
 	if (cmd == "key") {
 		KeyState k;
@@ -155,7 +202,12 @@ bool DebugCmd::runInput(const String &cmd, const String &rest, Array<Event> &out
 		nextWord(rest, p, c);
 		Event e;
 		e.type = EVENT_MOUSEMOVE;
-		e.mouse = Point(atoi(a.c_str()), atoi(b.c_str()));
+		int x, y;
+		if (!parseIntArg(a, -32768, 32767, x) || !parseIntArg(b, -32768, 32767, y)) {
+			reply = "error: " + cmd + " X Y must be integers -32768..32767";
+			return true;
+		}
+		e.mouse = Point(x, y);
 		out.push_back(e);
 		if (cmd == "click") {
 			const bool r = c == "r", m = c == "m";
@@ -169,7 +221,12 @@ bool DebugCmd::runInput(const String &cmd, const String &rest, Array<Event> &out
 	if (cmd == "custom") {
 		Event e;
 		e.type = EVENT_CUSTOM_ENGINE_ACTION_START;
-		e.customType = atoi(rest.c_str());
+		int n;
+		if (!parseIntArg(rest, 0, 65535, n)) {
+			reply = "error: custom N must be an integer 0..65535";
+			return true;
+		}
+		e.customType = n;
 		out.push_back(e);
 		{ reply = "ok"; return true; }
 	}

@@ -45,6 +45,66 @@ public:
 		TS_ASSERT_EQUALS(ev[2].kbd.ascii, 0xB2E4);
 	}
 
+	void test_lineBufferNulAndLongLines() {
+		Common::LineBuffer b;
+		Common::String line;
+		bool tooLong;
+		const char nul[] = { 'e', 'c', 'h', 'o', ' ', 'a', 0, 'b', '\n', 'k', 'e', 'y', '\n' };
+		b.add(nul, sizeof(nul));
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong);
+		TS_ASSERT_EQUALS(line, "echo a b");	// the NUL did not end the channel
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT_EQUALS(line, "key");
+		TS_ASSERT(!b.next(line, tooLong));
+		// a partial line stays until its end
+		b.add("ec", 2);
+		TS_ASSERT(!b.next(line, tooLong));
+		b.add("ho x\n", 5);
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT_EQUALS(line, "echo x");
+		// a line over the limit is dropped once, up to its newline; the next line is fine
+		Common::String big(Common::LineBuffer::kMaxLine + 100, 'a');
+		b.add(big.c_str(), big.size());
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(tooLong);
+		TS_ASSERT(!b.next(line, tooLong));
+		b.add("more junk\nkey a\n", 17);
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong);
+		TS_ASSERT_EQUALS(line, "key a");
+	}
+
+	void test_parseIntArg() {
+		int v = -1;
+		TS_ASSERT(Common::parseIntArg("0", 0, 999, v) && v == 0);
+		TS_ASSERT(Common::parseIntArg("999", 0, 999, v) && v == 999);
+		TS_ASSERT(Common::parseIntArg("-5", -32768, 32767, v) && v == -5);
+		TS_ASSERT(!Common::parseIntArg("1000", 0, 999, v));
+		TS_ASSERT(!Common::parseIntArg("", 0, 999, v));
+		TS_ASSERT(!Common::parseIntArg("12x", 0, 999, v));
+		TS_ASSERT(!Common::parseIntArg("x12", 0, 999, v));
+		TS_ASSERT(!Common::parseIntArg("99999999999999999999", 0, 999, v));
+		TS_ASSERT(!Common::parseIntArg("-1", 0, 999, v));
+	}
+
+	void test_numericArgsAreChecked() {
+		Common::Array<Common::Event> ev;
+		Common::String r;
+		TS_ASSERT(Common::DebugCmd::runInput("click", "40000 5", ev, r));
+		TS_ASSERT(r.hasPrefix("error:"));
+		TS_ASSERT(Common::DebugCmd::runInput("move", "a b", ev, r));
+		TS_ASSERT(r.hasPrefix("error:"));
+		TS_ASSERT(Common::DebugCmd::runInput("custom", "70000", ev, r));
+		TS_ASSERT(r.hasPrefix("error:"));
+		TS_ASSERT(Common::DebugCmd::runInput("custom", "-1", ev, r));
+		TS_ASSERT(r.hasPrefix("error:"));
+		TS_ASSERT_EQUALS(ev.size(), 0u);
+		TS_ASSERT(Common::DebugCmd::runInput("move", "-3 7", ev, r));
+		TS_ASSERT_EQUALS(r, "ok");
+		TS_ASSERT_EQUALS(ev[0].mouse.x, -3);
+	}
+
 	void test_inputCommands() {
 		Common::Array<Common::Event> ev;
 		Common::String r;

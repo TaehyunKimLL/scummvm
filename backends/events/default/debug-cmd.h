@@ -45,17 +45,46 @@ namespace Common {
  *   state               engine, target, screen size and format, mouse, paused
  *   debugger            attach the engine's debugger (with --enable-text-console it reads its commands from stdin)
  *   echo TEXT           reply TEXT (a marker for scripts)
+ *   sync                replies when every event of the lines before it was taken by the engine (lines run in order, see poll)
+ *   wait N              skip N polls (N 0..100000)
+ *
+ * `ok` means the events were queued, not handled. Injected keys are events of the engine, not keymapper input: F5, Ctrl+F5, Alt+S
+ * and the other keymapper shortcuts do not fire. Never enable this in a release build (configure --enable-debug-cmd).
  */
+/**
+ * The text read from the FIFO, cut into lines. NUL bytes become spaces (they would end a C string and lose the rest), a line longer
+ * than kMaxLine is dropped whole (next() reports it once) and the bytes up to its end are discarded.
+ */
+class LineBuffer {
+public:
+	enum { kMaxLine = 64 * 1024 };
+	LineBuffer() : _discarding(false) {}
+	void add(const char *data, uint n);
+	/** The next complete line; @p tooLong: a line was dropped (@p line is then empty). False when none is complete. */
+	bool next(String &line, bool &tooLong);
+
+private:
+	String _buf;
+	bool _discarding;
+	bool _droppedReported = false;
+};
+
+/** An integer argument: the whole text is a decimal number in lo..hi. */
+bool parseIntArg(const String &text, long lo, long hi, int &out);
+
 class DebugCmd {
 public:
 	DebugCmd();
 	~DebugCmd();
 
-	/** Opens the FIFO (created if missing). */
+	/** Opens the FIFO (created if missing, and it must be a FIFO, not a symlink or another file). */
 	bool open(const String &path);
 	bool isOpen() const { return _fd >= 0; }
-	/** Reads the pending lines and runs them: events go to @p out. */
-	void poll(Array<Event> &out);
+	/**
+	 * Reads the pending lines and runs them: events go to @p out. A line runs only when @p queueEmpty (every event of the earlier
+	 * lines was taken by the engine) and no `wait` is pending, so `text abc` then `shot` in one write shoots after the text.
+	 */
+	void poll(Array<Event> &out, bool queueEmpty);
 
 	/** The commands that only make events (key text ime click move custom echo): true if @p cmd is one; the reply in @p reply. */
 	static bool runInput(const String &cmd, const String &rest, Array<Event> &out, String &reply);
@@ -71,8 +100,12 @@ public:
 	static void imeEvents(const String &utf8, Array<Event> &out);
 
 private:
-	int _fd;
-	String _path, _pending;
+	void reply(const String &line);
+	int _fd, _outFd;
+	String _path;
+	LineBuffer _lines;
+	uint _outBytes;
+	int _waitPolls;
 };
 
 } // End of namespace Common

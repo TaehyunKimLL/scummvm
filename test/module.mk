@@ -22,11 +22,17 @@ TEST_LIBS    :=
 # The pure parts of the DOS backend (mode choice, cursors, line repeat, the launcher's text
 # handling, ...) run on the host; the DOS build never runs them.
 ifneq ($(BACKEND),dos)
-TESTS += $(srcdir)/test/backends/dos_*.h $(srcdir)/test/backends/debug_cmd.h $(srcdir)/test/base/command_line_set.h
+TESTS += $(srcdir)/test/backends/dos_*.h $(srcdir)/test/base/command_line_set.h
+# test/backends/debug_cmd.h (the --enable-debug-cmd channel; configure writes USE_DEBUG_CMD to config.mk): cxxtestgen ignores #ifdef,
+# so the header is only listed when the code is built.
+ifdef USE_DEBUG_CMD
+TESTS += $(srcdir)/test/backends/debug_cmd.h
+TEST_LIBS += backends/events/default/debug-cmd-input.o
+endif
 # dos_savenames.h runs the real save manager over a temporary folder. default-saves.o asks CloudMan with USE_CLOUD, which
 # the runner does not link: there the manager cases are left out (FIXED-BY-READING: no libcurl here to build it).
 ifndef USE_CLOUD
-TEST_LIBS += backends/saves/default/default-saves.o backends/events/default/debug-cmd-input.o
+TEST_LIBS += backends/saves/default/default-saves.o
 DOS_SAVE_TEST_FLAG := -DDOS_SAVE_MANAGER_TEST=1
 endif
 endif

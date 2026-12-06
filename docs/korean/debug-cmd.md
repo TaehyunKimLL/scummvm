@@ -29,3 +29,14 @@ Driver: `docs/korean/plans/native-verify/ddrive.sh GAME TAG SCRIPT` (lines `slee
 Tests: `test/backends/debug_cmd.h` (key names, down/up events, IME syllables, the input commands; the engine commands need an engine and were run by hand).
 Limits: no engine state beyond `state` (the old socket's `room`, `said`, `parse` are not here), SCI0 games refuse `save` (their `canSaveFromGMM` is false): use the game's own menu (`key escape`, `key right`, `key return` = 저장) which opens **ScummVM's own save/restore dialog on the overlay**; operate it with `click` (overlay pixels = backend pixels), `text`/`ime` and `key return`.
 A FIFO write blocks when the engine is gone: a script must not keep writing after a crash.
+
+## Ordering, limits, safety (review fixes)
+
+- **`ok` means queued, not handled.** A line runs only when every event of the earlier lines was taken by the engine, so `text abc` then `shot` in one write shoots after the text;
+  `sync` replies when that point is reached and `wait N` skips N polls (N 0..100000; use it to let a frame draw).
+- **Injected keys are engine events, not keymapper input:** F5, Ctrl+F5, Alt+S and the other keymapper shortcuts do not fire (that is why an injected F5 did nothing); use the game's menu.
+- **Lookup:** the setting `debug_cmd` is looked up again every 64 polls until it is found (a game's own section is only visible once the game starts); a refused open warns once.
+- **Safety:** the FIFO must be a FIFO (`fstat`, no symlink, `mkfifo` errors reported); `<fifo>.out` is opened append, no-follow, and stops after 4 MB with one `log full` reply;
+  NUL bytes in the input become spaces; a line over 64 KB is dropped with an `error:` reply; numeric arguments are checked (`click`/`move` -32768..32767, `custom` 0..65535, slots 0..999) and answer `error:` on junk.
+- **Build:** `--enable-debug-cmd` is refused on DOS, Windows (mingw) and other non-POSIX hosts, prints a warning that it is for tests only, writes `USE_DEBUG_CMD = 1` to `config.mk`
+  (the test list adds `test/backends/debug_cmd.h` and its object only then); the channel warns once at runtime when it opens.

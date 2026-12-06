@@ -82,14 +82,13 @@ void DefaultEventManager::init() {
 bool DefaultEventManager::pollEvent(Common::Event &event) {
 	_dispatcher.dispatch();
 #ifdef USE_DEBUG_CMD
-	if (!_debugCmdTried) {
-		_debugCmdTried = true;
-		if (ConfMan.hasKey("debug_cmd", Common::ConfigManager::kTransientDomain) || ConfMan.hasKey("debug_cmd"))
-			_debugCmd.open(ConfMan.get("debug_cmd"));
-	}
+	// The setting may only appear once a game is chosen (a game's own section): look again now and then until the channel is open.
+	if (!_debugCmd.isOpen() && _debugCmdTried != 0xFFFFFFFFu && (_debugCmdTried++ & 63) == 0 && ConfMan.hasKey("debug_cmd") &&
+	    !_debugCmd.open(ConfMan.get("debug_cmd")))
+		_debugCmdTried = 0xFFFFFFFFu;	// refused: say so once
 	if (_debugCmd.isOpen()) {
 		Common::Array<Common::Event> injected;
-		_debugCmd.poll(injected);
+		_debugCmd.poll(injected, _eventQueue.empty());
 		for (uint i = 0; i < injected.size(); ++i)
 			pushEvent(injected[i]);
 	}
