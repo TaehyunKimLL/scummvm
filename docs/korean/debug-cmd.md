@@ -20,12 +20,12 @@ Events are injected into the event queue, so the engines see them exactly as fro
 | `click X Y [r\|m]`, `move X Y` | mouse move, button press and release |
 | `custom N` | `EVENT_CUSTOM_ENGINE_ACTION_START` N; SCI: `1` = Han/Yeong, the composer on/off (`kSciActionHangulToggle`) |
 | `save N [DESC]`, `load N` | `Engine::saveGameState` / `loadGameState`, after `canSaveGameStateCurrently` / `canLoadGameStateCurrently`; refused answers `refused: the engine cannot save now` |
-| `shot PATH` | the backend screen (with the hi-res text) as a PNG, written by the engine |
+| `shot PATH` | the backend screen (with the hi-res text) as a PNG; when the GUI overlay is up (a game's ScummVM save/load dialog, the GMM) the overlay is written instead (transparent parts black), reply `ok overlay` |
 | `state` | engine id, target, paused, screen size and bpp, mouse |
 | `debugger` | attach the engine's debugger (with `--enable-text-console` it then reads its commands from stdin; any error entering it blocks the game on stdin) |
 | `echo TEXT` | replies TEXT: a marker for scripts |
 
 Driver: `docs/korean/plans/native-verify/ddrive.sh GAME TAG SCRIPT` (lines `sleep N` and commands).
 Tests: `test/backends/debug_cmd.h` (key names, down/up events, IME syllables, the input commands; the engine commands need an engine and were run by hand).
-Limits: no engine state beyond `state` (the old socket's `room`, `said`, `parse` are not here), the screen dump does not include the GUI overlay (GMM), SCI0 games refuse `save` (their
-`canSaveFromGMM` is false: the game's own save dialog is the only way).
+Limits: no engine state beyond `state` (the old socket's `room`, `said`, `parse` are not here), SCI0 games refuse `save` (their `canSaveFromGMM` is false): use the game's own menu (`key escape`, `key right`, `key return` = 저장) which opens **ScummVM's own save/restore dialog on the overlay**; operate it with `click` (overlay pixels = backend pixels), `text`/`ime` and `key return`.
+A FIFO write blocks when the engine is gone: a script must not keep writing after a crash.

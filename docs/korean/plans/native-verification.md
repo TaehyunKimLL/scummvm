@@ -103,3 +103,25 @@ key and mouse events injected into the event queue, OS-IME syllables (`ime`), th
 
 New findings: SCI `save` through the engine is refused in every SCI game tried (design of `canSaveFromGMM`); coordinates for injected mouse events must be backend pixels (a click at game coordinates in MI2 and Loom did nothing).
 `--enable-text-console` blocks the game on stdin when a restore fails (`Restoring gamestate failed!` -> `debug>`): do not combine it with scripted loads.
+
+## Follow-up (2026-12-06)
+
+**The composer bug (found, fixed `ebf8fd53f1a`).** `ime 보다` (both syllables injected in one poll) typed `다다` in the KQ4 prompt, `ime 보` + one second + `ime 다` typed `보다`. Cause: not the channel but the SCI edit control: it read one
+global "last OS-IME syllable" (`EventManager::lastOsImeKey`, set when a surrogate key was dequeued) when it adopted the prompt's first key; with a second syllable already dequeued the first key got the second
+syllable. Any real OS input method that commits a word (several syllables at once) triggers it. Also, a real `x` typed after an IME syllable could be replaced by the stale syllable (the surrogate key is `x`).
+Fix: a queue of the syllables of the surrogate keys taken, consumed in order by `adopt` and `key` (`OsImeQueue`, `adoptWantsKey`; a real `x` pushes 0). Tests: `SciKoreanInputTestSuite` +3 (two syllables together, a real x, queue limit).
+After the fix `ime 보다` types `보다` (`deep-kq4-ime-fast-0.png`; slow: `deep-kq4-ime-slow-0.png`). The toggle itself (`custom 1`) was never at fault.
+
+| Item | Result | Evidence |
+|---|---|---|
+| **SCI save + load with the game's own dialogs** | **KQ4**: ESC opens the SCI menu bar (`파일 동작 속도 소리`; `파일`: `저장 F5`, `불러오기 F7`, `재시작 F9`, `종료`; `deep-kq4-menu-*`, `deep-kq4-rt-menu.png`); Return on `저장` opens **ScummVM's own save grid dialog on the overlay** (that is why F5, which ScummVM binds to its own save, showed nothing and why plain screen dumps missed it). `shot` now writes the overlay. A click on the `New Save` tile opens `Enter a description`; the Korean name `시험` typed with `ime`; `kq4.001` is written. Rosella walked left, then 파일/불러오기 and a click on the saved tile restored her to the saved place (frame difference to the saved frame 376 px, to the moved frame 2,344 px); Korean parser text before and after (`보다` -> the room description) | `deep-kq4-rt-pre/moved/load1/load2/post.png`, `deep-kq4-gs-1..3.png` |
+| SCI save with a line up | refused by design (message box up, `canSaveFromGMM`); the SCI save is the same dialog, not tried with a box up | - |
+| **Parser Korean and English, KQ1** | click on `게임시작` starts the game (Return on the title menu did not); `ime 보다` -> `에드워드 왕의 성 바깥에 서 있다. 성은 큰 뱀으로 가득찬 해자로 둘러쌓여 있다.`; `custom 1`, `text look` -> the same description | `deep-kq1-st-ko.png`, `deep-kq1-st-en.png` |
+| Parser, KQ4, LSL2 | as before; KQ4 `보다` now works with the fast IME path (the earlier `무슨 말인지 분명하지 않다` was the bug above) | `deep-kq4-ime-fast-0.png` |
+| LB2 | point-and-click: Returns pass the ACT 1 card and the Colonel's/Laura's talking-head scenes; no parser | `deep-lb2-pp-*.png` |
+| PQ2 | the intro narration box in Korean appears; typed text goes to the game's intro, parser prompt not reached | `deep-pq2-pp-ko.png` |
+| QFG1, QFG1 EGA, QFG2, LB1 | Returns stay in the menu/intro (`Introduction` plays the volcano intro in QFG2); the hero creation and the character screens were not scripted | `deep-qfg2-pp-*.png` |
+| LSL1 EGA / VGA | the scripted run stalled after the age-quiz screens (the game stopped polling the FIFO and the driver hung; the VGA run shows the intro animation at 14 s) | `deep-lsl1vga-q.png` |
+| Language switch | KQ4 with `language=en`: the original English quiz and title dialog, original font; `language=ko` as before | `deep-kq4-lang-en0/en1.png` |
+| `shot` of the GUI overlay | done (`ok overlay`) | `deep-kq4-gs-*.png` |
+| Not attempted / not reached | DOTT newspaper headlines (`_blitAlso`: no known room), scroll and dissolve transitions with text, a scrolled room with `drawString`, Loom distaff and dialogue, the k16said-style judging of several commands per game | - |
