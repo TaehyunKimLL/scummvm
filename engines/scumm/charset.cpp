@@ -1330,9 +1330,20 @@ void CharsetRendererClassic::printCharIntern(bool is2byte, const byte *charPtr, 
 			drawTop = _top - _vm->_screenTop;
 		}
 
-		if (is2byte && _vm->_game.platform != Common::kPlatformFMTowns)
-			drawBits1(dstSurface, (ignoreCharsetMask || !vs->hasTwoBuffers) ? _left + vs->xstart : _left, drawTop, charPtr, drawTop, origWidth, origHeight);
-		else
+		if (is2byte && _vm->_game.platform != Common::kPlatformFMTowns) {
+			const int x1 = (ignoreCharsetMask || !vs->hasTwoBuffers) ? _left + vs->xstart : _left;
+			if (_blitAlso && vs->hasTwoBuffers && vs->backBuf) {
+				// _blitAlso imprints the glyph on the background: the copy below moves the back buffer
+				// over the screen, so the glyph has to be drawn into the BACK buffer (drawBits1() draws
+				// into the surface it is given, it does not use dstPtr). Drawn into the screen, as it was,
+				// the copy erased every two-byte glyph again: CJK/Korean DOTT headlines were invisible.
+				Graphics::Surface backSurf;
+				backSurf.init(vs->w, vs->h, vs->pitch, vs->backBuf, vs->format);
+				drawBits1(backSurf, x1, drawTop, charPtr, drawTop, origWidth, origHeight);
+			} else {
+				drawBits1(dstSurface, x1, drawTop, charPtr, drawTop, origWidth, origHeight);
+			}
+		} else
 			drawBitsN(dstSurface, dstPtr, charPtr, *_fontPtr, drawTop, origWidth, origHeight);
 
 		if (_blitAlso && vs->hasTwoBuffers) {
@@ -1358,6 +1369,19 @@ void CharsetRendererClassic::printCharIntern(bool is2byte, const byte *charPtr, 
 				h += drawTop;
 				back -= drawTop * backSurface.pitch;
 				dstPtr -= drawTop * dstSurface.pitch;
+			}
+
+			// A two-byte glyph is drawn with a stroke/shadow that reaches past the cell (up to 2 pixels
+			// left and below, 1 above): copy that margin too, or the glyph's edges stay on the back only.
+			if (is2byte && w > 0 && h > 0) {
+				const int padL = MIN(2, _left + vs->xstart), padT = MIN(1, drawTop);
+				const int padR = MIN(2, dstSurface.w - (_left + vs->xstart + w)), padB = MIN(2, dstSurface.h - (drawTop + h));
+				if (padL >= 0 && padT >= 0 && padR >= 0 && padB >= 0) {
+					back -= padT * backSurface.pitch + padL;
+					dstPtr -= padT * dstSurface.pitch + padL;
+					w += padL + padR;
+					h += padT + padB;
+				}
 			}
 
 			// Blit the image data

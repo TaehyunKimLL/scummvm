@@ -160,3 +160,14 @@ Other findings:
 - KQ1 box text: the full stop `.` is drawn as a small dot about 2 px above the baseline in the 1 bpp face (`native2-kq1-period-4x.png`); face data, not engine.
 - MI2 sentence line shows `챗바퀴` (probably `쳇바퀴`) for the wheel object (`native2-mi2-r33-rgb-0.png`): translation data.
 - Leftover processes of earlier rounds (about 70 `nat-deep/scummvm` instances from 2026-12-05, parked in an error dialog) are still on the host; not touched.
+
+### DOTT newspaper, root cause (2026-12-06)
+
+Script 147 started from the debugger runs its first slice outside the main loop; the headlines (`printText`, `a == 1`, so `_blitAlso`) are drawn with every character as a two-byte glyph. **Cause (ours, shared with
+upstream's CJK path):** `CharsetRendererClassic::printCharIntern` with `_blitAlso` draws a two-byte glyph with `drawBits1()` into the SCREEN surface it was given (`dstSurface = *vs`), then copies the back buffer
+over the screen rectangle to "imprint" it, which erases the glyph again (one-byte glyphs use `drawBitsN(..., dstPtr = back)` and survive). Measured with a pixel count of the headline box after the print: 0 differing
+pixels in back and front without the fix, 4,704 with it, in the original path (`hires_text=false`) and with hi-res on (the hi-res hook compares the screen before and after `printCharIntern`, so it saw no change either).
+Fix: draw the glyph into the back buffer, and copy its stroke margin (2 left/right, 1 above, 2 below) as well. Pictures: `native2-dott-newspaper-fix-vs-bug.png` (hi-res on fixed / unfixed / original path fixed),
+`native2-dott-newspaper-padded-on-off.png`. Not covered: in the debugger-started run the room's entry script (`setScreen`) ran after the text in the same frame and a full redraw wiped it again, so the headline is only
+seen with a temporary local switch that suppressed that redraw; the real game's order (script slot of the caller) was not reproduced. Remaining oddities in the headline pictures: a few syllables are partly drawn
+(`색` as `ㅅ,`, `물체` as `솔ㅣ`) in both render modes, and with hi-res on some glyphs are the bold game glyph, others the face: not investigated (font data or cell matching).
