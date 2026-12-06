@@ -6,6 +6,8 @@
 
 #include "backends/events/default/debug-cmd.h"
 
+#include <errno.h>
+
 class DebugCmdTestSuite : public CxxTest::TestSuite {
 public:
 	void test_parseKey() {
@@ -120,6 +122,39 @@ public:
 		TS_ASSERT(b.next(line, tooLong));
 		TS_ASSERT(!tooLong);
 		TS_ASSERT_EQUALS(line.size(), (uint)Common::LineBuffer::kMaxLine);
+	}
+
+	void test_dropIsReportedInOrder() {
+		Common::LineBuffer b;
+		Common::String in = "echo first\n" + Common::String(70000, 'a') + "\necho third\necho fourth\n";
+		b.add(in.c_str(), in.size());
+		Common::String line;
+		bool tooLong;
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong && line == "echo first");
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(tooLong);
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong && line == "echo third");
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong && line == "echo fourth");
+		TS_ASSERT(!b.next(line, tooLong));
+		// a typed \1 is not mistaken for a drop
+		const char junk[] = "\1\n";
+		b.add(junk, 2);
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong);
+	}
+
+	void test_openErrorClassifier() {
+		TS_ASSERT(Common::DebugCmd::openErrorIsPermanent(ELOOP));
+		TS_ASSERT(Common::DebugCmd::openErrorIsPermanent(ENXIO));
+		TS_ASSERT(Common::DebugCmd::openErrorIsPermanent(EACCES));
+		TS_ASSERT(Common::DebugCmd::openErrorIsPermanent(ENOTDIR));
+		TS_ASSERT(!Common::DebugCmd::openErrorIsPermanent(ENOENT));
+		TS_ASSERT(!Common::DebugCmd::openErrorIsPermanent(EMFILE));
+		TS_ASSERT(!Common::DebugCmd::openErrorIsPermanent(ENFILE));
+		TS_ASSERT(!Common::DebugCmd::openErrorIsPermanent(EINTR));
 	}
 
 	void test_parseIntArg() {

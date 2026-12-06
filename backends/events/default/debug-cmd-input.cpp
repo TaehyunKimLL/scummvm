@@ -28,6 +28,7 @@
 
 #include "common/util.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -121,7 +122,8 @@ void DebugCmd::imeEvents(const String &utf8, Array<Event> &out) {
 
 void LineBuffer::add(const char *data, uint n) {
 	for (uint i = 0; i < n; ++i) {
-		const char c = data[i] ? data[i] : ' ';
+		// NUL would end a C string and \1 is the marker of a dropped line: both become spaces.
+		const char c = (data[i] && data[i] != kDropMarker) ? data[i] : ' ';
 		if (_discarding) {
 			if (c == '\n')
 				_discarding = false;
@@ -131,22 +133,19 @@ void LineBuffer::add(const char *data, uint n) {
 		if (c == '\n') {
 			_partialStart = _buf.size();
 		} else if (_buf.size() - _partialStart > (uint)kMaxLine) {
-			// Only the line being read counts, not the lines waiting before it: drop it whole, report it once.
+			// Only the line being read counts, not the lines waiting before it: drop it whole and leave a marker line in its place,
+			// so next() reports it after the lines before it and before the lines after it.
 			_buf = String(_buf.c_str(), _partialStart);
+			_buf += kDropMarker;
+			_buf += '\n';
+			_partialStart = _buf.size();
 			_discarding = true;
-			++_dropped;
 		}
 	}
 }
 
 bool LineBuffer::next(String &line, bool &tooLong) {
 	tooLong = false;
-	if (_dropped) {
-		--_dropped;
-		tooLong = true;
-		line.clear();
-		return true;
-	}
 	const char *nl = strchr(_buf.c_str(), '\n');
 	if (!nl)
 		return false;
@@ -154,7 +153,26 @@ bool LineBuffer::next(String &line, bool &tooLong) {
 	line = String(_buf.c_str(), len);
 	_buf = String(nl + 1);
 	_partialStart = _partialStart > len + 1 ? _partialStart - len - 1 : 0;
+	if (len == 1 && line[0] == kDropMarker) {
+		tooLong = true;
+		line.clear();
+	}
 	return true;
+}
+
+bool DebugCmd::openErrorIsPermanent(int err) {
+	switch (err) {
+	case ELOOP:	// a symlink
+	case ENXIO:
+	case EACCES:
+	case EPERM:
+	case ENOTDIR:
+	case EISDIR:
+	case EROFS:
+		return true;
+	default:	// ENOENT (the folder may appear), EMFILE, ENFILE, EINTR, EAGAIN, ...: try again later
+		return false;
+	}
 }
 
 bool parseIntArg(const String &text, long lo, long hi, int &out) {

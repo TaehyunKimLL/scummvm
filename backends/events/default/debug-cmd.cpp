@@ -84,23 +84,35 @@ bool DebugCmd::open(const String &path) {
 #endif
 	if (mkfifo(path.c_str(), 0600) != 0 && errno != EEXIST) {
 		_error = String::format("cannot create the FIFO %s: %s", path.c_str(), strerror(errno));
-		_permanent = errno != ENOENT && errno != EAGAIN && errno != EINTR;	// a missing parent folder may appear
+		_permanent = openErrorIsPermanent(errno);	// a missing parent folder may appear
 		return false;
 	}
 	_fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+	if (_fd < 0) {
+		const int err = errno;
+		_error = String::format("cannot open %s: %s", path.c_str(), strerror(err));
+		_permanent = openErrorIsPermanent(err);
+		return false;
+	}
 	struct stat st;
-	if (_fd < 0 || fstat(_fd, &st) != 0 || !S_ISFIFO(st.st_mode)) {
-		_error = String::format("%s is not a FIFO that can be opened (symlinks and plain files are refused)", path.c_str());
+	if (fstat(_fd, &st) != 0) {	// not the file's fault: try again
+		_error = String::format("cannot stat %s: %s", path.c_str(), strerror(errno));
+		_permanent = false;
+		close(_fd);
+		_fd = -1;
+		return false;
+	}
+	if (!S_ISFIFO(st.st_mode)) {
+		_error = String::format("%s is not a FIFO (symlinks and plain files are refused)", path.c_str());
 		_permanent = true;
-		if (_fd >= 0)
-			close(_fd);
+		close(_fd);
 		_fd = -1;
 		return false;
 	}
 	_outFd = ::open((path + ".out").c_str(), O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0600);
 	if (_outFd < 0) {
 		_error = String::format("cannot open %s.out: %s", path.c_str(), strerror(errno));
-		_permanent = errno == ELOOP || errno == EISDIR || errno == EACCES;
+		_permanent = openErrorIsPermanent(errno);
 		close(_fd);
 		_fd = -1;
 		return false;

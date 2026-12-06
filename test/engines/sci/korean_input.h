@@ -281,6 +281,20 @@ public:
 		TS_ASSERT_EQUALS(q.size(), 1u);
 	}
 
+	// Ctrl+x or Alt+x is not the surrogate key: it must leave the queue alone (kills "wantKey ignores ctrl/alt").
+	void test_ctrlOrAltXDoesNotUseUpASyllable() {
+		for (int mod = 0; mod < 2; ++mod) {
+			Sci::OsImeQueue q;
+			q.keyTaken(true, BO);
+			L line;
+			Common::String text("ab");
+			uint cursor = 2;
+			line.process(text, cursor, false, 40, q, true, 'x', mod == 0, mod == 1);
+			TS_ASSERT_EQUALS(q.size(), 1u);
+			TS_ASSERT_EQUALS(text, ko("ab"));
+		}
+	}
+
 	void test_queueTakeFor() {
 		Sci::OsImeQueue q;
 		for (uint i = 0; i < 20; ++i)
