@@ -125,3 +125,16 @@ After the fix `ime 보다` types `보다` (`deep-kq4-ime-fast-0.png`; slow: `dee
 | Language switch | KQ4 with `language=en`: the original English quiz and title dialog, original font; `language=ko` as before | `deep-kq4-lang-en0/en1.png` |
 | `shot` of the GUI overlay | done (`ok overlay`) | `deep-kq4-gs-*.png` |
 | Not attempted / not reached | DOTT newspaper headlines (`_blitAlso`: no known room), scroll and dissolve transitions with text, a scrolled room with `drawString`, Loom distaff and dialogue, the k16said-style judging of several commands per game | - |
+
+## Review fixes and the DOTT room scan (2026-12-06)
+
+Fixes after the review (`71600cea279`, `ae3d66083f2`): the SCI edit control now reads the NEWEST OS-IME syllables (the key that opened the prompt and the key it was handed), drops older ones (keys the script took in a message box,
+a cutscene, a press-a-key screen) and `flushEvents` clears the queue; `KoreanEditLine::process` is the control's one call and the tests drive it with the same `keyTaken` calls as `EventManager` (scenarios S1-S8, and the mutants
+"`text != _last` removed" and "a real x is not pushed" are killed; 23 tests in `SciKoreanInputTestSuite`). Real KQ4, native: a syllable typed while a message box is up (`ime 가`), a real `x` that closed the box (`key x`), three syllables
+(`ime 가나라`), then `ime 보` + `ime 다` all give `보다` (`deep-kq4-s4/s5/s6.png`). debug_cmd hardening, configure and `make test` fixes: `docs/korean/debug-cmd.md`; host `make test` passes with and without `--enable-debug-cmd` and
+under ASan+UBSan (`-fsanitize=address,undefined -fno-sanitize=vptr`); in the default build `debug-cmd.o` has no symbols. (`USE_CLOUD` + debug_cmd was fixed by reading only: no libcurl here.)
+
+DOTT: `--boot-param=N` starts room N; the 81 rooms that exist between 1 and 90 were dumped (`deep-dott-rooms-1-41.png`, `deep-dott-rooms-42-90.png`, script `native-verify/scan.sh`). **Room 68 is the newspaper (`THE SUNDRY TIMES`)**; started
+directly it shows the empty front page and stays so for 32 s (`deep-dott-news-1..8.png`): the headline text is printed by the caller's script with `printString(1)` (`a == 1`, v6, `no_talk_anim` false: `_blitAlso`, `string.cpp:1525-1545`), so it needs the variables of
+the cutscene that calls the room. `descumm` from scummvm-tools was built (`~/work/tmp/svtools/descumm`) but it reads one script resource, not the `.001` bundle, so the calling script was not extracted. The same `a == 1` path draws the large intro
+titles of DOTT (`정복을!!!` in the DOS S2 run `v3run-dott-pentium2-d.png` of round 16), so the code path is seen in S2; the newspaper itself is **not reached**. MI2 room 33, Loom distaff and the transitions were not continued after the review fixes.
