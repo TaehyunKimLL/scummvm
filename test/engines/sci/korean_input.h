@@ -90,9 +90,10 @@ public:
 		Sci::OsImeQueue ime;
 		Common::String text;
 		uint cursor;
-		Script() : cursor(0) {}
+		bool hangul;
+		Script() : cursor(0), hangul(false) {}
 		// The script takes a key outside any edit control (a message box, a cutscene, a press-a-key screen).
-		void take(uint32 syllable) { ime.keyTaken(true, syllable); }
+		void take(uint32 syllable) { ime.eventTaken(true, 'x', syllable); }
 		// A prompt opened by the key whose syllable is @p syllable (0: a real x); @p keys: the keys it takes afterwards
 		// (a syllable, or 0 for a real x), each handed to the control; @p slow: the control runs before each of them.
 		void prompt(uint32 opener, const uint32 *keys, uint n, bool slow) {
@@ -106,7 +107,16 @@ public:
 					control(true, 'x');
 			}
 		}
-		void control(bool keyEvent, uint16 key) { line.process(text, cursor, false, 40, ime, keyEvent, key, false, false); }
+		// texteditChangeUtf8: process, and the control remembers the text it wrote back.
+		void control(bool keyEvent, uint16 key) {
+			if (line.process(text, cursor, hangul, 40, ime, keyEvent, key, false, false))
+				line.remember(text);
+		}
+		// A real key (not the surrogate): the script took it, the control gets it.
+		void type(char k) {
+			ime.eventTaken(true, (uint16)k, 0);
+			control(true, (uint16)k);
+		}
 	};
 	static Common::String ko(const char *s) { return Common::String(s); }
 	enum { BO = 0xBCF4, DA = 0xB2E4, GA = 0xAC00, NA = 0xB098, RA = 0xB77C };
@@ -195,6 +205,62 @@ public:
 
 	// An unchanged line "x" (the user backed up to it) must not adopt or use up a stale syllable: kills the removal of
 	// `text != _last` from adoptWantsKey.
+	// A real x opening the prompt in composer mode is the jamo ㅌ: x k f -> 탈 (kills skipping the jamo branch).
+	void test_S9_realXOpensThePromptInComposerMode() {
+		Script s;
+		s.hangul = true;
+		s.take(0);
+		s.text = "x";
+		s.cursor = 1;
+		s.control(false, 0);
+		s.type('k');
+		s.type('f');
+		TS_ASSERT_EQUALS(s.text, ko("\xED\x83\x88"));
+	}
+
+	void test_S10_realXAndKInOnePollInComposerMode() {
+		Script s;
+		s.hangul = true;
+		s.take(0);
+		s.text = "x";
+		s.cursor = 1;
+		s.ime.eventTaken(true, 'k', 0);
+		s.control(true, 'k');
+		TS_ASSERT_EQUALS(s.text, ko("\xED\x83\x80"));	// 타
+	}
+
+	void test_realXOpensThePromptWithoutTheComposer() {
+		Script s;
+		s.take(0);
+		s.text = "x";
+		s.cursor = 1;
+		s.control(false, 0);
+		s.type('k');
+		TS_ASSERT_EQUALS(s.text, ko("xk"));
+	}
+
+	void test_S7_inComposerModeAfterACancelledPrompt() {
+		Script s;
+		s.hangul = true;
+		s.take(0);
+		s.text = "x";
+		s.cursor = 1;
+		s.control(false, 0);	// composed as ㅌ, then Escape
+		const uint32 k[] = { DA };
+		s.prompt(BO, k, 1, false);
+		TS_ASSERT_EQUALS(s.text, ko("\xEB\xB3\xB4\xEB\x8B\xA4"));
+	}
+
+	void test_eventTakenWiring() {
+		Sci::OsImeQueue q;
+		q.eventTaken(false, 'x', BO);	// Korean typing off: nothing
+		q.eventTaken(true, 'a', 0);	// another key: nothing
+		TS_ASSERT_EQUALS(q.size(), 0u);
+		q.eventTaken(true, 'x', BO);
+		q.eventTaken(true, 'x', 0);	// a real x leaves its 0
+		TS_ASSERT_EQUALS(q.size(), 2u);
+	}
+
 	void test_unchangedXLineKeepsItsLetterAndTheQueue() {
 		Script s;
 		s.text = "x";

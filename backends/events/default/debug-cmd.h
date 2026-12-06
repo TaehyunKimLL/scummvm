@@ -57,16 +57,20 @@ namespace Common {
  */
 class LineBuffer {
 public:
+	/** A line is at most kMaxLine bytes; the bytes waiting to be run are bounded by the caller through pending() (see DebugCmd::poll). */
 	enum { kMaxLine = 64 * 1024 };
-	LineBuffer() : _discarding(false) {}
+	LineBuffer() : _partialStart(0), _discarding(false), _dropped(0) {}
 	void add(const char *data, uint n);
-	/** The next complete line; @p tooLong: a line was dropped (@p line is then empty). False when none is complete. */
+	/** The next complete line; @p tooLong: a line over kMaxLine was dropped (@p line is then empty; one report per dropped line). False when none. */
 	bool next(String &line, bool &tooLong);
+	/** Bytes held, complete lines and the partial one. */
+	uint pending() const { return _buf.size(); }
 
 private:
 	String _buf;
-	bool _discarding;
-	bool _droppedReported = false;
+	uint _partialStart;	///< where the current (unfinished) line starts in _buf
+	bool _discarding;	///< the rest of an over-long line is being thrown away
+	uint _dropped;		///< dropped lines not yet reported
 };
 
 /** An integer argument: the whole text is a decimal number in lo..hi. */
@@ -80,6 +84,9 @@ public:
 	/** Opens the FIFO (created if missing, and it must be a FIFO, not a symlink or another file). */
 	bool open(const String &path);
 	bool isOpen() const { return _fd >= 0; }
+	/** After a failed open(): why, and whether trying again cannot help (a path of the wrong type, no permission). */
+	const String &lastError() const { return _error; }
+	bool lastErrorIsPermanent() const { return _permanent; }
 	/**
 	 * Reads the pending lines and runs them: events go to @p out. A line runs only when @p queueEmpty (every event of the earlier
 	 * lines was taken by the engine) and no `wait` is pending, so `text abc` then `shot` in one write shoots after the text.
@@ -102,7 +109,8 @@ public:
 private:
 	void reply(const String &line);
 	int _fd, _outFd;
-	String _path;
+	String _path, _error;
+	bool _permanent;
 	LineBuffer _lines;
 	uint _outBytes;
 	int _waitPolls;

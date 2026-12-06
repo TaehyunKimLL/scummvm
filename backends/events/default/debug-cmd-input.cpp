@@ -128,18 +128,21 @@ void LineBuffer::add(const char *data, uint n) {
 			continue;
 		}
 		_buf += c;
-		if (c != '\n' && _buf.size() > (uint)kMaxLine) {
-			_buf.clear();
+		if (c == '\n') {
+			_partialStart = _buf.size();
+		} else if (_buf.size() - _partialStart > (uint)kMaxLine) {
+			// Only the line being read counts, not the lines waiting before it: drop it whole, report it once.
+			_buf = String(_buf.c_str(), _partialStart);
 			_discarding = true;
-			_droppedReported = false;
+			++_dropped;
 		}
 	}
 }
 
 bool LineBuffer::next(String &line, bool &tooLong) {
 	tooLong = false;
-	if (_discarding && !_droppedReported) {
-		_droppedReported = true;
+	if (_dropped) {
+		--_dropped;
 		tooLong = true;
 		line.clear();
 		return true;
@@ -147,8 +150,10 @@ bool LineBuffer::next(String &line, bool &tooLong) {
 	const char *nl = strchr(_buf.c_str(), '\n');
 	if (!nl)
 		return false;
-	line = String(_buf.c_str(), nl - _buf.c_str());
+	const uint len = nl - _buf.c_str();
+	line = String(_buf.c_str(), len);
 	_buf = String(nl + 1);
+	_partialStart = _partialStart > len + 1 ? _partialStart - len - 1 : 0;
 	return true;
 }
 

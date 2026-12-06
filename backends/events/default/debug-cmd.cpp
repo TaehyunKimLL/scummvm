@@ -65,6 +65,7 @@ bool nextWord(const String &s, uint &pos, String &word) {
 } // End of anonymous namespace
 
 DebugCmd::DebugCmd() : _fd(-1), _outFd(-1), _outBytes(0), _waitPolls(0) {
+	_permanent = false;
 }
 
 DebugCmd::~DebugCmd() {
@@ -76,17 +77,21 @@ DebugCmd::~DebugCmd() {
 
 bool DebugCmd::open(const String &path) {
 	_path = path;
+	_permanent = false;
+	_error.clear();
 #ifndef O_NOFOLLOW
 #define O_NOFOLLOW 0
 #endif
 	if (mkfifo(path.c_str(), 0600) != 0 && errno != EEXIST) {
-		warning("debug_cmd: cannot create the FIFO %s: %s", path.c_str(), strerror(errno));
+		_error = String::format("cannot create the FIFO %s: %s", path.c_str(), strerror(errno));
+		_permanent = errno != ENOENT && errno != EAGAIN && errno != EINTR;	// a missing parent folder may appear
 		return false;
 	}
 	_fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
 	struct stat st;
 	if (_fd < 0 || fstat(_fd, &st) != 0 || !S_ISFIFO(st.st_mode)) {
-		warning("debug_cmd: %s is not a FIFO that can be opened (symlinks and plain files are refused)", path.c_str());
+		_error = String::format("%s is not a FIFO that can be opened (symlinks and plain files are refused)", path.c_str());
+		_permanent = true;
 		if (_fd >= 0)
 			close(_fd);
 		_fd = -1;
@@ -94,7 +99,8 @@ bool DebugCmd::open(const String &path) {
 	}
 	_outFd = ::open((path + ".out").c_str(), O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0600);
 	if (_outFd < 0) {
-		warning("debug_cmd: cannot open %s.out: %s", path.c_str(), strerror(errno));
+		_error = String::format("cannot open %s.out: %s", path.c_str(), strerror(errno));
+		_permanent = errno == ELOOP || errno == EISDIR || errno == EACCES;
 		close(_fd);
 		_fd = -1;
 		return false;
@@ -120,7 +126,9 @@ void DebugCmd::poll(Array<Event> &out, bool queueEmpty) {
 		return;
 	char buf[1024];
 	ssize_t n;
-	while ((n = read(_fd, buf, sizeof(buf))) > 0)
+	// Backpressure: while a backlog of lines waits (the engine takes one line per empty event queue) the FIFO is not read, so a writer
+	// sees a full pipe instead of lines being lost.
+	while (_lines.pending() < 256 * 1024 && (n = read(_fd, buf, sizeof(buf))) > 0)
 		_lines.add(buf, (uint)n);
 	if (_waitPolls > 0) {
 		--_waitPolls;

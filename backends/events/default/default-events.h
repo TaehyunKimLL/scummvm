@@ -52,6 +52,7 @@ class DefaultEventManager : public Common::EventManager, Common::EventObserver {
 #ifdef USE_DEBUG_CMD
 	Common::DebugCmd _debugCmd;
 	uint _debugCmdTried = 0;
+	uint _debugCmdFailures = 0;
 #endif
 	bool notifyEvent(const Common::Event &ev) override {
 		_eventQueue.push(ev);

@@ -48,6 +48,8 @@ public:
 			_q.remove_at(0);
 		_q.push_back(syllable);
 	}
+	/** What EventManager does for each key-down it hands to a script: @p hangulInput is the game's Korean typing, @p character the SCI key. */
+	void eventTaken(bool hangulInput, uint16 character, uint32 osImeChar);
 	/**
 	 * The syllables for one edit control call: @p forAdopt for the key that opened the prompt (when @p wantAdopt), @p forKey
 	 * for the key handed to the control (when @p wantKey); 0 where there is none. Clears the queue when it is used.
@@ -176,6 +178,11 @@ private:
 	Common::String _undoText;
 	uint _undoCursor;
 };
+
+inline void OsImeQueue::eventTaken(bool hangulInput, uint16 character, uint32 osImeChar) {
+	if (hangulInput)
+		keyTaken(character == KoreanEditLine::kOsImeSurrogateKey, osImeChar);
+}
 
 } // End of namespace Sci
 

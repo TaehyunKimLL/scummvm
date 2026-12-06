@@ -508,8 +508,7 @@ SciEvent EventManager::getSciEvent(SciEventType mask) {
 		// key that was drained with it
 		if (!(mask & kSciEventPeek)) {
 			if (event.type == kSciEventKeyDown) {
-				if (_hangulInput)
-					_osImeQueue.keyTaken(event.character == KoreanEditLine::kOsImeSurrogateKey, event.osImeChar);
+				_osImeQueue.eventTaken(_hangulInput, event.character, event.osImeChar);
 			}
 			_events.erase(iter);
 		}

@@ -6728,6 +6728,10 @@ if test "$_debug_cmd" = yes ; then
 		echo "ERROR: --enable-debug-cmd needs a POSIX host"
 		exit 1
 	fi
+	if test "$_release_build" = yes ; then
+		echo "ERROR: --enable-debug-cmd cannot be combined with --enable-release: it is for test builds only"
+		exit 1
+	fi
 	echo ""
 	echo "WARNING: --enable-debug-cmd builds a command channel that injects input, saves and dumps the screen on request."
 	echo "         It is for tests only: never enable it in a release or distribution build."

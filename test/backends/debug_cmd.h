@@ -75,6 +75,53 @@ public:
 		TS_ASSERT_EQUALS(line, "key a");
 	}
 
+	// The cap is per line: a backlog of short lines is not thrown away, and a dropped line is reported even when its newline
+	// arrives in the same write.
+	void test_lineCapIsPerLineNotPerBuffer() {
+		Common::LineBuffer b;
+		Common::String line, all;
+		for (int i = 0; i < 12000; ++i)
+			all += Common::String::format("echo n%d\n", i);
+		TS_ASSERT(all.size() > 2 * (uint)Common::LineBuffer::kMaxLine);
+		b.add(all.c_str(), all.size());
+		bool tooLong;
+		int got = 0;
+		while (b.next(line, tooLong)) {
+			TS_ASSERT(!tooLong);
+			TS_ASSERT_EQUALS(line, Common::String::format("echo n%d", got));
+			++got;
+		}
+		TS_ASSERT_EQUALS(got, 12000);
+	}
+
+	void test_longLineWithItsNewlineInOneWriteIsReported() {
+		Common::LineBuffer b;
+		Common::String line, big(Common::LineBuffer::kMaxLine + 1, 'a');
+		big += "\nkey a\n";
+		b.add(big.c_str(), big.size());
+		bool tooLong;
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(tooLong);
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong);
+		TS_ASSERT_EQUALS(line, "key a");
+		TS_ASSERT(!b.next(line, tooLong));
+		// two long lines are reported twice
+		Common::String two = big + big;
+		b.add(two.c_str(), two.size());
+		int errors = 0;
+		while (b.next(line, tooLong))
+			errors += tooLong ? 1 : 0;
+		TS_ASSERT_EQUALS(errors, 2);
+		// a line of exactly the limit is kept
+		Common::String ok(Common::LineBuffer::kMaxLine, 'b');
+		ok += "\n";
+		b.add(ok.c_str(), ok.size());
+		TS_ASSERT(b.next(line, tooLong));
+		TS_ASSERT(!tooLong);
+		TS_ASSERT_EQUALS(line.size(), (uint)Common::LineBuffer::kMaxLine);
+	}
+
 	void test_parseIntArg() {
 		int v = -1;
 		TS_ASSERT(Common::parseIntArg("0", 0, 999, v) && v == 0);

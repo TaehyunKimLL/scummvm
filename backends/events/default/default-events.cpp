@@ -83,9 +83,19 @@ bool DefaultEventManager::pollEvent(Common::Event &event) {
 	_dispatcher.dispatch();
 #ifdef USE_DEBUG_CMD
 	// The setting may only appear once a game is chosen (a game's own section): look again now and then until the channel is open.
-	if (!_debugCmd.isOpen() && _debugCmdTried != 0xFFFFFFFFu && (_debugCmdTried++ & 63) == 0 && ConfMan.hasKey("debug_cmd") &&
-	    !_debugCmd.open(ConfMan.get("debug_cmd")))
-		_debugCmdTried = 0xFFFFFFFFu;	// refused: say so once
+	if (!_debugCmd.isOpen() && _debugCmdTried != 0xFFFFFFFFu && (_debugCmdTried++ & 63) == 0 && ConfMan.hasKey("debug_cmd")) {
+		if (!_debugCmd.open(ConfMan.get("debug_cmd"))) {
+			// A transient failure (the folder is not there yet) is tried again at this cadence, up to 20 times; a refused path
+			// (not a FIFO, a symlink, no permission) is not. One warning on the first failure, one when giving up.
+			if (_debugCmdFailures++ == 0)
+				warning("debug_cmd: %s", _debugCmd.lastError().c_str());
+			if (_debugCmd.lastErrorIsPermanent() || _debugCmdFailures >= 20) {
+				if (_debugCmdFailures > 1 || _debugCmd.lastErrorIsPermanent())
+					warning("debug_cmd: giving up: %s", _debugCmd.lastError().c_str());
+				_debugCmdTried = 0xFFFFFFFFu;
+			}
+		}
+	}
 	if (_debugCmd.isOpen()) {
 		Common::Array<Common::Event> injected;
 		_debugCmd.poll(injected, _eventQueue.empty());

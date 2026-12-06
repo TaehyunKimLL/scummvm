@@ -77,9 +77,9 @@ bool KoreanEditLine::adopt(Common::String &text, uint &cursor, bool hangulMode, 
 	_last = text;
 	if (text.size() != 1 || cursor != 1)
 		return false;
-	if (text[0] == kOsImeSurrogateKey && osImeCp < 0x100) {
-		// A real 'x' opened the prompt: not a syllable, so nothing to adopt, and the next prompt that also starts
-		// with an 'x' must not be mistaken for this unchanged line.
+	if (text[0] == kOsImeSurrogateKey && osImeCp < 0x100 && !(hangulMode && Common::HangulComposer::isJamoKey(text[0]))) {
+		// A real 'x' opened the prompt (not composed as a jamo): not a syllable, so nothing to adopt, and the next prompt that
+		// also starts with an 'x' must not be mistaken for this unchanged line.
 		_last.clear();
 		return false;
 	}
