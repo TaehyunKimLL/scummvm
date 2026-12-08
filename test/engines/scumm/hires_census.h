@@ -50,7 +50,7 @@ public:
 		// every one of them scales by _textSurfaceMultiplier (or is FM-Towns only); a new one must too
 		TS_ASSERT_EQUALS(count("gfx.cpp", "_textSurface"), 27);
 		TS_ASSERT_EQUALS(count("gfx_gui.cpp", "_textSurface"), 8);
-		TS_ASSERT_EQUALS(count("charset.cpp", "_textSurface"), 17);
+		TS_ASSERT_EQUALS(count("charset.cpp", "_textSurface"), 18);
 		TS_ASSERT_EQUALS(count("scumm.cpp", "_textSurface"), 3);
 		TS_ASSERT_EQUALS(count("script_v5.cpp", "_textSurface"), 1);
 		TS_ASSERT_EQUALS(count("gfx_towns.cpp", "_textSurface"), 4);
@@ -65,6 +65,7 @@ public:
 		TS_ASSERT_EQUALS(count("gfx.cpp", "hiResCopyRect("), 5);
 		TS_ASSERT_EQUALS(count("gfx.cpp", "hiResDrawStrip("), 1);
 		TS_ASSERT_EQUALS(count("charset.cpp", "drawHiResChar("), 1);
+		TS_ASSERT_EQUALS(count("charset.cpp", "drawHiResCharV3("), 2); // the banner and the text layer of CharsetRendererV3::printChar()
 		TS_ASSERT_EQUALS(count("charset.cpp", "setupHiResText()"), 1);
 		TS_ASSERT_EQUALS(count("charset.cpp", "printCharIntern("), 2);
 		TS_ASSERT_EQUALS(count("scumm.cpp", "hiResInitGraphics("), 1);

@@ -48,13 +48,16 @@ void ScummEngine::setupHiResText() {
 	if (!modeOk || !HiResS2::eligible(_game.version, _game.platform, _koreanUtf8, true)) {
 		// Say why, once: a Korean target that stays at 1x is otherwise silent.
 		debug(1, "Hi-res text: off (%s)", !_koreanUtf8 ? "not a Korean UTF-8 target" :
-		      (_game.version < 4 || _game.version > 6) ? "SCUMM v4-v6 only" :
-		      !modeOk ? "CGA, EGA or Hercules render mode" : "not a DOS game");
+		      (_game.version < 3 || _game.version > 6) ? "SCUMM v3-v6 only" :
+		      !modeOk ? "CGA, EGA or Hercules render mode" : "platform not routed (v4-v6 DOS, v3 FM-Towns)");
 		return;
 	}
 	ScummHiResText *h = new ScummHiResText();
 	Common::Array<Common::String> notes;
-	const uint32 offered = Graphics::hiResTargetsOffered(_system->getSupportedFormats());
+	// The text layer of the FM-Towns screen has 16 colours: 1 bpp faces, whatever the backend offers.
+	const bool layer = HiResS2::usesTextLayer(_game.version, _game.platform);
+	h->setTextLayer(layer);
+	const uint32 offered = layer ? (1u << Graphics::kHiResTargetClut8) : Graphics::hiResTargetsOffered(_system->getSupportedFormats());
 	if (h->setup(ConfMan.getPath("path"), Common::getLanguageFolderCode(_language), offered, notes)) {
 		_hiResText = h;
 		_textSurfaceMultiplier = 2;
@@ -63,7 +66,7 @@ void ScummEngine::setupHiResText() {
 	}
 	for (uint i = 0; i < notes.size(); ++i)
 		debug(1, "Hi-res text: %s", notes[i].c_str());
-	debug(1, "Hi-res text: %s", _hiResText ? "on, 2x" : "off (hires_text=false or no map and no face: korean.fnt at 1x)");
+	debug(1, "Hi-res text: %s", _hiResText ? (layer ? "on, 2x, in the text layer" : "on, 2x") : "off (hires_text=false or no map and no face: korean.fnt at 1x)");
 }
 
 bool ScummEngine::hiResInitGraphics(int width, int height) {
@@ -77,8 +80,8 @@ bool ScummEngine::hiResInitGraphics(int width, int height) {
 }
 
 void ScummEngine::hiResScreenReady() {
-	if (!_hiResText)
-		return;
+	if (!_hiResText || _hiResText->isTextLayer())
+		return; // the text layer: the screen is the engine's own (16 bit on FM-Towns), nothing composites
 	Common::Array<Common::String> notes;
 	_hiResText->setScreenFormat(_system->getScreenFormat(), notes);
 	for (uint i = 0; i < notes.size(); ++i)
@@ -94,7 +97,7 @@ bool ScummEngine::hiResDrawStrip(VirtScreen *vs, int x, int y, int top, int widt
 }
 
 bool ScummEngine::hiResCopyRect(VirtScreen *vs, int srcX, int srcTop, int dstX, int dstY, int width, int height) {
-	if (!_hiResText || _textSurfaceMultiplier != 2)
+	if (!_hiResText || _hiResText->isTextLayer() || _textSurfaceMultiplier != 2)
 		return false;
 	// Screen transitions (scrollEffect(), dissolveEffect()) send a 1x rect to another place: the same composite, the text
 	// surface of the destination. The rect is cut to the screen's logical width (a padded pitch is not read).
@@ -158,7 +161,7 @@ int ScummEngine::hiResBufferRows(const VirtScreen *vs) const {
 }
 
 bool ScummEngine::hiResSaveGUI(bool overMain) {
-	if (!_hiResText)
+	if (!_hiResText || _hiResText->isTextLayer())
 		return false;
 	_hiResText->saveForGui(overMain);
 	return true;
@@ -178,7 +181,7 @@ void ScummEngine::hiResForgetCells(bool all) {
 }
 
 bool ScummEngine::hiResSetPalette(const byte *colors, int first, int num) {
-	if (!_hiResText)
+	if (!_hiResText || _hiResText->isTextLayer())
 		return false;
 	_hiResText->setPalette(colors, first, num);
 	if (!_hiResText->rgb())
@@ -192,7 +195,7 @@ bool ScummEngine::hiResSetPalette(const byte *colors, int first, int num) {
 }
 
 bool ScummEngine::hiResUpdateCursor(const byte *cursor, int width, int height, int hotspotX, int hotspotY, int transColor) {
-	if (!_hiResText)
+	if (!_hiResText || _hiResText->isTextLayer())
 		return false;
 	// v4/v5 built-in cursors are already drawn at _textSurfaceMultiplier; v6 cursors come from the game's images at 1x.
 	const int s = (_game.version >= 6) ? 2 : 1;
@@ -280,6 +283,40 @@ int CharsetRendererClassic::hiResGameBaseline() {
 		      Graphics::HiResPlacement::kBaselineProbes);
 	h->setGameBaseline(_curId, b);
 	return b;
+}
+
+bool CharsetRendererV3::drawHiResCharV3(int chr, bool is2byte, const byte *charPtr, int origWidth, int origHeight,
+                                        VirtScreen *vs, Graphics::Surface &dest, int x2, int y2, int topOffset) {
+	ScummHiResText *h = _vm->_hiResText;
+	if (!h || !h->isTextLayer() || _vm->_textSurfaceMultiplier != 2 || !_vm->isScummvmKorTarget())
+		return false;
+	const uint32 cp = (uint32)chr;
+	byte *tp = (byte *)dest.getPixels();
+	const int lineH = MAX<int>(_vm->_2byteHeight, origHeight);
+	h->setCellHeight(_curId, _vm->_2byteHeight * HiResS2::kScale);
+	if (h->drawsWithFace(_curId, cp, is2byte)) {
+		const Common::Rect place(x2, y2, x2 + origWidth * HiResS2::kScale, y2 + lineH * HiResS2::kScale);
+		// the decoration (shadow, outline) reaches past the cell's right and bottom edge, like printChar()'s width and height
+		const int extra = _shadowType == kNormalShadowType ? 1 : (_shadowType == kOutlineShadowType ? 2 : 0);
+		Common::Rect clip(x2, y2, place.right + extra * HiResS2::kScale, place.bottom + extra * HiResS2::kScale);
+		clip.clip(Common::Rect(dest.w, dest.h));
+		HiResS2::GlyphLayer layer;
+		if (clip.isEmpty())
+			return true;
+		// the decoration is the Towns shadow colour of the text layer (CharsetRendererTownsV3::setShadowMode())
+		if (h->renderGlyph(_curId, cp, place, clip, _color, _shadowType != kNoShadowType ? 0x88 : -1, _vm->_2byteShadow, layer, -1)) {
+			h->count(ScummHiResText::kDestText);
+			layer.stamp(tp + clip.top * dest.pitch + clip.left, dest.pitch, clip.width(), clip.height(), 0, 0);
+			// the face's box may reach past the 1x rect printChar() marked (a Latin character's line box is _2byteHeight rows)
+			const Common::Rect dirty = HiResS2::dirtyRect1x(clip, topOffset);
+			_vm->markRectAsDirty(vs->number, dirty.left, dirty.right, dirty.top, dirty.bottom);
+			return true;
+		}
+	}
+	// the game's glyph, doubled
+	h->count(ScummHiResText::kDestGameFont);
+	HiResS2::drawBits1Doubled(tp, dest.pitch, dest.w, dest.h, x2, y2, charPtr, origWidth, origHeight, _color);
+	return true;
 }
 
 bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs, bool ignoreCharsetMask) {

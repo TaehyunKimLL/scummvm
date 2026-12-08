@@ -59,6 +59,14 @@ static const byte kTransparent = 0xFD;
 
 /** Whether a game takes 2x hi-res text: a Korean target whose text is UTF-8, SCUMM v4-v6, DOS, the option on. */
 bool eligible(int version, Common::Platform platform, bool koreanUtf8, bool enabled);
+/**
+ * The text goes to the engine's own text layer (the 2x _textSurface the FM-Towns dual-layer screen composes over the
+ * graphics layer, as for the Japanese text): no composite of ours, no cells, the screen stays the one the engine chose,
+ * and the faces must be 1 bpp (the layer has 16 colours).
+ */
+bool usesTextLayer(int version, Common::Platform platform);
+/** The 1x screen rect (rows relative to the virtual screen, @p topOffset = its topline when @p box2x is in text-surface rows) a hi-res box touches. */
+Common::Rect dirtyRect1x(const Common::Rect &box2x, int topOffset);
 
 /**
  * Whether @p box (1x buffer pixels) lies inside a screen buffer of @p rows rows of @p pitch bytes. The buffer of a scrolling

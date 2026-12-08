@@ -62,6 +62,9 @@ public:
 	           const Common::String &langFolder, uint32 offeredTargets, Common::Array<Common::String> &notes);
 
 	bool isActive() const { return _active; }
+	/** The text goes to the engine's text layer (HiResS2::usesTextLayer()): the composite hooks stay off. */
+	bool isTextLayer() const { return _textLayer; }
+	void setTextLayer(bool on) { _textLayer = on; }
 	Graphics::HiResRenderTarget getTarget() const { return _target; }
 	bool wantsRgb() const { return _active && _target != Graphics::kHiResTargetClut8; }
 	/**
@@ -140,6 +143,7 @@ private:
 	void dropSets();
 
 	bool _active;
+	bool _textLayer;
 	Graphics::HiResFiles *_files;
 	bool _ownFiles;
 	Graphics::HiResFaceCache *_faces;

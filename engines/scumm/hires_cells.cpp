@@ -29,10 +29,23 @@ namespace Scumm {
 namespace HiResS2 {
 
 bool eligible(int version, Common::Platform platform, bool koreanUtf8, bool enabled) {
-	// v4-v6 DOS games draw with CharsetRendererClassic (v3 has its own renderer, v7/v8 keep the CP949 path). An unknown
-	// platform is DOS for upstream (the Korean DOTT CD entry of scumm-md5.h has none).
-	return enabled && koreanUtf8 && version >= 4 && version <= 6 &&
-	       (platform == Common::kPlatformDOS || platform == Common::kPlatformUnknown);
+	if (!enabled || !koreanUtf8)
+		return false;
+	// v4-v6 DOS games draw with CharsetRendererClassic (v7/v8 keep the CP949 path). An unknown platform is DOS for
+	// upstream (the Korean DOTT CD entry of scumm-md5.h has none).
+	if (version >= 4 && version <= 6)
+		return platform == Common::kPlatformDOS || platform == Common::kPlatformUnknown;
+	// v3 FM-Towns (Loom): CharsetRendererTownsV3 draws into the text layer of the dual-layer screen, like the Japanese text.
+	return usesTextLayer(version, platform);
+}
+
+Common::Rect dirtyRect1x(const Common::Rect &box2x, int topOffset) {
+	return Common::Rect(box2x.left / kScale, box2x.top / kScale - topOffset, (box2x.right + kScale - 1) / kScale,
+	                    (box2x.bottom + kScale - 1) / kScale - topOffset);
+}
+
+bool usesTextLayer(int version, Common::Platform platform) {
+	return version == 3 && platform == Common::kPlatformFMTowns;
 }
 
 bool fitsBuffer(const Common::Rect &box, int pitch, int rows) {
