@@ -256,7 +256,7 @@ void HiResCellStore::addTextCell(const GlyphLayer &layer, const byte *text, int 
 }
 
 void HiResCellStore::addScreenCell(int screen, const Common::Rect &box, const byte *before, const byte *after,
-                                   const GlyphLayer &layer, const byte *vs, int vsPitch, int vsW, int vsH) {
+                                   const GlyphLayer &layer, const byte *vs, int vsPitch, int vsW, int vsH, bool imprint) {
 	if (box.isEmpty() || !fitsBuffer(box, vsPitch, vsH))
 		return;
 	const uint n = box.width() * box.height();
@@ -271,7 +271,7 @@ void HiResCellStore::addScreenCell(int screen, const Common::Rect &box, const by
 		const Cell &o = _cells[i];
 		bool gone = false;
 		if (!o.text && o.screen == screen && o.box.intersects(box)) {
-			gone = o.box == box || !holds(o, now);
+			gone = o.box == box || (!o.imprint && !holds(o, now));
 			// Upstream changed its ink under the new box before the new glyph came (erased, or drawn over): it is gone.
 			Common::Rect r = o.box.findIntersectingRect(box);
 			for (int y = r.top; y < r.bottom && !gone; ++y)
@@ -289,6 +289,7 @@ void HiResCellStore::addScreenCell(int screen, const Common::Rect &box, const by
 		drop(0);
 	Cell c;
 	c.screen = screen;
+	c.imprint = imprint;
 	c.box = box;
 	c.before.resize(n);
 	c.after.resize(n);
@@ -393,6 +394,10 @@ void HiResCellStore::composite(const HiResStrip &s, const HiResOutput &out, byte
 			continue;
 		}
 		if (!holds(c, s)) {
+			if (c.imprint) {
+				++i; // covered for now (an actor over the headline): the background buffer still holds the glyph
+				continue;
+			}
 			drop(i);
 			continue;
 		}

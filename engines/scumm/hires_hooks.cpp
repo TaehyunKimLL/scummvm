@@ -370,7 +370,8 @@ bool CharsetRendererClassic::drawHiResChar(int chr, bool is2byte, VirtScreen *vs
 	debug(6, "Hi-res text: U+%04X charset %d screen %d box %d,%d %dx%d left %d right %d", cp, _curId, vs->number, box.left, box.top,
 	      box.width(), box.height(), _left, _right);
 	if (h->renderGlyph(_curId, cp, place, HiResS2::scaleRect(box), _color, _shadowColor, shadowKind, layer, gameBaseline))
-		h->getCells().addScreenCell(vs->number, box, before.begin(), after.begin(), layer, pix, vs->pitch, vs->pitch, rows);
+		h->getCells().addScreenCell(vs->number, box, before.begin(), after.begin(), layer, pix, vs->pitch, vs->pitch, rows,
+		                            _blitAlso && vs->hasTwoBuffers);
 	// the face's box may reach past the 1x rect printChar() marked (a one-byte character's line box)
 	_vm->markRectAsDirty(vs->number, box.left - vs->xstart, box.right - vs->xstart, box.top, box.bottom);
 	return true;

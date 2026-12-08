@@ -186,9 +186,12 @@ public:
 	 * is its hi-res box): @p before and @p after are box.width() x box.height() pixels; @p vs (@p vsH rows of @p vsPitch,
 	 * fitsBuffer()) the whole buffer now. A signature without ink is not kept. Cells of the screen it overlaps that
 	 * were changed under it before it was drawn, have the same box or have no undamaged ink left are dropped.
+	 * @p imprint: upstream also drew the glyph into the background buffer (_blitAlso), so it comes back whenever the
+	 * screen is restored from there (an actor that passed over it): the cell is then kept, unused, while all its ink is
+	 * damaged, and not dropped.
 	 */
 	void addScreenCell(int screen, const Common::Rect &box, const byte *before, const byte *after, const GlyphLayer &layer,
-	                   const byte *vs, int vsPitch, int vsW, int vsH);
+	                   const byte *vs, int vsPitch, int vsW, int vsH, bool imprint = false);
 	void clear();
 	/** Drops every cell but the screen cells of @p keepScreen (-1: every cell). */
 	void clearExcept(int keepScreen);
@@ -212,8 +215,9 @@ public:
 
 private:
 	struct Cell {
-		Cell() : text(false), screen(0) {}
+		Cell() : text(false), imprint(false), screen(0) {}
 		bool text;
+		bool imprint;                  ///< screen: also drawn into the background buffer (kept while covered)
 		int screen;
 		Common::Rect box;              ///< text: hi-res text-surface pixels; screen: 1x buffer pixels
 		Common::Array<byte> expected;  ///< text: the surface in the box after the stamp

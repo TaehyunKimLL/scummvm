@@ -341,6 +341,39 @@ public:
 		TS_ASSERT_EQUALS(cells.size(), 0u);
 	}
 
+	// An imprinted (_blitAlso) glyph: an actor covers all of its ink for a while, then upstream restores the screen from
+	// the background buffer. The cell is not dropped while covered, and draws its hi-res glyph again afterwards. A plain
+	// cell covered the same way is dropped (the headline's glyphs fell back to the 1x ones for good).
+	void test_imprintedScreenCellSurvivesBeingCovered() {
+		const int xy[] = { 4, 2, -1 };
+		for (int imprint = 0; imprint < 2; ++imprint) {
+			Screen sc(3);
+			HiResCellStore cells;
+			const Common::Rect box(2, 1, 4, 3);
+			byte before[4], after[4];
+			for (int i = 0; i < 4; ++i)
+				before[i] = sc.vs[(1 + i / 2) * W + 2 + i % 2];
+			sc.vs[1 * W + 2] = 9;
+			for (int i = 0; i < 4; ++i)
+				after[i] = sc.vs[(1 + i / 2) * W + 2 + i % 2];
+			cells.addScreenCell(0, box, before, after, layerOf(box, 9, 255, xy), sc.vs, W, W, H, imprint != 0);
+			sc.vs[1 * W + 2] = 7; // the actor's pixel over the ink
+			Common::Array<byte> out = compose(cells, sc);
+			Common::Array<byte> want = doubled(sc);
+			TS_ASSERT_SAME_DATA(out.begin(), want.begin(), want.size());
+			TS_ASSERT_EQUALS(cells.size(), imprint ? 1u : 0u);
+			sc.vs[1 * W + 2] = 9; // restored from the background buffer
+			out = compose(cells, sc);
+			Screen plain(3);
+			want = doubled(plain);
+			if (imprint)
+				want[2 * 16 + 4] = 9; // the hi-res glyph is back
+			else
+				want = doubled(sc); // the 1x glyph doubled
+			TS_ASSERT_SAME_DATA(out.begin(), want.begin(), want.size());
+		}
+	}
+
 	// Redrawn in another colour (verb highlight): dropped, the new cell draws.
 	void test_recolouredScreenCellIsReplaced() {
 		Screen sc(3);
