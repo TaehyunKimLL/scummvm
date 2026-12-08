@@ -39,6 +39,11 @@ bool eligible(int version, Common::Platform platform, bool koreanUtf8, bool enab
 	return usesTextLayer(version, platform);
 }
 
+Common::Rect dirtyRect1x(const Common::Rect &box2x, int topOffset) {
+	return Common::Rect(box2x.left / kScale, box2x.top / kScale - topOffset, (box2x.right + kScale - 1) / kScale,
+	                    (box2x.bottom + kScale - 1) / kScale - topOffset);
+}
+
 bool usesTextLayer(int version, Common::Platform platform) {
 	return version == 3 && platform == Common::kPlatformFMTowns;
 }

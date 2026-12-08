@@ -233,8 +233,8 @@ protected:
 	 * Hi-res Korean text of a text-layer game (FM-Towns v3, hires_text.cpp): the glyph (a face's, else the game's own,
 	 * doubled) into @p dest at the 2x position (@p x2, @p y2); the caller advances. False: the plain 1x path draws it.
 	 */
-	bool drawHiResCharV3(int chr, bool is2byte, const byte *charPtr, int origWidth, int origHeight, Graphics::Surface &dest,
-	                     int x2, int y2);
+	bool drawHiResCharV3(int chr, bool is2byte, const byte *charPtr, int origWidth, int origHeight, VirtScreen *vs,
+	                     Graphics::Surface &dest, int x2, int y2, int topOffset);
 
 	const byte *_widthTable = nullptr;
 

@@ -65,6 +65,8 @@ bool eligible(int version, Common::Platform platform, bool koreanUtf8, bool enab
  * and the faces must be 1 bpp (the layer has 16 colours).
  */
 bool usesTextLayer(int version, Common::Platform platform);
+/** The 1x screen rect (rows relative to the virtual screen, @p topOffset = its topline when @p box2x is in text-surface rows) a hi-res box touches. */
+Common::Rect dirtyRect1x(const Common::Rect &box2x, int topOffset);
 
 /**
  * Whether @p box (1x buffer pixels) lies inside a screen buffer of @p rows rows of @p pitch bytes. The buffer of a scrolling

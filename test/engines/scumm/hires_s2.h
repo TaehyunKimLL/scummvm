@@ -126,6 +126,14 @@ public:
 		TS_ASSERT(eligible(6, Common::kPlatformUnknown, true, true)); // upstream reads unknown as DOS (Korean DOTT CD)
 	}
 
+	void test_dirtyRect1xCoversTheWholeHiResBox() {
+		// a 9 row Latin box at 2x (18 rows) starting on an odd row reaches one more 1x row; rows are made relative to the virtual screen
+		const Common::Rect r = dirtyRect1x(Common::Rect(21, 41, 40, 59), 0);
+		TS_ASSERT_EQUALS(r, Common::Rect(10, 20, 20, 30));
+		const Common::Rect t = dirtyRect1x(Common::Rect(0, 200, 18, 218), 100);
+		TS_ASSERT_EQUALS(t, Common::Rect(0, 0, 9, 9));
+	}
+
 	void test_textLayerRouteOnlyForV3Towns() {
 		TS_ASSERT(usesTextLayer(3, Common::kPlatformFMTowns));
 		TS_ASSERT(!usesTextLayer(3, Common::kPlatformDOS));

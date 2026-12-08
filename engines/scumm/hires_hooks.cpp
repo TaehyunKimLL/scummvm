@@ -49,7 +49,7 @@ void ScummEngine::setupHiResText() {
 		// Say why, once: a Korean target that stays at 1x is otherwise silent.
 		debug(1, "Hi-res text: off (%s)", !_koreanUtf8 ? "not a Korean UTF-8 target" :
 		      (_game.version < 3 || _game.version > 6) ? "SCUMM v3-v6 only" :
-		      !modeOk ? "CGA, EGA or Hercules render mode" : "not a DOS game");
+		      !modeOk ? "CGA, EGA or Hercules render mode" : "platform not routed (v4-v6 DOS, v3 FM-Towns)");
 		return;
 	}
 	ScummHiResText *h = new ScummHiResText();
@@ -286,7 +286,7 @@ int CharsetRendererClassic::hiResGameBaseline() {
 }
 
 bool CharsetRendererV3::drawHiResCharV3(int chr, bool is2byte, const byte *charPtr, int origWidth, int origHeight,
-                                        Graphics::Surface &dest, int x2, int y2) {
+                                        VirtScreen *vs, Graphics::Surface &dest, int x2, int y2, int topOffset) {
 	ScummHiResText *h = _vm->_hiResText;
 	if (!h || !h->isTextLayer() || _vm->_textSurfaceMultiplier != 2 || !_vm->isScummvmKorTarget())
 		return false;
@@ -296,7 +296,9 @@ bool CharsetRendererV3::drawHiResCharV3(int chr, bool is2byte, const byte *charP
 	h->setCellHeight(_curId, _vm->_2byteHeight * HiResS2::kScale);
 	if (h->drawsWithFace(_curId, cp, is2byte)) {
 		const Common::Rect place(x2, y2, x2 + origWidth * HiResS2::kScale, y2 + lineH * HiResS2::kScale);
-		Common::Rect clip(place);
+		// the decoration (shadow, outline) reaches past the cell's right and bottom edge, like printChar()'s width and height
+		const int extra = _shadowType == kNormalShadowType ? 1 : (_shadowType == kOutlineShadowType ? 2 : 0);
+		Common::Rect clip(x2, y2, place.right + extra * HiResS2::kScale, place.bottom + extra * HiResS2::kScale);
 		clip.clip(Common::Rect(dest.w, dest.h));
 		HiResS2::GlyphLayer layer;
 		if (clip.isEmpty())
@@ -305,6 +307,9 @@ bool CharsetRendererV3::drawHiResCharV3(int chr, bool is2byte, const byte *charP
 		if (h->renderGlyph(_curId, cp, place, clip, _color, _shadowType != kNoShadowType ? 0x88 : -1, _vm->_2byteShadow, layer, -1)) {
 			h->count(ScummHiResText::kDestText);
 			layer.stamp(tp + clip.top * dest.pitch + clip.left, dest.pitch, clip.width(), clip.height(), 0, 0);
+			// the face's box may reach past the 1x rect printChar() marked (a Latin character's line box is _2byteHeight rows)
+			const Common::Rect dirty = HiResS2::dirtyRect1x(clip, topOffset);
+			_vm->markRectAsDirty(vs->number, dirty.left, dirty.right, dirty.top, dirty.bottom);
 			return true;
 		}
 	}
