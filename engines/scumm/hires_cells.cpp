@@ -226,6 +226,17 @@ bool HiResCellStore::holds(const Cell &c, const HiResStrip &s) const {
 	return false;
 }
 
+bool HiResCellStore::allInkUndamaged(const Cell &c, const HiResStrip &s) const {
+	const Common::Rect &b = c.box;
+	if (!s.vsPixels || !fitsBuffer(b, s.vsPitch, s.vsH))
+		return false;
+	for (int y = b.top; y < b.bottom; ++y)
+		for (int x = b.left; x < b.right; ++x)
+			if (ink(c, x, y) && damaged(c, s, x, y))
+				return false;
+	return true;
+}
+
 void HiResCellStore::addTextCell(const GlyphLayer &layer, const byte *text, int textPitch, int textW, int textH) {
 	const Common::Rect &box = layer.area;
 	if (box.isEmpty() || box.left < 0 || box.top < 0 || box.right > textW || box.bottom > textH)
@@ -387,20 +398,27 @@ void HiResCellStore::composite(const HiResStrip &s, const HiResOutput &out, byte
 	const Common::Rect strip2x(s.tx, s.ty, s.tx + W, s.ty + H);                  // text cells: text-surface pixels
 	Common::Array<uint> live;
 	for (uint i = 0; i < _cells.size();) {
-		const Cell &c = _cells[i];
+		Cell &c = _cells[i];
 		const bool touches = c.text ? (out.rgb() && c.box.intersects(strip2x)) : (c.screen == s.screen && c.box.intersects(strip1x));
 		if (!touches) {
 			++i;
 			continue;
 		}
+		if (c.imprint && c.dormant && !allInkUndamaged(c, s)) {
+			++i; // covered or erased: nothing is drawn until all of its ink is back
+			continue;
+		}
 		if (!holds(c, s)) {
 			if (c.imprint) {
-				++i; // covered for now (an actor over the headline): the background buffer still holds the glyph
+				c.dormant = true; // covered for now (an actor over the headline): the background buffer may still hold the glyph
+				++i;
 				continue;
 			}
 			drop(i);
 			continue;
 		}
+		if (c.imprint)
+			c.dormant = false;
 		live.push_back(i);
 		++i;
 	}

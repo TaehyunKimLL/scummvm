@@ -187,8 +187,9 @@ public:
 	 * fitsBuffer()) the whole buffer now. A signature without ink is not kept. Cells of the screen it overlaps that
 	 * were changed under it before it was drawn, have the same box or have no undamaged ink left are dropped.
 	 * @p imprint: upstream also drew the glyph into the background buffer (_blitAlso), so it comes back whenever the
-	 * screen is restored from there (an actor that passed over it): the cell is then kept, unused, while all its ink is
-	 * damaged, and not dropped.
+	 * screen is restored from there (an actor that passed over it): the cell is then kept, unused, once all its ink is
+	 * damaged, and wakes only when ALL its ink is the signature's again (a real erase leaves it dormant for good, a
+	 * coincident pixel does not bring the glyph back).
 	 */
 	void addScreenCell(int screen, const Common::Rect &box, const byte *before, const byte *after, const GlyphLayer &layer,
 	                   const byte *vs, int vsPitch, int vsW, int vsH, bool imprint = false);
@@ -215,9 +216,10 @@ public:
 
 private:
 	struct Cell {
-		Cell() : text(false), imprint(false), screen(0) {}
+		Cell() : text(false), imprint(false), dormant(false), screen(0) {}
 		bool text;
 		bool imprint;                  ///< screen: also drawn into the background buffer (kept while covered)
+		bool dormant;                  ///< imprint: all ink was damaged once; wakes only when all of it is back
 		int screen;
 		Common::Rect box;              ///< text: hi-res text-surface pixels; screen: 1x buffer pixels
 		Common::Array<byte> expected;  ///< text: the surface in the box after the stamp
@@ -228,6 +230,7 @@ private:
 	};
 	void drop(uint i);
 	bool holds(const Cell &c, const HiResStrip &s) const;
+	bool allInkUndamaged(const Cell &c, const HiResStrip &s) const;
 	/** Whether pixel (@p x, @p y) of @p c (its own coordinates: 1x buffer or hi-res text) is damaged in @p s. */
 	static bool damaged(const Cell &c, const HiResStrip &s, int x, int y);
 	static bool ink(const Cell &c, int x, int y);

@@ -374,6 +374,38 @@ public:
 		}
 	}
 
+	// An imprinted glyph that upstream really erased (back buffer redrawn) stays gone: one pixel that happens to
+	// get the ink colour again (an actor's) does not bring the hi-res glyph back.
+	void test_erasedImprintCellIsNotWokenByOneCoincidentPixel() {
+		Screen sc(3);
+		HiResCellStore cells;
+		const Common::Rect box(2, 1, 4, 3);
+		byte before[4], after[4];
+		for (int i = 0; i < 4; ++i)
+			before[i] = sc.vs[(1 + i / 2) * W + 2 + i % 2];
+		sc.vs[1 * W + 2] = 9;
+		sc.vs[1 * W + 3] = 9;
+		for (int i = 0; i < 4; ++i)
+			after[i] = sc.vs[(1 + i / 2) * W + 2 + i % 2];
+		const int xy[] = { 4, 2, 6, 2, -1 };
+		cells.addScreenCell(0, box, before, after, layerOf(box, 9, 255, xy), sc.vs, W, W, H, true);
+		sc.vs[1 * W + 2] = 3;
+		sc.vs[1 * W + 3] = 3; // erased
+		Common::Array<byte> out = compose(cells, sc);
+		TS_ASSERT_EQUALS(cells.size(), 1u);
+		sc.vs[1 * W + 2] = 9; // an actor pixel of the ink colour
+		out = compose(cells, sc);
+		Common::Array<byte> want = doubled(sc);
+		TS_ASSERT_SAME_DATA(out.begin(), want.begin(), want.size());
+		sc.vs[1 * W + 3] = 9; // all of it back: awake
+		out = compose(cells, sc);
+		Screen plain(3);
+		want = doubled(plain);
+		want[2 * 16 + 4] = 9;
+		want[2 * 16 + 6] = 9;
+		TS_ASSERT_SAME_DATA(out.begin(), want.begin(), want.size());
+	}
+
 	// Redrawn in another colour (verb highlight): dropped, the new cell draws.
 	void test_recolouredScreenCellIsReplaced() {
 		Screen sc(3);
