@@ -259,6 +259,33 @@ public:
 #endif
 	}
 
+	// The FM-TOWNS Loom pack (target loomtwn, game id loom) gets rgb555 from the shipped file; the DOS VGA Loom (target loom,
+	// same game id) and every other SCUMM target stay on clut8.
+	void test_shippedFileTownsLoomRgb555() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		Graphics::HiResDiskFiles files;
+		files.addDataRoot(tree().join("dists/engine-data"));
+		Graphics::HiResDefaultRules rows;
+		Common::Array<Common::String> w;
+		TS_ASSERT(Graphics::hiResLoadDefaults(files, Graphics::kHiResDefaultsFile, Common::Path(), rows, w));
+		TS_ASSERT(w.empty());
+		Common::String v;
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "scumm", "loom", "loomtwn", "render_target", v));
+		TS_ASSERT_EQUALS(v, "rgb555");
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "scumm", "loom", "loom", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "scumm", "monkey2", "mi2ko", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "sci", "kq1sci", "kq1ko", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+		// Another platform, or another engine of that target name: no rgb555.
+		TS_ASSERT(!Graphics::hiResLookupDefault(rows, "linux", "scumm", "loom", "loomtwn", "render_target", v));
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "sci", "loom", "loomtwn", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+#endif
+	}
+
 	// The real path: the active table read from the file through ConfMan (extrapath, hires_text_defaults, engineid,
 	// gameid), and explicit settings above it in every domain.
 	void test_activeDefaultsThroughConfMan() {
@@ -372,13 +399,13 @@ public:
 		            Common::ConfigManager::kTransientDomain);
 		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 4u);
 		ConfMan.removeKey("hires_text_defaults", Common::ConfigManager::kTransientDomain);
-		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 2u);
+		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 3u);
 		// A test table wins over any file until it is taken away.
 		const Graphics::HiResDefaultRules none;
 		Graphics::hiResOverrideDefaults(&none);
 		TS_ASSERT(Graphics::hiResActiveDefaults().empty());
 		Graphics::hiResOverrideDefaults(nullptr);
-		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 2u);
+		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 3u);
 #endif
 	}
 	static Graphics::HiResFontKind fontNow() {

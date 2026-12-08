@@ -384,9 +384,9 @@ public:
 		TS_ASSERT_EQUALS(t, "clut8");
 		TS_ASSERT(!Graphics::hiResLookupDefault(Graphics::hiResBuiltinDefaults(), "sdl", "", "", "", "render_target", t));
 		TS_ASSERT(!Graphics::hiResLookupDefault(Graphics::hiResBuiltinDefaults(), "linux", "sci", "kq1sci", "kq1", "render_target", t));
-		// The built-in table: exactly the two DOS rows (what the shipped file says, hires_text_hires_defaults.h).
+		// The built-in table: the two DOS rows and the Towns Loom row (what the shipped file says, hires_text_hires_defaults.h).
 		const Graphics::HiResDefaultRules &b = Graphics::hiResBuiltinDefaults();
-		TS_ASSERT_EQUALS(b.size(), 2u);
+		TS_ASSERT_EQUALS(b.size(), 3u);
 		Common::String v;
 		TS_ASSERT(Graphics::hiResLookupDefault(b, "dos", "scumm", "monkey2", "mi2ko", "hires_text_whole_kb", v));
 		TS_ASSERT_EQUALS(v, "64");

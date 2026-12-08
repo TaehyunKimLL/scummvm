@@ -8,8 +8,8 @@ code; section 6 on records what was built and measured.
 
 ## 1. What exists (ko-2026.4)
 
-- `hires_options.{h,cpp}`: `HiResDefaultRule{platform, engine, game, key, value}`, one built-in row
-  `{dos, -, -, render_target, clut8}`, the pure `hiResLookupDefault()` (game > engine > platform, a later row wins a tie, an
+- `hires_options.{h,cpp}`: `HiResDefaultRule{platform, engine, game, key, value}`, built-in rows
+  `{dos, -, -, render_target, clut8}`, `{dos, -, -, hires_text_whole_kb, 64}` and (owner 2026-12-08) `{dos, scumm, loomtwn, render_target, rgb555}`, the pure `hiResLookupDefault()` (game > engine > platform, a later row wins a tie, an
   empty field matches any), `hiResRegisterPlatformDefaults("dos")` registering the platform rows as ConfMan defaults from
   `OSystem_DOS::initBackend()`. `dos.cpp` also registers `hires_text_whole_kb=64` itself.
 - Readers: the engines' `readHiResOptions()` (SCI `graphics/hirestext.cpp`, SCUMM `hires_text.cpp`, AGI `hirestext.cpp`),
@@ -61,6 +61,13 @@ render_target = clut8 ; key = value
 
 Merge: every row of the file is a `{platform, engine, game, key, value}` row of the lookup that already exists, in file order:
 for a key the matching row with the most specific scope wins (game 4 + engine 2 + platform 1), a later row wins a tie.
+
+FM-TOWNS Loom (owner 2026-12-08): the per-game default `render_target=rgb555` of the Towns Loom pack lives here, as
+`[dos:scumm:loomtwn]` (target name; the game id `loom` would also hit the DOS VGA Loom). The rule matcher compares only the
+platform of this machine, the engine and a game id or target name, never the game's own platform (`fmtowns`), so a rule for
+every Towns game is not possible; a Towns pack for another game adds its own target row (or gives the key in its INI). The
+DOS backend reads it before `initGraphics()` through `hiResSetting()` (`DosGraphicsManager::getSupportedFormats()`), with
+the game domain active, so a row keyed on the target name takes effect.
 
 Fallbacks (never abort):
 

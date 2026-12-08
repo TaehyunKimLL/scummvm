@@ -49,6 +49,7 @@ const HiResDefaultRules &hiResBuiltinDefaults() {
 	static const char *const kRows[][5] = {
 		{ "dos", "", "", "render_target", "clut8" },
 		{ "dos", "", "", "hires_text_whole_kb", "64" },
+		{ "dos", "scumm", "loomtwn", "render_target", "rgb555" },
 	};
 	static HiResDefaultRules *rows = nullptr;
 	if (!rows) {
