@@ -51,3 +51,22 @@ whose map carries `:rgb` sections, the engine forces the `clut8` target here (`o
 - `align=game` (needs the charset baseline: `hiResGameBaseline()` is Classic-only) is treated as centred; `cell=`/`advance=` keys work as in S2.
 - The distaff/draft area, verbs and the sentence line were not reached in the native run (the game shows them only after the distaff is taken); they use the same `printChar()` seam.
 - Other v3 platforms (DOS EGA/VGA, Mac, Amiga, Atari ST, PC-Engine): `CharsetRendererV3` has no composite seam; `eligible()` keeps them false (unit tests pin that).
+
+## Execution platforms (backends): what the Towns text-layer route needs
+
+Needs: `initGraphics(640, 480, tryModes)` with at least one **2-byte format without alpha** in `getSupportedFormats()` (`scumm.cpp` ~1500: otherwise `kUnsupportedColorMode`; this is the
+upstream Towns requirement, the same with or without hi-res text, at 320x240 too), and a backend that shows a 640x480 screen unscaled or scaled by itself. The hi-res faces are 1 bpp
+whatever the screen's format is, so `render_target` does not matter to the text.
+
+| Backend | Offers 16 bit w/o alpha | 640x480 | Status |
+|---|---|---|---|
+| Linux SDL, `surfacesdl` (also Windows/macOS/Emscripten SDL builds) | yes: hardware format plus RGB565, RGB555, XRGB1555 (`detectSupportedFormats`) | yes | **run here**: works (RGB555 given), also with `--aspect-ratio` (aspect correction does not touch 480-line screens) |
+| Linux SDL, `opengl` (also Android, iOS, macOS GL) | RGB565/BGR565 (the RGBA5551/4444 have alpha and are filtered out; the engine takes RGB565, `calc16BitColor` follows the format) | yes | **run here** (software GL under Xvfb): works, colours and text right, screen 640x480 bpp 16 |
+| DOS (`DosGraphicsManager`) | only if the mode table has the format at the asked size and `render_target` is not clut8: `DOS::supportedFormats()` returns **CLUT8 alone for `render_target=clut8`, and the DOS platform default is `clut8`** (`hires_options.cpp:50`) | needs an exact 640x480 RGB565/XRGB1555 VESA mode (the 6/5 line-repeat fallback is for 400-line modes) | **would fail** with `kUnsupportedColorMode` unless the pack's INI sets `render_target=rgb565` (or rgb555) for this game; not run (dos240 agent's) |
+| libretro | RGBA8888, RGB565, RGB555 | yes | by source: should work; not run |
+| 3DS, Wii, Dreamcast | RGB565 offered | their screens are smaller than 640x480; the port scales | by source only; not run |
+| Nintendo DS | ABGR1555 (alpha bit) and CLUT8 only | no | cannot run Towns games (no alpha-free 16 bit): unchanged |
+| PSP, N64, others | `getSupportedPixelFormats()` / not read in detail | | not examined |
+
+No engine or backend change was needed for the Linux/OpenGL/SDL backends. Open points not tested: the mouse cursor at 640x480 (`hiResUpdateCursor` stays out of the way in this mode, upstream's Towns cursor is used),
+the GUI overlay with a 640x480 game on small screens, the ScummVM screenshot key.
