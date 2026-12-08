@@ -105,17 +105,36 @@ public:
 		Common::uninstall_null_g_system();
 	}
 
-	void test_eligibleOnlyForKoreanUtf8V4ToV6Dos() {
+	void test_eligibleForKoreanUtf8V4ToV6DosAndV3Towns() {
 		TS_ASSERT(eligible(4, Common::kPlatformDOS, true, true));
 		TS_ASSERT(eligible(5, Common::kPlatformDOS, true, true));
 		TS_ASSERT(eligible(6, Common::kPlatformDOS, true, true));
-		TS_ASSERT(!eligible(3, Common::kPlatformDOS, true, true));  // v3 has its own renderer (S1)
+		TS_ASSERT(!eligible(3, Common::kPlatformDOS, true, true));  // v3 DOS: CharsetRendererV3 has no composite seam yet
+		TS_ASSERT(!eligible(3, Common::kPlatformMacintosh, true, true));
+		TS_ASSERT(!eligible(3, Common::kPlatformPCEngine, true, true));
+		TS_ASSERT(!eligible(3, Common::kPlatformAmiga, true, true));
+		TS_ASSERT(!eligible(3, Common::kPlatformAtariST, true, true));
+		TS_ASSERT(eligible(3, Common::kPlatformFMTowns, true, true)); // Loom FM-Towns: the text layer (usesTextLayer)
+		TS_ASSERT(!eligible(3, Common::kPlatformFMTowns, false, true));
+		TS_ASSERT(!eligible(3, Common::kPlatformFMTowns, true, false));
 		TS_ASSERT(!eligible(7, Common::kPlatformDOS, true, true));  // v7/v8: upstream's CP949 path
-		TS_ASSERT(!eligible(5, Common::kPlatformFMTowns, true, true));
+		TS_ASSERT(!eligible(5, Common::kPlatformFMTowns, true, true)); // v5 Towns: CharsetRendererTownsClassic, not routed yet
+		TS_ASSERT(!eligible(4, Common::kPlatformFMTowns, true, true));
 		TS_ASSERT(!eligible(5, Common::kPlatformMacintosh, true, true));
 		TS_ASSERT(!eligible(5, Common::kPlatformDOS, false, true)); // not a Korean UTF-8 target (English)
 		TS_ASSERT(!eligible(5, Common::kPlatformDOS, true, false)); // hires_text=false
 		TS_ASSERT(eligible(6, Common::kPlatformUnknown, true, true)); // upstream reads unknown as DOS (Korean DOTT CD)
+	}
+
+	void test_textLayerRouteOnlyForV3Towns() {
+		TS_ASSERT(usesTextLayer(3, Common::kPlatformFMTowns));
+		TS_ASSERT(!usesTextLayer(3, Common::kPlatformDOS));
+		TS_ASSERT(!usesTextLayer(5, Common::kPlatformFMTowns));
+		TS_ASSERT(!usesTextLayer(5, Common::kPlatformDOS));
+		Scumm::ScummHiResText h;
+		TS_ASSERT(!h.isTextLayer()); // the DOS route composites; the flag is the engine's choice
+		h.setTextLayer(true);
+		TS_ASSERT(h.isTextLayer());
 	}
 
 	// A scrolling screen is one linear buffer: x passes the pitch, the rows hold the four extra rows of xstart.

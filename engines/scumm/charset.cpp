@@ -1019,13 +1019,15 @@ void CharsetRendererV3::printChar(int chr, bool ignoreCharsetMask) {
 		)
 		drawBits1(*vs, _left + vs->xstart, drawTop, charPtr, drawTop, origWidth, origHeight);
 #ifndef DISABLE_TOWNS_DUAL_LAYER_MODE
-	else if (_vm->_game.platform == Common::kPlatformFMTowns && vs->number == kBannerVirtScreen)
-		drawBits1(*vs, _left * _vm->_textSurfaceMultiplier, drawTop * _vm->_textSurfaceMultiplier, charPtr, drawTop, origWidth, origHeight);
+	else if (_vm->_game.platform == Common::kPlatformFMTowns && vs->number == kBannerVirtScreen) {
+		if (!drawHiResCharV3(chr, is2byte, charPtr, origWidth, origHeight, *vs, _left * 2, drawTop * 2))
+			drawBits1(*vs, _left * _vm->_textSurfaceMultiplier, drawTop * _vm->_textSurfaceMultiplier, charPtr, drawTop, origWidth, origHeight);
+	}
 #endif
-	else
+	else if (!drawHiResCharV3(chr, is2byte, charPtr, origWidth, origHeight, _vm->_textSurface, _left * 2, _top * 2))
 		drawBits1(_vm->_textSurface, _left * _vm->_textSurfaceMultiplier, _top * _vm->_textSurfaceMultiplier, charPtr, drawTop, origWidth, origHeight);
 
-	if (is2byte) {
+	if (is2byte && !_vm->isScummvmKorTarget()) {
 		origWidth /= _vm->_textSurfaceMultiplier;
 		height /= _vm->_textSurfaceMultiplier;
 	}

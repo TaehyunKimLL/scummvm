@@ -36,7 +36,7 @@ namespace Scumm {
 
 const char *const ScummHiResText::kDefaultMap = "data:hires_text/maps/korean-default.map";
 
-ScummHiResText::ScummHiResText() : _active(false), _files(nullptr), _ownFiles(false), _faces(nullptr),
+ScummHiResText::ScummHiResText() : _active(false), _textLayer(false), _files(nullptr), _ownFiles(false), _faces(nullptr),
 	_target(Graphics::kHiResTargetClut8), _format(Graphics::PixelFormat::createFormatCLUT8()), _coverageWarnings(0), _scaleWarnings(0), _log(false), _guiActive(false), _guiMerge(false), _planeLimit(0) {
 	memset(_palette, 0, sizeof(_palette));
 	memset(_counts, 0, sizeof(_counts));
