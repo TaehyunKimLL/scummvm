@@ -56,6 +56,7 @@ inline int findExactMode(const Common::Array<VideoMode> &modes, uint w, uint h, 
 struct ModeChoice {
 	int index;
 	bool lineRepeat;
+	bool scale2x;	///< the mode is 2w x 2h: every game pixel is shown as 2x2 (pixel-double.h)
 };
 
 /**
@@ -65,20 +66,25 @@ struct ModeChoice {
  * there is none), fall back to a mode of the same width and format whose
  * height is h * 6 / 5 -- the line-repeat picture size -- but only when
  * h % 5 == 0 (only then does line-repeat produce a whole number of extra
- * rows). If neither exists, {-1, false}.
+ * rows). Failing both, a mode of exactly 2w x 2h in the same format shows
+ * the picture with every pixel doubled both ways (320x240 on 640x480, which
+ * has no exact VESA mode or line-repeat size). If none exists, {-1, false, false}.
  */
 inline ModeChoice chooseMode(const Common::Array<VideoMode> &modes, uint w, uint h, const Graphics::PixelFormat &f, bool forceFallback) {
 	if (!forceFallback) {
 		int exact = findExactMode(modes, w, h, f);
 		if (exact >= 0)
-			return ModeChoice{ exact, false };
+			return ModeChoice{ exact, false, false };
 	}
 	if (h % 5 == 0) {
 		int fallback = findExactMode(modes, w, h * 6 / 5, f);
 		if (fallback >= 0)
-			return ModeChoice{ fallback, true };
+			return ModeChoice{ fallback, true, false };
 	}
-	return ModeChoice{ -1, false };
+	const int doubled = findExactMode(modes, w * 2, h * 2, f);
+	if (doubled >= 0)
+		return ModeChoice{ doubled, false, true };
+	return ModeChoice{ -1, false, false };
 }
 
 /**

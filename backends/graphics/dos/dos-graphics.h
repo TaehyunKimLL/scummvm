@@ -134,7 +134,7 @@ public:
 private:
 	void addDirty(const Common::Rect &r);
 	/** Set _sdlModes[index]; srcW x srcH is the picture it shows (for the log). */
-	bool setMode(int index, bool lineRepeat, uint srcW, uint srcH);
+	bool setMode(int index, bool lineRepeat, bool scale2x, uint srcW, uint srcH);
 	/**
 	 * Choose and set the mode for a w x h picture in @p f (_modeIndex,
 	 * _lineRepeat and the rest along with it), or put the previous one
@@ -190,6 +190,7 @@ private:
 	void prepareWrite();
 	void blit(SDL_Surface *s, const Common::Rect &r);
 	void convertCursor();
+	void setCursorImage(const byte *buf, uint32 key, uint bpp);
 	void convertBadge();
 	/** Take the OSD badge off the window surface (before the cursor, which was drawn first). */
 	void restoreBadge();
@@ -198,6 +199,10 @@ private:
 	Common::Array<SDL_DisplayMode> _sdlModes;	///< SDL3's own copy of _modes[i], as SDL_SetWindowFullscreenMode() takes it
 	int _modeIndex;	///< the entry of _modes that is set, or -1
 	bool _lineRepeat;	///< 640x400 game in a 640x480 mode (line-repeat.h)
+	bool _scale2x;		///< 320x240 game in a 640x480 mode, every pixel 2x2 (pixel-double.h)
+	/** The window's size in game pixels: the mode's own, less line repeat, or half of it when doubled. */
+	int logicalW(const SDL_Surface *s) const { return _scale2x ? s->w / 2 : s->w; }
+	int logicalH(const SDL_Surface *s) const;
 	bool _vsync;	///< dos_vsync=wait: send in the vertical retrace
 	bool _vsyncWarned;	///< the wait timed out once and was turned off
 	uint _lastInitW, _lastInitH;	///< the last initSize(), 0x0 before any (see DOS::formatsSize())

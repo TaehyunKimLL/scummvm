@@ -151,6 +151,10 @@ targets with `hires_text=false` stay at 320x200.
   target the card cannot set falls back (rgb888 to 565, 565 to 555, then clut8) and says so in the log
   (`Hi-res text: ...`). Without a 640x400 mode in the format (DOSBox Staging has XRGB8888 and 8 bpp
   there) 5-6-5 uses the 640x480 line-repeat mode.
+  A 320x240 game (FM-Towns Loom without a hi-res map) has no exact mode or line-repeat size: it is shown on
+  the 640x480 mode of the same format with every pixel doubled (CLUT8, 5-5-5 and 5-6-5). The engine's own
+  screen request (320x240) and pixel format are unchanged. A Towns game needs a 16-bit screen, so its INI
+  sets `render_target=rgb555` (the screen format only; the hi-res faces stay 1 bpp).
 - `hires_text_map=`, `hires_text_font=`, `hires_text_blend=`, `hangul_break=`, `hires_text_log=`: as on the
   other platforms. A map names its faces `data:NAME.SVF`; the engine looks for them in `extrapath=C:\SCUMMVM\DATA`.
   The map's `[preload]` lists the characters a streamed face should read once at load (a `.HOT` file).

@@ -39,6 +39,7 @@
 #include "backends/platform/dos/line-repeat.h"
 #include "backends/platform/dos/loading-caption.h"
 #include "backends/platform/dos/loading-screen.h"
+#include "backends/platform/dos/pixel-double.h"
 #include "backends/platform/dos/popup-text.h"
 #include "common/config-manager.h"
 #include "common/debug.h"
@@ -94,7 +95,7 @@ static const byte kLoadRgb[kLoadColorCount][3] = {
 };
 
 DosGraphicsManager::DosGraphicsManager() :
-	_modeIndex(-1), _lineRepeat(false), _vsync(false), _vsyncWarned(false), _lastInitW(0), _lastInitH(0), _shotCount(0),
+	_modeIndex(-1), _lineRepeat(false), _scale2x(false), _vsync(false), _vsyncWarned(false), _lastInitW(0), _lastInitH(0), _shotCount(0),
 	_window(nullptr), _screenChangeID(0), _pendingW(0), _pendingH(0), _screen(_frame.screen().surface()),
 	_overlay(640, 480, DOS::rgb565()), _overlayVisible(false), _paletteDirty(false), _shakeX(0), _shakeY(0),
 	_fullDirty(false), _cursorW(0), _cursorH(0), _cursorHotX(0), _cursorHotY(0), _cursorKey(0),
@@ -164,7 +165,11 @@ void DosGraphicsManager::initSize(uint width, uint height, const Graphics::Pixel
 	_pendingFormat = format ? *format : Graphics::PixelFormat::createFormatCLUT8();
 }
 
-bool DosGraphicsManager::setMode(int index, bool lineRepeat, uint srcW, uint srcH) {
+int DosGraphicsManager::logicalH(const SDL_Surface *s) const {
+	return _scale2x ? s->h / 2 : _lineRepeat ? DOS::logicalRow(s->h - 1) + 1 : s->h;
+}
+
+bool DosGraphicsManager::setMode(int index, bool lineRepeat, bool scale2x, uint srcW, uint srcH) {
 	const SDL_DisplayMode &mode = _sdlModes[index];
 	if (!_window)
 		_window = SDL_CreateWindow("ScummVM", mode.w, mode.h, 0);
@@ -192,6 +197,9 @@ bool DosGraphicsManager::setMode(int index, bool lineRepeat, uint srcW, uint src
 	if (lineRepeat)
 		debug(1, "DOS: mode %dx%d %s (line repeat from %ux%u)", s->w, s->h, _modes[index].format.toString().c_str(),
 			  srcW, srcH);
+	else if (scale2x)
+		debug(1, "DOS: mode %dx%d %s (pixel doubled from %ux%u)", s->w, s->h, _modes[index].format.toString().c_str(),
+			  srcW, srcH);
 	else
 		debug(1, "DOS: mode %dx%d %s", s->w, s->h, _modes[index].format.toString().c_str());
 	return true;
@@ -218,11 +226,11 @@ OSystem::TransactionError DosGraphicsManager::switchMode(uint w, uint h, const G
 	// dos_frame_buffer=true: the frame stays a buffer of its own, copied into
 	// the window, as before it could be the window.
 	_frame.setForceBuffer(ConfMan.getBool("dos_frame_buffer"));
-	if (!setMode(choice.index, choice.lineRepeat, w, h)) {
+	if (!setMode(choice.index, choice.lineRepeat, choice.scale2x, w, h)) {
 		// The display may be switched already: back to the mode _screen
 		// describes, or, failing that, nothing is drawn until the next
 		// successful transaction.
-		if (_modeIndex >= 0 && !setMode(_modeIndex, _lineRepeat, oldW, oldH)) {
+		if (_modeIndex >= 0 && !setMode(_modeIndex, _lineRepeat, _scale2x, oldW, oldH)) {
 			warning("DosGraphicsManager: cannot restore the previous mode either");
 			_modeIndex = -1;
 			_cursor.forget();
@@ -239,6 +247,7 @@ OSystem::TransactionError DosGraphicsManager::switchMode(uint w, uint h, const G
 	}
 	_modeIndex = choice.index;
 	_lineRepeat = choice.lineRepeat;
+	_scale2x = choice.scale2x;
 	// Once the wait has timed out it stays off: the next mode has no
 	// retrace bit either.
 	_vsync = ConfMan.get("dos_vsync") == "wait" && !_vsyncWarned;
@@ -327,6 +336,7 @@ bool DosGraphicsManager::applyDeferredMode() {
 	}
 	_paletteDirty = true;
 	_fullDirty = true;
+	convertCursor();	// the mode may double it
 	if (DOS::Loading::stage() == DOS::Loading::kStageText)
 		startLoadingScreen();
 	syncFrame(false);
@@ -495,8 +505,7 @@ void DosGraphicsManager::updateScreen() {
 
 	// Rectangles below are in window rows before line repeat: the mode's
 	// own rows, or the 400 the 480 hold.
-	const int windowH = _lineRepeat ? DOS::logicalRow(s->h - 1) + 1 : s->h;
-	const Common::Rect window(s->w, windowH);
+	const Common::Rect window(logicalW(s), logicalH(s));
 	if (_fullDirty) {
 		if (_frame.screen().direct()) {
 			// The frame is there already; around it, colour 0.
@@ -521,15 +530,16 @@ void DosGraphicsManager::updateScreen() {
 				continue;
 			if (!_frame.screen().direct())
 				blit(s, r);
-			send.push_back(_lineRepeat ? DOS::physRect(r) : r);
+			send.push_back(_scale2x ? DOS::doubleRect(r) : _lineRepeat ? DOS::physRect(r) : r);
 		}
 	}
 
 	if (_cursorVisible && _cursor.hasImage()) {
 		// At its physical position, not stretched: the hotspot row is the
 		// first copy of the mouse's logical row.
-		const int y = _lineRepeat ? DOS::physRow(_mouseY) : _mouseY;
-		Common::Rect c = _cursor.draw((byte *)s->pixels, s->pitch, SDL_BYTESPERPIXEL(s->format), s->w, s->h, _mouseX, y);
+		const int y = _scale2x ? _mouseY * 2 : _lineRepeat ? DOS::physRow(_mouseY) : _mouseY;
+		const int x = _scale2x ? _mouseX * 2 : _mouseX;
+		Common::Rect c = _cursor.draw((byte *)s->pixels, s->pitch, SDL_BYTESPERPIXEL(s->format), s->w, s->h, x, y);
 		if (!c.isEmpty())
 			send.push_back(c);
 	}
@@ -595,8 +605,7 @@ bool DosGraphicsManager::surfaceFits(const SDL_Surface *s) const {
 }
 
 bool DosGraphicsManager::fitsWindow(const SDL_Surface *s, int w, int h, int bpp) const {
-	const int windowH = _lineRepeat ? DOS::logicalRow(s->h - 1) + 1 : s->h;
-	return SDL_BYTESPERPIXEL(s->format) == bpp && s->w >= w && windowH >= h;
+	return SDL_BYTESPERPIXEL(s->format) == bpp && logicalW(s) >= w && logicalH(s) >= h;
 }
 
 const DOS::FrameWindow *DosGraphicsManager::frameWindow(DOS::FrameWindow &out) const {
@@ -605,10 +614,11 @@ const DOS::FrameWindow *DosGraphicsManager::frameWindow(DOS::FrameWindow &out) c
 		return nullptr;
 	out.pixels = (byte *)s->pixels;
 	out.pitch = s->pitch;
-	out.w = s->w;
-	out.h = _lineRepeat ? DOS::logicalRow(s->h - 1) + 1 : s->h;
+	out.w = logicalW(s);
+	out.h = logicalH(s);
 	out.format = _modes[_modeIndex].format;
-	out.lineRepeat = _lineRepeat;
+	// A doubled picture, like a repeated one, is never the window's own pixels.
+	out.lineRepeat = _lineRepeat || _scale2x;
 	return &out;
 }
 
@@ -657,6 +667,12 @@ void DosGraphicsManager::blit(SDL_Surface *s, const Common::Rect &r) {
 	// r is in window rows (see updateScreen()); the source is r less the shake.
 	const int bpp = _screen.format.bytesPerPixel;
 	const int bytes = r.width() * bpp;
+	if (_scale2x) {
+		// r is in game pixels; the source is r less the shake.
+		DOS::copyDoubled((byte *)s->pixels, s->pitch, (const byte *)_screen.getBasePtr(r.left - _shakeX, r.top - _shakeY),
+						 _screen.pitch, bpp, r);
+		return;
+	}
 	if (!_lineRepeat) {
 		for (int y = r.top; y < r.bottom; ++y)
 			memcpy((byte *)s->pixels + y * s->pitch + r.left * bpp, _screen.getBasePtr(r.left - _shakeX, y - _shakeY), bytes);
@@ -1140,11 +1156,13 @@ void DosGraphicsManager::setMousePos(int x, int y) {
 void DosGraphicsManager::warpMouse(int x, int y) {
 	setMousePos(x, y);
 	if (_window)
-		SDL_WarpMouseInWindow(_window, (float)x, (float)(_lineRepeat ? DOS::physRow(y) : y));
+		SDL_WarpMouseInWindow(_window, (float)(_scale2x ? x * 2 : x), (float)(_lineRepeat ? DOS::physRow(y) : _scale2x ? y * 2 : y));
 }
 
 Common::Point DosGraphicsManager::gameMouse(float wx, float wy) const {
 	// The mode is the game's size, or its rows with every fifth repeated.
+	if (_scale2x)
+		return Common::Point((int16)(wx / 2), (int16)(wy / 2));
 	const int y = (int)wy;
 	return Common::Point((int16)wx, (int16)(_lineRepeat ? DOS::logicalRow(y) : y));
 }
@@ -1180,6 +1198,17 @@ bool DosGraphicsManager::getFeatureState(OSystem::Feature f) const {
 	return f == OSystem::kFeatureCursorPalette && _cursorPaletteEnabled;
 }
 
+void DosGraphicsManager::setCursorImage(const byte *buf, uint32 key, uint bpp) {
+	if (!_scale2x) {
+		_cursor.setImage(buf, _cursorW, _cursorH, _cursorHotX, _cursorHotY, key, bpp);
+		return;
+	}
+	// Doubled with the picture (once per cursor change, not per frame).
+	Common::Array<byte> big(_cursorW * _cursorH * bpp * 4);
+	DOS::doubleImage(&big[0], buf, _cursorW, _cursorH, bpp);
+	_cursor.setImage(&big[0], _cursorW * 2, _cursorH * 2, _cursorHotX * 2, _cursorHotY * 2, key, bpp);
+}
+
 void DosGraphicsManager::convertCursor() {
 	// setMouseCursor(nullptr, 0, 0) (CursorMan with nothing left on its
 	// stack) means no cursor: the last image must not stay drawn.
@@ -1200,10 +1229,10 @@ void DosGraphicsManager::convertCursor() {
 		_cursor.clearImage();
 		break;
 	case DOS::kCursorAsIs:
-		_cursor.setImage(&_cursorSrc[0], _cursorW, _cursorH, _cursorHotX, _cursorHotY, _cursorKey, screen.bytesPerPixel);
+		setCursorImage(&_cursorSrc[0], _cursorKey, screen.bytesPerPixel);
 		break;
 	case DOS::kCursorConverted:
-		_cursor.setImage(&image[0], _cursorW, _cursorH, _cursorHotX, _cursorHotY, key, screen.bytesPerPixel);
+		setCursorImage(&image[0], key, screen.bytesPerPixel);
 		break;
 	case DOS::kCursorMismatch:
 		// Nothing to show: the last image may be another pixel size than
