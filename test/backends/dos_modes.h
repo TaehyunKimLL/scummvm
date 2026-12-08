@@ -340,4 +340,33 @@ public:
 		const Graphics::PixelFormat onlyClut[] = { clut8 };
 		TS_ASSERT(sameList(DOS::supportedFormats(only400, 640, 400, Graphics::kHiResTargetAuto, true), onlyClut, 1));
 	}
+
+	void test_320x240_uses_the_doubled_640x480_when_nothing_else_fits() {
+		// No 320x240 and no h * 6 / 5 = 288: only 2w x 2h can show it.
+		DOS::ModeChoice c = DOS::chooseMode(staging(), 320, 240, DOS::rgb565(), false);
+		TS_ASSERT(c.index >= 0);
+		TS_ASSERT(c.scale2x);
+		TS_ASSERT(!c.lineRepeat);
+		TS_ASSERT_EQUALS(staging()[c.index].w, 640);
+		TS_ASSERT_EQUALS(staging()[c.index].h, 480);
+		TS_ASSERT_EQUALS(DOS::chooseMode(staging(), 320, 240, Graphics::PixelFormat::createFormatCLUT8(), false).scale2x, true);
+	}
+
+	void test_exact_and_line_repeat_win_over_doubling() {
+		Common::Array<DOS::VideoMode> m = staging();
+		const DOS::VideoMode e = { 320, 240, DOS::rgb565() };
+		m.push_back(e);
+		DOS::ModeChoice c = DOS::chooseMode(m, 320, 240, DOS::rgb565(), false);
+		TS_ASSERT(!c.scale2x && !c.lineRepeat);
+		// 640x400 stays the line-repeat 640x480, never a doubling.
+		c = DOS::chooseMode(staging(), 640, 400, DOS::rgb565(), false);
+		TS_ASSERT(c.lineRepeat && !c.scale2x);
+		// 320x200 has an exact mode in CLUT8 only: in 565 it is doubled to 640x400 if that mode exists, else not at all.
+		TS_ASSERT(!DOS::chooseMode(staging(), 320, 200, Graphics::PixelFormat::createFormatCLUT8(), false).scale2x);
+	}
+
+	void test_320x240_is_offered_true_colour_formats() {
+		Common::List<Graphics::PixelFormat> f = DOS::supportedFormats(staging(), 320, 240);
+		TS_ASSERT_EQUALS(f.size(), 3u);	// 565, 555, CLUT8
+	}
 };
