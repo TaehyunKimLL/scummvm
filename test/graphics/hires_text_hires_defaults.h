@@ -259,6 +259,112 @@ public:
 #endif
 	}
 
+	// The FM-TOWNS Loom pack (target loomtwn, game id loom) gets rgb555 from the shipped file; the DOS VGA Loom (target loom,
+	// same game id) and every other SCUMM target stay on clut8.
+	void test_shippedFileTownsLoomRgb555() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		Graphics::HiResDiskFiles files;
+		files.addDataRoot(tree().join("dists/engine-data"));
+		Graphics::HiResDefaultRules rows;
+		Common::Array<Common::String> w;
+		TS_ASSERT(Graphics::hiResLoadDefaults(files, Graphics::kHiResDefaultsFile, Common::Path(), rows, w));
+		TS_ASSERT(w.empty());
+		Common::String v;
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "scumm", "loom", "loomtwn", "render_target", v));
+		TS_ASSERT_EQUALS(v, "rgb555");
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "scumm", "loom", "loom", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "scumm", "monkey2", "mi2ko", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "sci", "kq1sci", "kq1ko", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+		// Another platform, or another engine of that target name: no rgb555.
+		TS_ASSERT(!Graphics::hiResLookupDefault(rows, "linux", "scumm", "loom", "loomtwn", "render_target", v));
+		TS_ASSERT(Graphics::hiResLookupDefault(rows, "dos", "sci", "loom", "loomtwn", "render_target", v));
+		TS_ASSERT_EQUALS(v, "clut8");
+#endif
+	}
+
+	// The origin of each value: command line/--set, session, game section, [scummvm], the file's section, a built-in row, a
+	// registered default; and the report lines. The report is logged once per game start.
+	void test_settingOrigins() {
+#if NULL_OSYSTEM_IS_AVAILABLE
+		Scope scope;
+		Graphics::HiResDiskFiles files;
+		files.addDataRoot(tree().join("dists/engine-data"));
+		Graphics::hiResSetPlatform("dos");
+		ConfMan.set("extrapath", tree().join("dists/engine-data").toString(), Common::ConfigManager::kTransientDomain);
+		ConfMan.addGameDomain("dftest");
+		ConfMan.setActiveDomain("dftest");
+		ConfMan.set("engineid", "scumm", Common::ConfigManager::kTransientDomain);
+		ConfMan.set("gameid", "loom", Common::ConfigManager::kTransientDomain);
+		Common::String v, o;
+
+		// The shipped file's section (target dftest: the DOS section), then a Towns Loom target.
+		TS_ASSERT(Graphics::hiResSettingOrigin("render_target", v, o));
+		TS_ASSERT_EQUALS(v, "clut8");
+		TS_ASSERT_EQUALS(o, "data:hires_text/defaults.ini [dos]");
+		ConfMan.addGameDomain("loomtwn");
+		ConfMan.setActiveDomain("loomtwn");
+		TS_ASSERT(Graphics::hiResSettingOrigin("render_target", v, o));
+		TS_ASSERT_EQUALS(v, "rgb555");
+		TS_ASSERT_EQUALS(o, "data:hires_text/defaults.ini [dos:scumm:loomtwn]");
+		ConfMan.removeGameDomain("loomtwn");
+		ConfMan.setActiveDomain("dftest");
+
+		// Not set anywhere, and a registered default.
+		TS_ASSERT(!Graphics::hiResSettingOrigin("hires_text_font", v, o));
+		TS_ASSERT(o.empty());
+		ConfMan.registerDefault("hires_text_scale", "2");
+		TS_ASSERT(Graphics::hiResSettingOrigin("hires_text_scale", v, o));
+		TS_ASSERT_EQUALS(v, "2");
+		TS_ASSERT_EQUALS(o, "registered default");
+		ConfMan.registerDefault("hires_text_scale", "auto");	// registerDefault cannot be undone
+
+		// Explicit values, most specific domain first: [scummvm], game section, command line.
+		ConfMan.set("render_target", "rgb565", Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT(Graphics::hiResSettingOrigin("render_target", v, o));
+		TS_ASSERT_EQUALS(v, "rgb565");
+		TS_ASSERT_EQUALS(o, "[scummvm]");
+		ConfMan.set("render_target", "rgb555", "dftest");
+		TS_ASSERT(Graphics::hiResSettingOrigin("render_target", v, o));
+		TS_ASSERT_EQUALS(v, "rgb555");
+		TS_ASSERT_EQUALS(o, "game section [dftest]");
+		ConfMan.set("render_target", "rgb888", Common::ConfigManager::kTransientDomain);
+		TS_ASSERT(Graphics::hiResSettingOrigin("render_target", v, o));
+		TS_ASSERT_EQUALS(v, "rgb888");
+		TS_ASSERT_EQUALS(o, "command line/--set");
+		bool isExplicit = false;
+		TS_ASSERT(Graphics::hiResSetting("render_target", v, &isExplicit) && isExplicit);
+		ConfMan.removeKey("render_target", Common::ConfigManager::kTransientDomain);
+
+		// The built-in rows (the file cannot be read): their section says so.
+		ConfMan.set("hires_text_defaults", "data:hires_text/nothere.ini", Common::ConfigManager::kTransientDomain);
+		ConfMan.removeKey("render_target", "dftest");
+		ConfMan.removeKey("render_target", Common::ConfigManager::kApplicationDomain);
+		TS_ASSERT(Graphics::hiResSettingOrigin("render_target", v, o));
+		TS_ASSERT_EQUALS(o, "built-in [dos]");
+		ConfMan.setActiveDomain("");
+		ConfMan.removeKey("hires_text_defaults", Common::ConfigManager::kTransientDomain);
+		Graphics::hiResForgetDefaults();
+
+		// The report names every key once, with value and origin, or "not set".
+		ConfMan.setActiveDomain("dftest");
+		Common::Array<Common::String> rep = Graphics::hiResSettingsReport();
+		TS_ASSERT_EQUALS(rep.size(), 8u);
+		bool found = false, unset = false;
+		for (uint i = 0; i < rep.size(); ++i) {
+			found = found || rep[i] == "Hi-res text: render_target=clut8 (data:hires_text/defaults.ini [dos])";
+			unset = unset || rep[i] == "Hi-res text: hires_text_font not set (code default)";
+		}
+		TS_ASSERT(found);
+		TS_ASSERT(unset);
+		Graphics::hiResLogSettings();	// logs; a second call with the same settings logs nothing (not asserted: debug())
+		Graphics::hiResLogSettings();
+#endif
+	}
+
 	// The real path: the active table read from the file through ConfMan (extrapath, hires_text_defaults, engineid,
 	// gameid), and explicit settings above it in every domain.
 	void test_activeDefaultsThroughConfMan() {
@@ -372,13 +478,13 @@ public:
 		            Common::ConfigManager::kTransientDomain);
 		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 4u);
 		ConfMan.removeKey("hires_text_defaults", Common::ConfigManager::kTransientDomain);
-		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 2u);
+		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 3u);
 		// A test table wins over any file until it is taken away.
 		const Graphics::HiResDefaultRules none;
 		Graphics::hiResOverrideDefaults(&none);
 		TS_ASSERT(Graphics::hiResActiveDefaults().empty());
 		Graphics::hiResOverrideDefaults(nullptr);
-		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 2u);
+		TS_ASSERT_EQUALS(Graphics::hiResActiveDefaults().size(), 3u);
 #endif
 	}
 	static Graphics::HiResFontKind fontNow() {

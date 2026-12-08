@@ -23,6 +23,7 @@
 #include "graphics/hires_text/hires_defaults.h"
 
 #include "common/config-manager.h"
+#include "common/textconsole.h"
 #include "common/util.h"
 
 namespace Graphics {
@@ -49,6 +50,7 @@ const HiResDefaultRules &hiResBuiltinDefaults() {
 	static const char *const kRows[][5] = {
 		{ "dos", "", "", "render_target", "clut8" },
 		{ "dos", "", "", "hires_text_whole_kb", "64" },
+		{ "dos", "scumm", "loomtwn", "render_target", "rgb555" },
 	};
 	static HiResDefaultRules *rows = nullptr;
 	if (!rows) {
@@ -60,6 +62,8 @@ const HiResDefaultRules &hiResBuiltinDefaults() {
 			r.game = kRows[i][2];
 			r.key = kRows[i][3];
 			r.value = kRows[i][4];
+			r.section = "built-in [" + r.platform + (r.engine.empty() && r.game.empty() ? "" : ":" + r.engine) +
+			            (r.game.empty() ? "" : ":" + r.game) + "]";
 			rows->push_back(r);
 		}
 	}
@@ -68,6 +72,14 @@ const HiResDefaultRules &hiResBuiltinDefaults() {
 
 bool hiResLookupDefault(const HiResDefaultRules &rules, const Common::String &platform, const Common::String &engine,
                         const Common::String &game, const Common::String &target, const char *key, Common::String &value) {
+	int row;
+	return hiResLookupDefaultRow(rules, platform, engine, game, target, key, value, row);
+}
+
+bool hiResLookupDefaultRow(const HiResDefaultRules &rules, const Common::String &platform, const Common::String &engine,
+                           const Common::String &game, const Common::String &target, const char *key, Common::String &value,
+                           int &row) {
+	row = -1;
 	int best = -1, bestRank = -1;
 	for (uint i = 0; i < rules.size(); ++i) {
 		const HiResDefaultRule &r = rules[i];
@@ -86,6 +98,7 @@ bool hiResLookupDefault(const HiResDefaultRules &rules, const Common::String &pl
 	if (best < 0)
 		return false;
 	value = rules[best].value;
+	row = best;
 	return true;
 }
 
@@ -126,6 +139,48 @@ void hiResSetPlatform(const Common::String &platform) {
 	*g_platform = platform;	// the lookup ignores case
 }
 
+namespace {
+
+const char *const kLoggedKeys[] = { "hires_text", "hires_text_font", "hires_text_map", "hires_text_scale", "hires_text_blend",
+                                    "render_target", "hangul_break", "hires_text_whole_kb" };
+Common::Array<Common::String> *g_logged = nullptr;	// what hiResLogSettings() logged last
+
+} // End of anonymous namespace
+
+bool hiResSettingOrigin(const char *key, Common::String &value, Common::String &origin) {
+	origin.clear();
+	if (ConfMan.hasKey(key)) {
+		value = ConfMan.get(key);
+		const Common::String &active = ConfMan.getActiveDomainName();
+		if (ConfMan.hasKey(key, Common::ConfigManager::kTransientDomain))
+			origin = "command line/--set";
+		else if (ConfMan.hasKey(key, Common::ConfigManager::kSessionDomain))
+			origin = "session";
+		else if (!active.empty() && ConfMan.hasKey(key, active))
+			origin = "game section [" + active + "]";
+		else if (ConfMan.hasKey(key, Common::ConfigManager::kApplicationDomain))
+			origin = "[scummvm]";
+		else
+			origin = "settings";
+		return true;
+	}
+	int row;
+	if (hiResLookupDefaultRow(hiResActiveDefaults(), hiResPlatform(), ConfMan.get("engineid"), ConfMan.get("gameid"),
+	                          ConfMan.getActiveDomainName(), key, value, row)) {
+		const HiResDefaultRules &rules = hiResActiveDefaults();
+		origin = (row >= 0 && row < (int)rules.size() && !rules[row].section.empty()) ? rules[row].section
+		                                                                                : Common::String("defaults row");
+		return true;
+	}
+	// hasKey() ignores the defaults domain: a value a platform or engine registered is read here.
+	if (ConfMan.hasDefault(key)) {
+		value = ConfMan.get(key);
+		origin = "registered default";
+		return true;
+	}
+	return false;
+}
+
 bool hiResSetting(const char *key, Common::String &value, bool *isExplicit) {
 	if (isExplicit)
 		*isExplicit = false;
@@ -135,15 +190,40 @@ bool hiResSetting(const char *key, Common::String &value, bool *isExplicit) {
 			*isExplicit = true;
 		return true;
 	}
-	if (hiResLookupDefault(hiResActiveDefaults(), hiResPlatform(), ConfMan.get("engineid"), ConfMan.get("gameid"),
-	                       ConfMan.getActiveDomainName(), key, value))
-		return true;
-	// hasKey() ignores the defaults domain: a value a platform or engine registered is read here.
-	if (ConfMan.hasDefault(key)) {
-		value = ConfMan.get(key);
-		return true;
+	Common::String origin;
+	return hiResSettingOrigin(key, value, origin);
+}
+
+Common::Array<Common::String> hiResSettingsReport() {
+	Common::Array<Common::String> lines;
+	for (uint i = 0; i < ARRAYSIZE(kLoggedKeys); ++i) {
+		Common::String v, origin;
+		if (hiResSettingOrigin(kLoggedKeys[i], v, origin))
+			lines.push_back(Common::String::format("Hi-res text: %s=%s (%s)", kLoggedKeys[i], v.c_str(), origin.c_str()));
+		else
+			lines.push_back(Common::String::format("Hi-res text: %s not set (code default)", kLoggedKeys[i]));
 	}
-	return false;
+	return lines;
+}
+
+void hiResLogSettings() {
+	const Common::Array<Common::String> lines = hiResSettingsReport();
+	Common::String state = ConfMan.getActiveDomainName();
+	for (uint i = 0; i < lines.size(); ++i)
+		state += "\n" + lines[i];
+	if (!g_logged)
+		g_logged = new Common::Array<Common::String>();
+	if (g_logged->size() == 1 && (*g_logged)[0] == state)
+		return;
+	g_logged->clear();
+	g_logged->push_back(state);
+	for (uint i = 0; i < lines.size(); ++i)
+		debug("%s", lines[i].c_str());
+}
+
+void hiResForgetLog() {
+	if (g_logged)
+		g_logged->clear();
 }
 
 bool hiResTextEnabled() {
@@ -216,6 +296,7 @@ HiResOptions parseHiResOptions(HiResConfigGetFn get, void *ctx, Common::Array<Co
 }
 
 HiResOptions readHiResOptions(Common::Array<Common::String> &warnings) {
+	hiResLogSettings();
 	return parseHiResOptions(confManGet, nullptr, warnings);
 }
 

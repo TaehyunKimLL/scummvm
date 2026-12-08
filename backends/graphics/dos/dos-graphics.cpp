@@ -33,6 +33,7 @@
 #include "backends/graphics/dos/dos-graphics.h"
 #include "backends/platform/dos/cursor-convert.h"
 #include "backends/platform/dos/dos.h"
+#include "graphics/hires_text/hires_options.h"
 #include "backends/platform/dos/dos-heap.h"
 #include "backends/platform/dos/dos-irq.h"
 #include "backends/platform/dos/dos-loading.h"
@@ -148,6 +149,8 @@ Common::List<Graphics::PixelFormat> DosGraphicsManager::getSupportedFormats() co
 	Common::String value;
 	bool invalid = false;
 	const Graphics::HiResRenderTarget cap = DOS::renderTargetCapFromConf(ConfMan.getActiveDomain() != nullptr, invalid, value);
+	if (ConfMan.getActiveDomain())
+		Graphics::hiResLogSettings();	// once per game start: the value and origin of every hi-res setting, before the mode is chosen
 	if (invalid) {
 		// Asked for often (engines, videos, the options): say it once per
 		// value while a game runs; engineStopped() forgets it.

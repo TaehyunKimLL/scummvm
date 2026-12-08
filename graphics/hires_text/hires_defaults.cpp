@@ -122,6 +122,7 @@ bool hiResParseDefaults(const char *data, uint32 size, const Common::String &nam
 		pos = 3;
 	Common::String scope[3];
 	bool inSection = false, sectionOk = false;
+	Common::String sectionHeader;
 	int bad = 0;
 	for (int lineNo = 1; pos < size; ++lineNo) {
 		uint32 end = pos;
@@ -134,6 +135,7 @@ bool hiResParseDefaults(const char *data, uint32 size, const Common::String &nam
 			continue;
 		if (line[0] == '[') {
 			inSection = true;
+			sectionHeader = line;
 			sectionOk = line.lastChar() == ']' && parseScope(Common::String(line.c_str() + 1, line.size() - 2), scope);
 			if (!sectionOk) {
 				warnings.push_back(Common::String::format("%s:%d: bad section %s (want [platform], [platform:engine] or "
@@ -185,6 +187,7 @@ bool hiResParseDefaults(const char *data, uint32 size, const Common::String &nam
 		r.game = scope[2];
 		r.key = key;
 		r.value = value;
+		r.section = name + " " + sectionHeader;
 		rows.push_back(r);
 	}
 	if (bad && rows.empty()) {
@@ -254,6 +257,7 @@ uint hiResDefaultsWarningCount() {
 }
 
 void hiResForgetDefaults() {
+	hiResForgetLog();
 	delete g_loadedFor;
 	g_loadedFor = nullptr;
 }

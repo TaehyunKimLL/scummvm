@@ -67,6 +67,7 @@ struct HiResDefaultRule {
 	Common::String game;
 	Common::String key;
 	Common::String value;
+	Common::String section;	///< where the row is from, for the log: "data:hires_text/defaults.ini [dos:scumm:loomtwn]" or "built-in [dos]" (not part of the match)
 };
 typedef Common::Array<HiResDefaultRule> HiResDefaultRules;
 
@@ -84,6 +85,11 @@ const HiResDefaultRules &hiResBuiltinDefaults();
 bool hiResLookupDefault(const HiResDefaultRules &rules, const Common::String &platform, const Common::String &engine,
                         const Common::String &game, const Common::String &target, const char *key, Common::String &value);
 
+/** hiResLookupDefault() that also says which row matched: @p row is its index in @p rules (-1 when none). */
+bool hiResLookupDefaultRow(const HiResDefaultRules &rules, const Common::String &platform, const Common::String &engine,
+                           const Common::String &game, const Common::String &target, const char *key, Common::String &value,
+                           int &row);
+
 /**
  * The platform id the defaults are looked up for: what hiResSetPlatform() set (the DOS backend sets "dos" in initBackend()),
  * else from the compiler: "dos", "windows", "macos", "ios", "android", "linux", "unix" or "other".
@@ -97,6 +103,23 @@ void hiResSetPlatform(const Common::String &platform);
  * name), else a registered ConfMan default. False when none has it. @p isExplicit (optional): the value is an explicit one.
  */
 bool hiResSetting(const char *key, Common::String &value, bool *isExplicit = nullptr);
+/**
+ * hiResSetting() that also says where the value is from in @p origin: "command line/--set", "session", "game section [NAME]",
+ * "[scummvm]" (the application domain), "<file> [section]" or "built-in [section]" of the defaults row, or "registered
+ * default". Empty when the key is not set (false is returned: the code's own default stands).
+ */
+bool hiResSettingOrigin(const char *key, Common::String &value, Common::String &origin);
+/**
+ * Logs, with debug() (the normal level, in SCUMMVM.LOG), every hi-res setting with its value and origin: "Hi-res text:
+ * render_target=rgb555 (data:hires_text/defaults.ini [dos:scumm:loomtwn])". Once per game start: the same text is not
+ * logged again until hiResForgetDefaults() (base/main.cpp runGame()) or a changed setting. Called by readHiResOptions() and
+ * by the DOS backend's getSupportedFormats(), so it is there before the screen mode is chosen.
+ */
+void hiResLogSettings();
+/** Makes the next hiResLogSettings() log again (hiResForgetDefaults() does it). */
+void hiResForgetLog();
+/** The lines hiResLogSettings() would log now (tests). */
+Common::Array<Common::String> hiResSettingsReport();
 /**
  * hires_text through hiResSetting() (explicit, defaults file, registered default): true unless it says false. What SCI and
  * AGI decide their text mode by before readHiResOptions() runs; a value that is not a boolean counts as true (the
