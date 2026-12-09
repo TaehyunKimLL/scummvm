@@ -29,6 +29,8 @@
 #include "common/path.h"
 #include "common/str.h"
 
+#include "graphics/pixelformat.h"
+
 #include "graphics/hires_text/font_set.h"
 #include "graphics/hires_text/hires_files.h"
 #include "graphics/hires_text/hires_options.h"
@@ -59,9 +61,15 @@ public:
 	AgiHiResText();
 	~AgiHiResText();
 
-	/** ConfMan's keys, the disk; false (and inactive) when hires_text=false or no map and no face opens. */
-	bool setup(const Common::Path &gameDir, const Common::String &langFolder, Common::Array<Common::String> &notes);
+	/**
+	 * ConfMan's keys, the disk; false (and inactive) when hires_text=false or no map and no face opens. @p offeredTargets: the
+	 * backend's screen targets (Graphics::hiResTargetsOffered()), what render_target resolves against like SCI's text does.
+	 */
+	bool setup(const Common::Path &gameDir, const Common::String &langFolder, uint32 offeredTargets, Common::Array<Common::String> &notes);
 	/** setup() with files of the caller's own (tests). */
+	bool setup(Graphics::HiResFiles *files, const Graphics::HiResOptions &options, const Common::Path &gameDir,
+	           const Common::String &langFolder, uint32 offeredTargets, Common::Array<Common::String> &notes);
+	/** The same for a backend that offers CLUT8 only: the screen target is CLUT8 (the path before E2 phase A1). */
 	bool setup(Graphics::HiResFiles *files, const Graphics::HiResOptions &options, const Common::Path &gameDir,
 	           const Common::String &langFolder, Common::Array<Common::String> &notes);
 
@@ -69,6 +77,17 @@ public:
 	/** [layout] hangul=any (or hangul_break=any): a Hangul word may break between syllables. */
 	bool hangulAny() const { return _hangulAny; }
 	const Graphics::HiResPick &getPick() const { return _pick; }
+	/** The screen the text is for (E2 phase A1): render_target, else the map's, else RGB when a face has coverage and the backend offers it. */
+	Graphics::HiResRenderTarget getTarget() const { return _target; }
+	bool wantsRgb() const { return _target != Graphics::kHiResTargetClut8 && _target != Graphics::kHiResTargetAuto; }
+	/**
+	 * The screen the backend really gave (after initGraphics()): the text follows it when it is LESS capable than the target
+	 * (an RGB target but a CLUT8 screen, or another RGB format), as SCI's does; an explicit or resolved CLUT8 text stays CLUT8
+	 * on an RGB screen. The map is read again with the new target's sections and the faces built again.
+	 */
+	void setScreenFormat(const Graphics::PixelFormat &format, Common::Array<Common::String> &notes);
+	/** The faces' set of the text (tests): null when inactive. */
+	const Graphics::HiResFontSet *getFontSet() const { return _set; }
 
 	/**
 	 * The 16x16 stencil of @p cp, bit 15 of rows[y] the leftmost pixel; false
@@ -97,11 +116,16 @@ public:
 
 private:
 	void clear();
+	bool anyCoverageFace(Common::Array<Common::String> &notes);
+	/** Reads the map again with the sections of _target ([font:clut8] / [font:rgb]) and builds _set from it. */
+	bool loadTargetSections(Common::Array<Common::String> &notes);
+	bool buildSet(Common::Array<Common::String> &notes);
 
 	Graphics::HiResFiles *_files;
 	bool _ownFiles;
 	Graphics::HiResFaceCache *_faces;
 	Graphics::HiResPick _pick;
+	Graphics::HiResRenderTarget _target;
 	Graphics::HiResFontSet *_set;
 	Graphics::TextPlane _cell; ///< one 16x16 cell, scale 1: the stencil is read from it
 	bool _hangulAny;

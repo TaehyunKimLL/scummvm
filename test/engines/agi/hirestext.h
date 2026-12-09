@@ -1,6 +1,7 @@
 #include <cxxtest/TestSuite.h>
 
 #include "test/graphics/hires_support.h"
+#include "test/graphics/svf_fixture_aa.h"
 #include "test/system/null_osystem.h"
 
 #include "graphics/hires_text/svfchain.h"
@@ -321,5 +322,204 @@ public:
 		uint16 r1[16], r2[16];
 		TS_ASSERT(one.glyph(0xD55C, r1) && two.glyph(0xD55C, r2));
 		TS_ASSERT_EQUALS(memcmp(r1, r2, sizeof(r1)), 0);
+	}
+
+	// --- E2 phase A1 (FONT-APPLY-PLAN section 7): AGI resolves render_target like SCI instead of forcing clut8 ---
+
+	// AA faces for RGB, a 1 bpp face for CLUT8: [font:rgb] over [font:clut8] (the map T18 gives AGI under Q5).
+	static const char *pairedMap() {
+		return "[map]\nversion=3\n[fonts]\nng=data:aa/NG16P.SVF\nja=data:aa/NG16JA.SVF\nneo=data:fixture/JAMO.SVF\n"
+		       "[font]\nface=neo\nsize=16\n"
+		       "[font:rgb]\nface=ng,ja,neo\n"
+		       "[font:clut8]\nface=neo\n";
+	}
+	static void addAaFaces(HiResTest::MemoryFiles &files) {
+		files.addBytes("data/aa/NG16P.SVF", kSvfAaNG16P, sizeof(kSvfAaNG16P));
+		files.addBytes("data/aa/NG16JA.SVF", kSvfAaNG16JA, sizeof(kSvfAaNG16JA));
+	}
+	static Common::String chainBpps(const Graphics::HiResFontSet *set) {
+		const Graphics::SvfChain *c = set->getChain(set->route(0xAC00));
+		Common::String out;
+		for (uint i = 0; i < c->getFaceCount(); ++i)
+			out += Common::String::format(i ? " %u" : "%u", c->getFace(i)->getBpp());
+		return out;
+	}
+	static uint32 bit(Graphics::HiResRenderTarget t) { return 1u << t; }
+	static const uint32 kAllRgb = (1u << Graphics::kHiResTargetRgb565) | (1u << Graphics::kHiResTargetRgb555) | (1u << Graphics::kHiResTargetRgb888);
+
+	// the old setup() (no offered targets) and a backend that offers only CLUT8: the screen stays CLUT8, whatever the map
+	void test_clut8WhenNoRgbIsOffered() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		{
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+			TS_ASSERT(!t.wantsRgb());
+			TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+		}
+		{
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetClut8), notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+			TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+		}
+	}
+
+	// the shipped kind of map (one 1 bpp face, blend=off) on a backend that offers RGB: still CLUT8 (auto needs a coverage face)
+	void test_onebppMapStaysClut8EvenWhereRgbIsOffered() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", gameMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText t;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(t.coverageWarnings(), 0u);
+	}
+
+	// a map with an AA face where RGB is offered: the best RGB target (888, then 565, then 555), the [font:rgb] chain
+	void test_aaMapResolvesRgbLikeSci() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		const struct { uint32 offered; Graphics::HiResRenderTarget want; } rows[] = {
+			{ kAllRgb, Graphics::kHiResTargetRgb888 },
+			{ bit(Graphics::kHiResTargetRgb565) | bit(Graphics::kHiResTargetRgb555), Graphics::kHiResTargetRgb565 },
+			{ bit(Graphics::kHiResTargetRgb555), Graphics::kHiResTargetRgb555 },
+			{ 0, Graphics::kHiResTargetClut8 },
+		};
+		for (uint i = 0; i < ARRAYSIZE(rows); ++i) {
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", rows[i].offered, notes));
+			TS_ASSERT_EQUALS(t.getTarget(), rows[i].want);
+			const bool rgb = rows[i].want != Graphics::kHiResTargetClut8;
+			TS_ASSERT_EQUALS(t.wantsRgb(), rgb);
+			TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), rgb ? Common::String("2 2 1") : Common::String("1"));
+		}
+	}
+
+	// render_target=: an explicit RGB target is honoured when offered; one the backend lacks falls back with a note; clut8 wins
+	void test_explicitRenderTarget() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		{
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetRgb565;
+			TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", kAllRgb, notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+			TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "2 2 1");
+		}
+		{
+			HiResTest::MemoryFiles f1;
+			f1.addText("game/ko/HIRESBIT.MAP", gameMap()); // a 1 bpp map: an explicit target still makes the screen RGB
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetRgb565;
+			Common::Array<Common::String> n;
+			TS_ASSERT(t.setup(&f1, o, Common::Path("game"), "ko", kAllRgb, n));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+		}
+		{
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetRgb565;
+			Common::Array<Common::String> n;
+			TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", bit(Graphics::kHiResTargetRgb888), n));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb888); // the backend's RGB, not the wanted one
+			bool noted = false;
+			for (uint i = 0; i < n.size(); ++i)
+				noted = noted || n[i].contains("not offered");
+			TS_ASSERT(noted);
+		}
+		{
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetClut8;
+			TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", kAllRgb, notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+			TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+		}
+	}
+
+	// the CLUT8 path is the path of before: with the target clut8 the stencils are the old ones whatever was offered
+	void test_clut8StencilsDoNotDependOnWhatTheBackendOffers() {
+		HiResTest::MemoryFiles f1;
+		f1.addText("game/ko/HIRESBIT.MAP", gameMap());
+		Agi::AgiHiResText a, b;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(a.setup(&f1, Graphics::HiResOptions(), Common::Path("game"), "ko", notes));
+		HiResTest::MemoryFiles f3;
+		f3.addText("game/ko/HIRESBIT.MAP", gameMap());
+		TS_ASSERT(b.setup(&f3, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT_EQUALS(b.getTarget(), Graphics::kHiResTargetClut8);
+		for (uint32 cp = 0xAC00; cp <= 0xD7A3; cp += 7) {
+			uint16 r1[16], r2[16];
+			TS_ASSERT(a.glyph(cp, r1) && b.glyph(cp, r2));
+			TS_ASSERT_EQUALS(memcmp(r1, r2, sizeof(r1)), 0);
+		}
+	}
+
+	// the screen the backend gave decides: an RGB target but a CLUT8 screen, or another RGB format, and the text follows
+	void test_textFollowsTheScreenItGot() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText t;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb888);
+		Common::Array<Common::String> n;
+		t.setScreenFormat(Graphics::hiResTargetFormat(Graphics::kHiResTargetRgb565), n);
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+		TS_ASSERT(!n.empty());
+		TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "2 2 1");
+		n.clear();
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), n); // RGB wanted, CLUT8 screen: the 1 bpp chain
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+		TS_ASSERT(!t.wantsRgb());
+		// the same format again, and an unknown one, change nothing
+		n.clear();
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), n);
+		t.setScreenFormat(Graphics::PixelFormat(2, 4, 4, 4, 4, 12, 8, 4, 0), n);
+		TS_ASSERT(n.empty());
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+	}
+
+	// an explicit clut8 stays clut8 on an RGB screen (the user's rgb_rendering)
+	void test_explicitClut8IgnoresTheScreen() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText t;
+		Graphics::HiResOptions o;
+		o.target = Graphics::kHiResTargetClut8;
+		TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", kAllRgb, notes));
+		Common::Array<Common::String> n;
+		t.setScreenFormat(Graphics::hiResTargetFormat(Graphics::kHiResTargetRgb565), n);
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT(n.empty());
+	}
+
+	// the AA warning belongs to the CLUT8 screen: on RGB the face is not cut by that rule (A2 draws coverage), so none
+	void test_coverageWarningOnlyOnClut8() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[fonts]\nng=data:aa/NG16P.SVF\nja=data:aa/NG16JA.SVF\n[font]\nface=ng,ja\nsize=16\n");
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText c8, rgb;
+		TS_ASSERT(c8.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetClut8), notes));
+		TS_ASSERT_EQUALS(c8.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(c8.coverageWarnings(), 1u);
+		TS_ASSERT(rgb.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT(rgb.wantsRgb());
+		TS_ASSERT_EQUALS(rgb.coverageWarnings(), 0u);
 	}
 };

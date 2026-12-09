@@ -117,4 +117,5 @@ New files never conflict and are not listed.
 | `ko/03-sci` | `engines/sci/sci.cpp` | (P9) `textModeInputs()` reads `hires_text` through `Graphics::hiResTextEnabled()` | the defaults file reaches the text-mode decision |
 | `ko/04-agi` | `engines/agi/agi.cpp` | (P9) the same for AGI's `textModeInputs()` | the same |
 | `ko/01-core` | `test/module.mk` | (P9) `clean-test` removes `test/hires-defaults-edit.ini` | the file the defaults-edit test writes |
-| `ko/01-core` | `test/module.mk`, `tools/korean/agi_golden.py`, `test_agi_golden.py`, `testdata/agi-golden/` | (E2-A0/A1) the AGI golden guard and its goldens | host tests |
+| `ko/04-agi` | `engines/agi/agi.cpp`, `graphics.{h,cpp}`, `rgb_screen.{h,cpp}`, `module.mk` | (E2-A1) the text's target is resolved like SCI's (`setup(..., offeredTargets, ...)`), `initVideo()` asks the backend for that RGB format and keeps an `RgbBackBuffer`; every `copyRectToScreen` of the display goes through `presentDisplayRect()` (CLUT8 screen: the same call as before) | AGI on an RGB screen (FONT-APPLY-PLAN E2); the CLUT8 path is pinned by `tools/korean/agi_golden.py` |
+| `ko/01-core` | `test/module.mk`, `tools/korean/agi_golden.py`, `test_agi_golden.py`, `testdata/agi-golden/` | (E2-A0/A1) `engines/agi/rgb_screen.o` in `TEST_LIBS`; the AGI golden guard and its goldens | host tests |

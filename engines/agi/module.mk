@@ -11,6 +11,7 @@ MODULE_OBJS := \
 	graphics.o \
 	hangulline.o \
 	hirestext.o \
+	rgb_screen.o \
 	inv.o \
 	keyboard.o \
 	korparse.o \

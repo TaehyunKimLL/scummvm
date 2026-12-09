@@ -553,7 +553,9 @@ void AgiEngine::initialize() {
 	if (_textMode.hires) {
 		_hiresText = new AgiHiResText();
 		Common::Array<Common::String> notes;
-		if (!_hiresText->setup(ConfMan.getPath("path"), Common::getLanguageFolderCode(_textMode.language), notes)) {
+		// E2 phase A1: the backend's screen targets, so render_target resolves like SCI's (DOS: the cap of its INI/defaults row)
+		const uint32 offered = Graphics::hiResTargetsOffered(_system->getSupportedFormats());
+		if (!_hiresText->setup(ConfMan.getPath("path"), Common::getLanguageFolderCode(_textMode.language), offered, notes)) {
 			warning("AGI: no hi-res text map or face could be opened; characters AGI's font lacks draw as '?'");
 			delete _hiresText;
 			_hiresText = nullptr;

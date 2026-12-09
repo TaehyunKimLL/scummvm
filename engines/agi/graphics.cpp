@@ -21,11 +21,15 @@
 
 #include "common/config-manager.h"
 #include "common/file.h"
+#include "common/list.h"
 #include "common/textconsole.h"
 #include "engines/util.h"
 
 #include "graphics/cursorman.h"
 #include "graphics/paletteman.h"
+
+#include "graphics/hires_text/font_map.h"
+#include "graphics/hires_text/hires_options.h"
 
 #include "agi/agi.h"
 #include "agi/graphics.h"
@@ -40,7 +44,7 @@ namespace Agi {
 
 #include "agi/font.h"
 
-GfxMgr::GfxMgr(AgiBase *vm, GfxFont *font) : _vm(vm), _font(font) {
+GfxMgr::GfxMgr(AgiBase *vm, GfxFont *font) : _vm(vm), _font(font), _activePalette(nullptr) {
 	memset(&_paletteGfxMode, 0, sizeof(_paletteGfxMode));
 	memset(&_paletteTextMode, 0, sizeof(_paletteTextMode));
 
@@ -208,7 +212,33 @@ void GfxMgr::initVideo() {
 	_displayPixels = _displayScreenWidth * _displayScreenHeight;
 	_displayScreen = (byte *)calloc(_displayPixels, 1);
 
-	initGraphics(_displayScreenWidth, _displayScreenHeight);
+	// E2 phase A1: the screen is RGB when the hi-res text resolved an RGB target (render_target, the map, a coverage face and
+	// what the backend offers; on DOS the cap of DOS::renderTargetCapFromConf through getSupportedFormats(), CLUT8 by default).
+	// The backend gets the one format of that target, as SCI's driver does; no RGB format at all leaves the CLUT8 screen.
+	Common::List<Graphics::PixelFormat> formatList;
+	if (_vm->hiresTextActive() && _vm->_hiresText->wantsRgb()) {
+		Graphics::PixelFormat wanted;
+		if (Graphics::hiResPickScreenFormat(_vm->_hiresText->getTarget(), _vm->_system->getSupportedFormats(), wanted))
+			formatList.push_back(wanted);
+	}
+	if (formatList.empty())
+		initGraphics(_displayScreenWidth, _displayScreenHeight);
+	else
+		initGraphics(_displayScreenWidth, _displayScreenHeight, formatList);
+	if (_vm->hiresTextActive()) {
+		// The text follows the screen it got (an RGB target on a CLUT8 screen, or another RGB format).
+		Common::Array<Common::String> notes;
+		const Graphics::PixelFormat format = _vm->_system->getScreenFormat();
+		_vm->_hiresText->setScreenFormat(format, notes);
+		for (uint i = 0; i < notes.size(); ++i)
+			debugC(1, kDebugLevelText, "Hi-res text: %s", notes[i].c_str());
+		if (!format.isCLUT8() && !_rgbScreen.create(_displayScreenWidth, _displayScreenHeight, format))
+			error("AGI: no memory (%u KB) for the RGB back buffer of a %s screen; use render_target=clut8",
+			      (uint)(_displayScreenWidth * _displayScreenHeight * format.bytesPerPixel / 1024), format.toString().c_str());
+		debugC(1, kDebugLevelText, "Hi-res text: AGI screen format %s for render target %s, RGB back buffer %u KB",
+		       format.toString().c_str(), Graphics::HiResFontMap::targetName(_vm->_hiresText->getTarget()),
+		       (uint)(_rgbScreen.byteSize() / 1024));
+	}
 
 	setPalette(true); // set gfx-mode palette
 
@@ -225,6 +255,7 @@ void GfxMgr::deinitVideo() {
 	free(_mouseCursor.bitmapDataAllocated);
 	free(_mouseCursorBusy.bitmapDataAllocated);
 
+	_rgbScreen.free();
 	free(_displayScreen);
 	free(_gameScreen);
 	free(_priorityScreen);
@@ -314,7 +345,7 @@ void GfxMgr::copyDisplayRectToScreen(int16 x, int16 y, int16 width, int16 height
 	x = CLIP<int16>(x, 0, _displayScreenWidth-width);
 	y = CLIP<int16>(y, 0, _displayScreenHeight-height);
 
-	_vm->_system->copyRectToScreen(_displayScreen + y * _displayScreenWidth + x, _displayScreenWidth, x, y, width, height);
+	presentDisplayRect(x, y, width, height);
 }
 
 void GfxMgr::copyDisplayRectToScreen(int16 x, int16 adjX, int16 y, int16 adjY, int16 width, int16 adjWidth, int16 height, int16 adjHeight) {
@@ -331,21 +362,36 @@ void GfxMgr::copyDisplayRectToScreen(int16 x, int16 adjX, int16 y, int16 adjY, i
 	}
 	x += adjX; y += adjY;
 	width += adjWidth; height += adjHeight;
-	_vm->_system->copyRectToScreen(_displayScreen + y * _displayScreenWidth + x, _displayScreenWidth, x, y, width, height);
+	presentDisplayRect(x, y, width, height);
 }
 
 void GfxMgr::copyDisplayRectToScreenUsingGamePos(int16 x, int16 y, int16 width, int16 height) {
 	translateGameRectToDisplayScreen(x, y, width, height);
-	_vm->_system->copyRectToScreen(_displayScreen + (y * _displayScreenWidth) + x, _displayScreenWidth, x, y, width, height);
+	presentDisplayRect(x, y, width, height);
 }
 
 void GfxMgr::copyDisplayRectToScreenUsingVisualPos(int16 x, int16 y, int16 width, int16 height) {
 	translateVisualRectToDisplayScreen(x, y, width, height);
-	_vm->_system->copyRectToScreen(_displayScreen + (y * _displayScreenWidth) + x, _displayScreenWidth, x, y, width, height);
+	presentDisplayRect(x, y, width, height);
 }
 
 void GfxMgr::copyDisplayToScreen() {
-	_vm->_system->copyRectToScreen(_displayScreen, _displayScreenWidth, 0, 0, _displayScreenWidth, _displayScreenHeight);
+	presentDisplayRect(0, 0, _displayScreenWidth, _displayScreenHeight);
+}
+
+void GfxMgr::presentDisplayRect(int16 x, int16 y, int16 width, int16 height) {
+	if (!_rgbScreen.isActive()) {
+		// CLUT8 screen: the call every copy site made before E2 phase A1, unchanged
+		_vm->_system->copyRectToScreen(_displayScreen + y * _displayScreenWidth + x, _displayScreenWidth, x, y, width, height);
+		return;
+	}
+	// RGB screen: the rectangle (clipped to the screen) is converted through the palette and handed over from the back buffer
+	const int x0 = MAX<int>(x, 0), y0 = MAX<int>(y, 0);
+	const int x1 = MIN<int>(x + width, _displayScreenWidth), y1 = MIN<int>(y + height, _displayScreenHeight);
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	_rgbScreen.convertRect(_displayScreen, _displayScreenWidth, x0, y0, x1 - x0, y1 - y0, _activePalette);
+	_vm->_system->copyRectToScreen(_rgbScreen.pixelPtr(x0, y0), _rgbScreen.pitch(), x0, y0, x1 - x0, y1 - y0);
 }
 
 void GfxMgr::translateFontPosToDisplayScreen(int16 &x, int16 &y) const {
@@ -853,14 +899,14 @@ void GfxMgr::transition_Amiga() {
 			case DISPLAY_UPSCALED_DISABLED:
 				for (int16 multiPixel = 0; multiPixel < 4; multiPixel++) {
 					screenStepPos = (posY * _displayScreenWidth) + posX;
-					_vm->_system->copyRectToScreen(_displayScreen + screenStepPos, _displayScreenWidth, posX, posY, 2, 1);
+					presentDisplayRect(posX, posY, 2, 1);
 					posY += 42;
 				}
 				break;
 			case DISPLAY_UPSCALED_640x400:
 				for (int16 multiPixel = 0; multiPixel < 4; multiPixel++) {
 					screenStepPos = (posY * _displayScreenWidth) + posX;
-					_vm->_system->copyRectToScreen(_displayScreen + screenStepPos, _displayScreenWidth, posX, posY, 4, 2);
+					presentDisplayRect(posX, posY, 4, 2);
 					posY += 42 * 2;
 				}
 				break;
@@ -918,7 +964,7 @@ void GfxMgr::transition_AtariSt() {
 				posY += _renderStartDisplayOffsetY; // adjust to only update the main area, not the status bar
 				for (int16 multiPixel = 0; multiPixel < 8; multiPixel++) {
 					screenStepPos = (posY * _displayScreenWidth) + posX;
-					_vm->_system->copyRectToScreen(_displayScreen + screenStepPos, _displayScreenWidth, posX, posY, 1, 1);
+					presentDisplayRect(posX, posY, 1, 1);
 					posY += 21;
 				}
 				break;
@@ -927,7 +973,7 @@ void GfxMgr::transition_AtariSt() {
 				posY += _renderStartDisplayOffsetY; // adjust to only update the main area, not the status bar
 				for (int16 multiPixel = 0; multiPixel < 8; multiPixel++) {
 					screenStepPos = (posY * _displayScreenWidth) + posX;
-					_vm->_system->copyRectToScreen(_displayScreen + screenStepPos, _displayScreenWidth, posX, posY, 2, 2);
+					presentDisplayRect(posX, posY, 2, 2);
 					posY += 21 * 2;
 				}
 				break;
@@ -1471,11 +1517,14 @@ void GfxMgr::initPaletteCLUT(uint8 *destPalette, const uint16 *paletteCLUTData, 
 }
 
 void GfxMgr::setPalette(bool gfxModePalette) {
-	if (gfxModePalette) {
-		_vm->_system->getPaletteManager()->setPalette(_paletteGfxMode, 0, 256);
-	} else {
-		_vm->_system->getPaletteManager()->setPalette(_paletteTextMode, 0, 256);
+	_activePalette = gfxModePalette ? _paletteGfxMode : _paletteTextMode;
+	if (_rgbScreen.isActive()) {
+		// An RGB screen has no palette (the backend refuses one): the whole display is converted again through the new palette.
+		if (_displayScreen)
+			copyDisplayToScreen();
+		return;
 	}
+	_vm->_system->getPaletteManager()->setPalette(_activePalette, 0, 256);
 }
 
 //Gets AGIPAL Data

@@ -23,6 +23,7 @@
 #define AGI_GRAPHICS_H
 
 #include "agi/font.h"
+#include "agi/rgb_screen.h"
 
 namespace Agi {
 
@@ -102,6 +103,11 @@ public:
 	void copyDisplayRectToScreenUsingVisualPos(int16 x, int16 y, int16 width, int16 height);
 	void copyDisplayToScreen();
 
+	/** E2 phase A1: whether the screen is RGB, so the display is converted into an RGB back buffer before it reaches the backend. */
+	bool hasRgbScreen() const { return _rgbScreen.isActive(); }
+	/** The bytes of that back buffer (0 on a CLUT8 screen): what a DOS run pays for the RGB opt-in. */
+	uint32 getRgbScreenBytes() const { return _rgbScreen.byteSize(); }
+
 	void translateFontPosToDisplayScreen(int16 &x, int16 &y) const;
 	void translateDisplayPosToFontScreen(int16 &x, int16 &y) const;
 	void translateFontDimensionToDisplayScreen(int16 &width, int16 &height) const;
@@ -141,6 +147,16 @@ private:
 
 	uint16 _renderStartVisualOffsetY;
 	uint16 _renderStartDisplayOffsetY;
+
+	/**
+	 * E2 phase A1: on an RGB screen (hi-res text with an RGB target) the display stays CLUT8 and every rectangle AGI hands to
+	 * the backend is converted, through the active palette, into this buffer first. Inactive (no memory) on a CLUT8 screen.
+	 */
+	RgbBackBuffer _rgbScreen;
+	const byte *_activePalette; // the palette the backend holds: _paletteGfxMode or _paletteTextMode
+
+	/** Hands the display rectangle to the backend: straight from the CLUT8 display, or converted through _rgbScreen. */
+	void presentDisplayRect(int16 x, int16 y, int16 width, int16 height);
 
 public:
 	uint16 getDisplayScreenWidth() const {
