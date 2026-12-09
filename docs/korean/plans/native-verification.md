@@ -202,3 +202,24 @@ CD-audio notice) and the KQ1 SCI pack (Korean title menu). Pictures: `~/work/tmp
 
 **Not checked:** the distaff (shown only after the hero takes it, several minutes of play), the verbs, the sentence line, and scrolled rooms with text; these use the same `CharsetRendererV3::printChar()` seam but
 were not reached in any run.
+
+## AGI RGB / AA path native verification (2026-12-09, E2-A4)
+
+Engine `ko-2026.4-font-apply` (E2 A0-A3 + A4), pack = harness `font-apply` tip 1d01b54 (`~/work/tmp/font-apply-packs/new6`, LSL1 AGI with a `[font:rgb]` 2 bpp chain `spoq16aq,spoqb16j,fb` and a
+`[font:clut8]` 1 bpp chain `diygb16q,diygb16j,fb`). Design, memory and guard: `docs/korean/agi-rgb.md`.
+
+**Native (Xvfb, SDL surface, scale 1), `tools/korean/agi_golden.py gallery`**, targets clut8, auto, rgb565, rgb555 (all ran; run.log carries `AGI screen format` and `render target`) and rgb888 (the SDL
+backend offers no 888 screen: the engine logs `for render target rgb565` and runs RGB565). Frames: status, menu, menu highlight, About, inventory, typed Hangul input line, reply box. Gallery sheets
+`~/work/tmp/ko-screenshots/agirgb-*` (top 1 bpp clut8, bottom AA rgb565; `captions.txt`, served on :8766). Visual comparison: the AA face is bolder with grey edges on the diagonal and round strokes; the
+layout (cells, menu, boxes, the highlight inversion) is identical; rgb555 equals rgb565 within 5-bit rounding (0 bytes differ by more than 8 in the menu frame); `auto` resolves to CLUT8 and shows the 1 bpp chain.
+Title: not captured (the intro runs on the game's own clock; the title frames are marked `nondeterministic` in the guard).
+
+**Guard**: `check --aa --target rgb565` passes (screens and typing, attempt 1 of 3) against 12 natively recorded AA goldens; the render_Block and drawDisplayRect hook-removal mutants fail it.
+Greyed menu item: not reachable without playing; unit-tested only.
+
+**DOS (QEMU 8.2.2 pentium2, FreeDOS, 16 MB, AGI.EXE built from the tip)**: the new pack runs on default CLUT8 (`DOS: mode 640x400 CLUT8`) and with `render_target=rgb565` in USER.INI
+(`DOS: mode 640x480 RGB565@2 (line repeat from 640x400)`, `AGI screen format RGB565@2 ... RGB back buffer 500 KB, text cells 259 KB`); the old pack runs on CLUT8. Free memory (KB, `dpmi_free`) at AGI init:
+old pack 7,008, new pack 7,052, new pack rgb565 5,868. Pictures `agirgb-dos-qemu-*-menu.png`.
+
+**Not verified**: real hardware (QEMU TCG is no speed reference; the time to draw a menu or a text screen was not measured); an 8 MB machine; the pool's lazy page commit on another DPMI host;
+`render_target=rgb888` on DOS (needs the backend's XRGB8888 opt-in) and on native SDL (not offered); a greyed menu item on screen; the real game's text screens other than the inventory.
