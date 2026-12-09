@@ -232,9 +232,9 @@ void GfxMgr::initVideo() {
 		if (!format.isCLUT8() && !_rgb.create(_displayScreenWidth, _displayScreenHeight, format))
 			error("AGI: no memory (%u KB back buffer + 256 KB text cells) for the RGB screen %s; use render_target=clut8",
 			      (uint)(_displayScreenWidth * _displayScreenHeight * format.bytesPerPixel / 1024), format.toString().c_str());
-		debugC(1, kDebugLevelText, "Hi-res text: AGI screen format %s for render target %s, RGB back buffer %u KB",
+		debugC(1, kDebugLevelText, "Hi-res text: AGI screen format %s for render target %s, RGB back buffer %u KB, text cells %u KB",
 		       format.toString().c_str(), Graphics::HiResFontMap::targetName(_vm->_hiresText->getTarget()),
-		       (uint)(_rgb.byteSize() / 1024));
+		       (uint)(_rgb.byteSize() / 1024), (uint)(_rgb.cellBytes() / 1024));
 	}
 
 	setPalette(true); // set gfx-mode palette

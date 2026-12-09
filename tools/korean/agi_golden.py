@@ -231,13 +231,13 @@ def check_format_line(log_path, target):
         return "run.log has no '%s...' line: the engine did not open the hi-res text screen (or it is not this build)" % FORMAT_LINE
     rest = line[line.index(FORMAT_LINE) + len(FORMAT_LINE):]
     if target == "rgb565":
-        ok = rest.startswith("RGB565") and "for render target rgb565" in rest and rest.endswith("RGB back buffer 500 KB")
+        ok = rest.startswith("RGB565") and "for render target rgb565" in rest and "RGB back buffer 500 KB" in rest
     elif target in RGB_TARGETS:
         # SDL names the 15-bit format ARGB1555; an rgb888 request on a backend that offers no 888 screen runs as the format it got
         names = {"rgb555": ("RGB555", "ARGB1555"), "rgb888": ("RGB888", "ARGB8888", "XRGB8888")}.get(target, (target.upper(),))
-        ok = rest.upper().startswith(names) and ("for render target %s" % target) in rest and not rest.endswith("RGB back buffer 0 KB")
+        ok = rest.upper().startswith(names) and ("for render target %s" % target) in rest and "RGB back buffer 0 KB" not in rest
     else:
-        ok = rest.startswith("CLUT8 ") and "for render target clut8" in rest and rest.endswith("RGB back buffer 0 KB")
+        ok = rest.startswith("CLUT8 ") and "for render target clut8" in rest and "RGB back buffer 0 KB" in rest
     return None if ok else "run.log screen format is not the one %s needs: %s" % (target, line)
 
 

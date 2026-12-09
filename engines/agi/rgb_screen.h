@@ -185,7 +185,7 @@ public:
 	void free() { _buffer.free(); _cells.free(); _palette = nullptr; }
 	bool isActive() const { return _buffer.isActive(); }
 	const RgbBackBuffer &buffer() const { return _buffer; }
-	/** The back buffer's bytes (the cells are counted by cellBytes(): they are allocated as glyphs are drawn). */
+	/** The back buffer's bytes (the cells, one pool allocated at create(), are counted by cellBytes()). */
 	uint32 byteSize() const { return _buffer.byteSize(); }
 	uint32 cellBytes() const { return _cells.byteSize(); }
 	uint cellCount() const { return _cells.count(); }
