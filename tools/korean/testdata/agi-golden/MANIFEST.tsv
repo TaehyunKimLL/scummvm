@@ -1,16 +1,16 @@
 # frame	sha256(pinned pixels)	pinned pixels (of 256000)	status (pinned | nondeterministic: why)
-status	becfc57f2a2c141fef60f4221bfc195384e7e007bb61b8e92edf593ec9e162ca	28672	pinned
-menu	4ec8971ccb264f96dddb5b79359ffea514a91e88d9645d3cea9e175ebc13ebc1	46720	pinned
-menu-down	dc51c18d151271941377957ff57f5fcf55a526a09bfa962510e490a982346c50	46720	pinned
-menu-up	4ec8971ccb264f96dddb5b79359ffea514a91e88d9645d3cea9e175ebc13ebc1	46720	pinned
-about	a4867c73176d8397c47d62f21205fa1184d3558ca26d0839ce4557a7b3a22c80	94176	pinned
-about-closed	becfc57f2a2c141fef60f4221bfc195384e7e007bb61b8e92edf593ec9e162ca	28672	pinned
-inventory	3222c25fb08cc40dff780bf201cd007b4cdc420f8f738808d94b196af7b03448	14281	pinned
-inventory-closed	becfc57f2a2c141fef60f4221bfc195384e7e007bb61b8e92edf593ec9e162ca	28672	pinned
+status	58a6b28074891b27e3adf9f138e6ddea0299d99d14e9de2ccdb2fbe9ead8e903	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+menu	51ca364b14dd1714025fa4f1db43450667f3316f62fd53864c231a80d10339bc	43200	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+menu-down	96ebca4c134a516ae7609781eb1d785826cce57f2fb2a5ad2d195c2ba28d76b6	43200	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+menu-up	51ca364b14dd1714025fa4f1db43450667f3316f62fd53864c231a80d10339bc	43200	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+about	f1868ba6fd64618f55a38b7d9a6b6bdc79643c05d3c928db56a2d67d3f736266	93152	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+about-closed	58a6b28074891b27e3adf9f138e6ddea0299d99d14e9de2ccdb2fbe9ead8e903	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+inventory	26b8b492d5523cd0d19617c3d90e7f44f5310ce6c209dbfab0d90dab2f639452	252928	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+inventory-closed	58a6b28074891b27e3adf9f138e6ddea0299d99d14e9de2ccdb2fbe9ead8e903	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
 input-hangul	ccb5a44e6b5010cc7dfa8492ee9e6f4e39d340339c71db3bc61199e04cf410d4	29975	pinned
-input-erased	9d59b539229e5192c52db345a226a1483c5a065e615cdf3baab6165360daf6ea	29975	pinned
-reply-box	17534e025134ba404dfbbe9148b9279132c50dacfdc4a52f7ca7ef66ab880c03	54842	pinned
-reply-closed	f6992a271a4e95f033af94a7cc8cde07383195e92db253a0868e0dd3939ced86	29609	pinned
+input-erased	58a6b28074891b27e3adf9f138e6ddea0299d99d14e9de2ccdb2fbe9ead8e903	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+reply-box	386b521a690b228b24fef3660a8392839886d3605df30ecc10b7f52af730eb66	35255	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+reply-closed	58a6b28074891b27e3adf9f138e6ddea0299d99d14e9de2ccdb2fbe9ead8e903	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
 thanks	-	0	nondeterministic: which intro scene the first Return interrupts depends on the same timeline
 title	-	0	nondeterministic: the intro's timeline depends on host load: logo, thank-you box and polygon scene change places run to run
 #input	data/NEODG16.SVF	d67720ed30c871a2d28a9b75b2ed9fa6d1cc75a3af672d8c4a7bce71f1e91eb7

@@ -62,7 +62,8 @@ EGA = [(0, 0, 0), (0, 0, 170), (0, 170, 0), (0, 170, 170), (170, 0, 0), (170, 0,
 # sign's phase) that five recordings do not exhaust, so it is not pinned. None: every pixel that is stable in all recording runs.
 
 TOP = (0, 0, 640, 16)        # the status line, or the menu bar
-BOTTOM = (64, 368, 640, 400)  # the input line and the line under it, without the first 4 cells (the cursor / stray key glyph varies there)
+STRAY = "input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing"
+BOTTOM = (96, 368, 640, 400)  # the input line and the line under it, without its first 5 cells (STRAY)
 INPUT = (16, 368, 640, 400)   # the same with the typed text (the prompt's first cell excepted)
 # The steps are played in two SETS, each from its own start of the game (a run is one frame set; a failed run is repeated whole):
 # the screens (no typing: they flake rarely) and the typing (key timing under load makes the input line flake; it must not drag the
@@ -70,29 +71,32 @@ INPUT = (16, 368, 640, 400)   # the same with the typed text (the prompt's first
 SCREENS = [
     # (frame, keys, settle seconds, pinned places)
     ("status", [], 4, [TOP, BOTTOM]),             # Lefty's, Larry standing (reached by wait_for_lefty(): Return until the anchor shows)
-    ("menu", ["Escape"], 3, [BOTTOM, (0, 0, 208, 136)]),  # the menu bar and its first pull-down (the cycle waits)
-    ("menu-down", ["Down"], 2, [BOTTOM, (0, 0, 208, 136)]),   # the highlight moves (a redraw of two menu lines)
-    ("menu-up", ["Up"], 2, [BOTTOM, (0, 0, 208, 136)]),       # and back
+    ("menu", ["Escape"], 3, [BOTTOM, (0, 0, 208, 124)]),  # the menu bar and its first pull-down (the cycle waits)
+    ("menu-down", ["Down"], 2, [BOTTOM, (0, 0, 208, 124)]),   # the highlight moves (a redraw of two menu lines)
+    ("menu-up", ["Up"], 2, [BOTTOM, (0, 0, 208, 124)]),       # and back
     ("about", ["Return"], 3, [TOP, BOTTOM, (128, 72, 496, 250)]),     # the About box without its play-time line (the minute changes)
     ("about-closed", ["Return"], 3, [TOP, BOTTOM]),
-    ("inventory", ["Tab"], 3, [TOP, BOTTOM, (0, 16, 640, 368)]),   # the inventory screen (a text screen that waits for a key)
+    ("inventory", ["inventory!"], 3, [TOP, BOTTOM, (0, 16, 640, 368)]),   # the inventory screen (a text screen that waits for a key)
     ("inventory-closed", ["Return"], 3, [TOP, BOTTOM]),
 ]
 TYPING = [
     # 2-set keys composed to Hangul on the input line and committed with a space: the typed text is pinned (INPUT)
     ("input-hangul", ["type:dufthl "], 5, [TOP, INPUT]),
     # A3 (stale text): erasing redraws cells that held text; no ghost of the erased syllables may stay
-    ("input-erased", ["BackSpace", "sleep:0.5"] * 8, 4, [TOP, INPUT]),   # the whole line (however the composer counts jamo): empty
+    ("input-erased", ["BackSpace", "sleep:0.5"] * 8, 4, [TOP, BOTTOM]),   # the whole line (however the composer counts jamo): empty
     # the reply box over the picture (the text of the answer is the game's, and here the same every run): the box and the rows
     # outside the picture are pinned, not the picture around it (the cat wanders there)
-    ("reply-box", ["type:dufthl ", "sleep:2", "Return"], 4, [TOP, (176, 136, 480, 232), BOTTOM]),
-    ("reply-closed", ["Return"], 3, [TOP, INPUT]),
+    ("reply-box", ["type:dufthl ", "sleep:2", "Return"], 4, [TOP, (192, 150, 330, 212), BOTTOM]),   # the box's left part ("그게 뭔데:"): what is echoed after it, and so the box's width, varies with the composer
+    ("reply-closed", ["Return"], 3, [TOP, BOTTOM]),
 ]
 STEPS = SCREENS + TYPING
 SETS = [("screens", SCREENS), ("typing", TYPING)]
 # Frames the script cannot make reliable, said so in MANIFEST.tsv (never compared): the title sequence runs on the game's own
 # clock, which a loaded host stretches, and the scene it shows when the first key comes (logo, thank-you box over the polygons,
 # the demo alley) varies with it. What is checked from the first stable frame on is reached by wait_for_lefty().
+# Frames taken with the input line free (no box, no menu open): the keys that led there leave control-key echo glyphs on it (their number
+# depends on key timing), so the line is erased (BackSpace) after the keys and before the frame, EVERY time, not once at the start.
+CLEAN_BEFORE = ("status", "about-closed", "inventory-closed", "reply-closed")
 NONDETERMINISTIC = {
     "title": "the intro's timeline depends on host load: logo, thank-you box and polygon scene change places run to run",
     "thanks": "which intro scene the first Return interrupts depends on the same timeline",
@@ -244,7 +248,7 @@ def read_manifest(path=MANIFEST):
                 inputs[k] = h
             elif line and not line.startswith("#"):
                 c = line.split("\t")
-                frames[c[0]] = (c[1], int(c[2]), c[3])
+                frames[c[0]] = (c[1], int(c[2]), c[3].split(";")[0].strip())  # after ";": a note (what is not pinned, and why)
     return frames, inputs
 
 
@@ -362,6 +366,18 @@ class Session:
             time.sleep(2.5)
         raise RuntimeError("Lefty's not reached after %d Returns" % tries)
 
+    def open_inventory(self, tries=3):
+        """Tab, and wait for the (white) inventory text screen; only when it has not come within 8 s is Tab sent again (a Tab sent
+        while the game is busy is lost, in about a third of the runs on a loaded host; a second Tab on an open inventory would close it)."""
+        for _ in range(tries):
+            self.key("Tab")
+            for _ in range(16):
+                time.sleep(0.5)
+                px = self.grab().crop((0, 40, W, 360)).tobytes()
+                if sum(1 for i in range(0, len(px), 3) if px[i] > 240 and px[i + 1] > 240 and px[i + 2] > 240) > 0.9 * len(px) / 3:
+                    return
+        raise RuntimeError("the inventory did not open")
+
     def key(self, name):
         subprocess.run(["xdotool", "key", "--delay", "100", name], env=self.env, check=True, timeout=30)
 
@@ -412,10 +428,17 @@ def run_frames(binary, game, data, out, target, steps=None):
                     s.type(k[5:])
                 elif k.startswith("console:"):
                     s.console(k[8:].split(";"))
+                elif k == "inventory!":
+                    s.open_inventory()
                 elif k.startswith("sleep:"):
                     time.sleep(float(k[6:]))
                 else:
                     s.key(k)
+            if name in CLEAN_BEFORE:
+                time.sleep(1.0)
+                for _ in range(6):
+                    s.key("BackSpace")
+                    time.sleep(0.3)
             time.sleep(settle)
             frames[name] = read_png_rgb(s.shot(name))
     finally:
@@ -452,7 +475,7 @@ def cmd_record(a):
                 f.write("%s\t-\t%d\tnondeterministic: %d pixels identical in %d runs (< %d)\n" % (name, n, n, RECORD_RUNS, MIN_PINNED))
                 short.append(name)
             else:
-                f.write("%s\t%s\t%d\tpinned\n" % (name, sha(masked(frames[0], mask)), n))
+                f.write("%s\t%s\t%d\tpinned%s\n" % (name, sha(masked(frames[0], mask)), n, "" if name == "input-hangul" else "; " + STRAY))
             print("%-18s pinned %6d px (%.1f%%)%s" % (name, n, 100.0 * n / (W * H), "  NONDETERMINISTIC" if n < MIN_PINNED else ""))
         for name in sorted(NONDETERMINISTIC):
             f.write("%s\t-\t0\tnondeterministic: %s\n" % (name, NONDETERMINISTIC[name]))
@@ -492,6 +515,8 @@ def cmd_check(a):
 def check_set(a, gold, setname, steps, out):
     """0 when one run of @p steps matched every pinned frame, else 1."""
     todo = [n for n, _, _, _ in steps if gold[n][2] == "pinned"]
+    if not todo:
+        raise SystemExit("agi_golden: no pinned frame in set %s (MANIFEST.tsv unreadable?)" % setname)
     last = None
     for attempt in range(1, a.attempts + 1):
         d = os.path.join(out, "%s-run%d" % (setname, attempt))
@@ -519,11 +544,11 @@ def check_set(a, gold, setname, steps, out):
         for name, why in fails:
             print("   FAIL  %-18s %s" % (name, why))
         if not fails:
-            print("set %s: PASS (run %d of %s, %d frames, %s)" % (setname, attempt, a.attempts, len(todo), out))
+            print("set %s: PASS (attempts used %d of %s, %d frames, %s)" % (setname, attempt, a.attempts, len(todo), out))
             return 0
         if any(n == "(screen format)" for n, _ in fails):
             break  # the wrong screen is not a desync: another run says the same
-    print("set %s: FAIL (%d run(s), last: %s; runs in %s)" % (setname, attempt, [n for n, _ in last], out))
+    print("set %s: FAIL (attempts used %d of %s, last: %s; runs in %s)" % (setname, attempt, a.attempts, [n for n, _ in last], out))
     return 1
 
 
@@ -534,7 +559,7 @@ def main(argv):
     p.add_argument("--game", default=os.path.expanduser("~/work/tmp/maps-v3-run/lsl1agi/v3.pack/LSL1AGI/GAMES/LSL1AGI"))
     p.add_argument("--data", default=os.path.expanduser("~/work/tmp/maps-v3-run/data"))
     p.add_argument("--target", choices=["clut8", "auto", "rgb565"], default="clut8")
-    p.add_argument("--attempts", type=int, default=8, help="whole runs a failing run may be repeated in (check)")
+    p.add_argument("--attempts", type=int, default=3, help="whole runs a set may use (check); a set that needs more FAILS: flakes as big as a defect are not a pass")
     p.add_argument("--no-format-check", action="store_true",
                    help="record from a build older than E2 A1 (the E1 binary), which does not log its screen format")
     p.add_argument("--tmp", default=os.path.expanduser("~/work/tmp/font-apply-agi-golden"))

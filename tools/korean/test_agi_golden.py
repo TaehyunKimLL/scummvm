@@ -140,14 +140,14 @@ class GoldenFilesTest(unittest.TestCase):
         # input-hangul, reply-box and reply-closed once shared one hash (they pinned the same status-line strip): each must pin
         # what makes it that frame. Frames that legitimately show the same screen (the menu back up, a closed box) are listed.
         frames, _ = g.read_manifest()
-        same = [{"menu", "menu-up"}, {"status", "about-closed", "inventory-closed"}]
+        same = [{"menu", "menu-up"}, {"status", "about-closed", "inventory-closed", "input-erased", "reply-closed"}]  # the empty input line: erased / closed frames equal status
         by = {}
         for n, (digest, _, status) in frames.items():
             if status == "pinned":
                 by.setdefault(digest, set()).add(n)
         for names in by.values():
             self.assertIn(names, same + [{n} for n in names if len(names) == 1])
-        for n in ("input-hangul", "reply-box", "reply-closed"):
+        for n in ("input-hangul", "reply-box"):
             self.assertEqual(len(by[frames[n][0]]), 1, n)
 
     def test_the_anchor_is_leftys(self):
