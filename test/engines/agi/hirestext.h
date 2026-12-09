@@ -590,8 +590,25 @@ public:
 		ref.path = Common::Path("aa/NG16P.SVF");
 		TS_ASSERT_EQUALS(cache.probeBpp(ref), 2u);
 		TS_ASSERT_EQUALS(cache.getCount(), 0u);
+		// header only: the probe must not pull the glyph data of a 2 bpp face
+		TS_ASSERT(files.bytesRead > 0);
+		TS_ASSERT(files.bytesRead < sizeof(kSvfAaNG16P));
+		TS_WARN(Common::String::format("probeBpp read %u of %u bytes", (unsigned)files.bytesRead, (unsigned)sizeof(kSvfAaNG16P)).c_str());
 		ref.path = Common::Path("aa/NOPE.SVF");
 		TS_ASSERT_EQUALS(cache.probeBpp(ref), 0u);
+	}
+
+	// a CLUT8 run with the AA faces declared never touches them: the AA files are absent and the pick still succeeds without a note about them
+	void test_clut8RunNeverOpensDeclaredAaFaces() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText c8;
+		TS_ASSERT(c8.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetClut8), notes));
+		TS_ASSERT_EQUALS(c8.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(c8.getFaceCacheCount(), 1u);
+		for (uint i = 0; i < notes.size(); ++i)
+			TS_ASSERT(!notes[i].contains("NG16"));
 	}
 
 	// a failed rebuild in setScreenFormat() is a warning, and the old target and chain stay usable

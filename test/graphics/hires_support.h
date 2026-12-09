@@ -34,10 +34,24 @@
 
 namespace HiResTest {
 
+// A memory stream that adds the bytes it hands out to a counter (to prove a probe reads only a header).
+class CountingStream : public Common::MemoryReadStream {
+public:
+	CountingStream(const byte *data, uint32 size, uint32 *counter) : Common::MemoryReadStream(data, size), _counter(counter) {}
+	uint32 read(void *buf, uint32 n) override {
+		const uint32 got = Common::MemoryReadStream::read(buf, n);
+		*_counter += got;
+		return got;
+	}
+
+private:
+	uint32 *_counter;
+};
+
 // Files held in memory, by path ("game/ko/HIRESVF.MAP"); names matched ignoring case.
 class MemoryFiles : public Graphics::HiResFiles {
 public:
-	MemoryFiles() : opens(0) {
+	MemoryFiles() : opens(0), bytesRead(0) {
 		addBytes("data/fixture/MARKS.SVF", kSvfFixtureMarks, sizeof(kSvfFixtureMarks));
 		addBytes("data/fixture/JAMO.SVF", kSvfFixtureJamo, sizeof(kSvfFixtureJamo));
 	}
@@ -71,10 +85,11 @@ public:
 		if (it == _files.end())
 			return nullptr;
 		++opens;
-		return new Common::MemoryReadStream(it->_value.data, it->_value.size);
+		return new CountingStream(it->_value.data, it->_value.size, &bytesRead);
 	}
 
 	int opens;
+	uint32 bytesRead; // bytes handed out by every stream opened so far
 
 private:
 	struct Entry {
