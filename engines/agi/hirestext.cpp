@@ -198,8 +198,7 @@ bool AgiHiResText::buildSet(Common::Array<Common::String> &notes) {
 		notes.push_back("no face of the map could be opened");
 		return false;
 	}
-	// A face with coverage on AGI's CLUT8 screen is cut at coverage 128. On an RGB screen the text is still drawn from the same
-	// 1 bpp stencils until the coverage cells of phase A2 land: that is a note, not the CLUT8 warning (it is not a map mistake).
+	// A face with coverage on AGI's CLUT8 screen is cut at coverage 128 (one warning). On an RGB screen the coverage cells keep it.
 	bool aa = false;
 	for (uint c = 0; c < set->getChainCount() && !aa; ++c)
 		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !aa; ++f)
@@ -208,8 +207,6 @@ bool AgiHiResText::buildSet(Common::Array<Common::String> &notes) {
 		++_coverageWarnings;
 		warning("Hi-res text: an anti-aliased face on AGI's CLUT8 screen is cut at coverage 128; "
 		        "give the map a [font:clut8] section with a 1 bpp face");
-	} else if (aa && _target != Graphics::kHiResTargetClut8) {
-		notes.push_back("an anti-aliased face on AGI's RGB screen: the glyphs are still cut at coverage 128 (coverage cells not built yet)");
 	}
 	_set = set;
 	return true;

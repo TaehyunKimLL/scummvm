@@ -1,0 +1,25 @@
+# frame	sha256(pinned pixels)	pinned pixels (of 256000)	status (pinned | nondeterministic: why)
+status	4487300c7d4a3f3227daf6665479392c1c2e89931b70831c53f05a58e4c2eb25	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+menu	79c22430e724a7a7a62f9e2117ba99cf4da5b5df5921c46fc83c89c209a19ef6	43200	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+menu-down	f4bf602318fb34c0f170694513a8ae11521c88444c7b4592f8eeeff4a1fe357b	43200	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+menu-up	79c22430e724a7a7a62f9e2117ba99cf4da5b5df5921c46fc83c89c209a19ef6	43200	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+about	d262bd9c9e5a74801b5611d36587fcd0c19279587c1e54c75defc4fd523ce6f7	93152	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+about-closed	4487300c7d4a3f3227daf6665479392c1c2e89931b70831c53f05a58e4c2eb25	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+inventory	7a6fe89cc476bfa800a7ac82d348d42e3c9e022a9092a745062466988e394723	252928	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+inventory-closed	4487300c7d4a3f3227daf6665479392c1c2e89931b70831c53f05a58e4c2eb25	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+input-hangul	2b4e132fcf1244e5fccc20e421c2aab26d574c2bc6d3f1eddfeaf4f98549e379	29982	pinned
+input-erased	4487300c7d4a3f3227daf6665479392c1c2e89931b70831c53f05a58e4c2eb25	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+reply-box	374048302767421d96454db008187e9525c49e1f5075cb7a664816bfc97d7f53	32616	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+reply-closed	4487300c7d4a3f3227daf6665479392c1c2e89931b70831c53f05a58e4c2eb25	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
+thanks	-	0	nondeterministic: which intro scene the first Return interrupts depends on the same timeline
+title	-	0	nondeterministic: the intro's timeline depends on host load: logo, thank-you box and polygon scene change places run to run
+#input	data/NEODG16.SVF	d67720ed30c871a2d28a9b75b2ed9fa6d1cc75a3af672d8c4a7bce71f1e91eb7
+#input	game/VOL.0	f2daa356884bcab37275f0f054b4194edef2dcf79cb1844949458d263f728d03
+#input	game/VOL.1	280d55e1e1ea352176bbbcd4b27439920079fa2dc86081001a44a738d6fe6dbb
+#input	game/VOL.2	95f87b854aece8b769b56d669da5c982709b7f784f5b621e839a07e6854a95dd
+#input	game/ko/DIYGB16Q.SVF	c7a1c8adeb2f971f89de27255122b07709d19b6962d8722d87762511a62839a9
+#input	game/ko/SPOQ16AQ.SVF	a06a17c562f05006abd86bf0c7ac11205a61a86a3ae829116d3016a814588922
+#input	game/ko/agi-ko.dat	05c118218a2c13ec08b34e6fd7439c06e5246bfdfcd6307432dc3eb17e8c0d02
+#input	game/ko/agi-ko.str	0ea51bd3529f8826ba05b4ac439cdc5678975d85129ef310d3a4ee409f8b4aea
+#input	game/ko/hiresbit.map	93a0f53a557d90d346179dec6ff7734dc6ffb917b03cfccea3b005744d0d3f18
+#input	game/ko/hiresvf.map	43721922c5448d2a33749850ebbe9dfaa552017fc3053107520a3bb44035cfcc

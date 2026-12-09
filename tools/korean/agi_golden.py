@@ -11,6 +11,11 @@ Pins what a Korean LSL1 AGI run puts on the 640x400 screen, so that every later 
     python3 -I tools/korean/agi_golden.py check  --bin BUILD/scummvm --target rgb565
                                                   # an RGB screen: run.log must say RGB565 and a 500 KB back buffer, and every
                                                   # pinned pixel must EQUAL the CLUT8 golden expanded to RGB565 (nothing reduced)
+    python3 -I tools/korean/agi_golden.py record|check --aa --bin BUILD/scummvm --game NEW_PACK/GAMES/LSL1AGI --data EXTRA
+                                                  # the AA map (T18 pack: [font:rgb] chain of 2 bpp faces): goldens recorded NATIVELY on
+                                                  # rgb565 (testdata/agi-golden-aa), compared exactly; --game/--data = that pack
+    python3 -I tools/korean/agi_golden.py gallery --bin ... --target rgb555 --out DIR
+                                                  # one run per set on any target, frames kept for looking at (nothing compared)
     python3 -I tools/korean/test_agi_golden.py                         # the comparison code and the goldens' consistency
 
 The run is native (Xvfb, SDL surface, scale 1, ScummVM's own Alt+S screenshot, which writes the screen exactly), driven by
@@ -49,6 +54,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN_DIR = os.path.join(HERE, "testdata", "agi-golden")
 MANIFEST = os.path.join(GOLDEN_DIR, "MANIFEST.tsv")
+AA_GOLDEN_DIR = os.path.join(HERE, "testdata", "agi-golden-aa")  # --aa: goldens of the AA map, recorded natively on rgb565
 W, H = 640, 400
 
 # The 16 EGA entries AGI's palette holds (engines/agi/graphics.cpp PALETTE_EGA, 6 bit entries scaled to 8 bit).
@@ -86,7 +92,7 @@ TYPING = [
     ("input-erased", ["BackSpace", "sleep:0.5"] * 8, 4, [TOP, BOTTOM]),   # the whole line (however the composer counts jamo): empty
     # the reply box over the picture (the text of the answer is the game's, and here the same every run): the box and the rows
     # outside the picture are pinned, not the picture around it (the cat wanders there)
-    ("reply-box", ["type:dufthl ", "sleep:2", "Return"], 4, [TOP, (192, 150, 330, 212), BOTTOM]),   # the box's left part ("그게 뭔데:"): what is echoed after it, and so the box's width, varies with the composer
+    ("reply-box", ["type:dufthl ", "sleep:2", "Return"], 4, [TOP, (192, 168, 330, 204), BOTTOM]),   # the box (rows 168-204: above them the neon sign changes phase) 's left part ("그게 뭔데:"): what is echoed after it, and so the box's width, varies with the composer
     ("reply-closed", ["Return"], 3, [TOP, BOTTOM]),
 ]
 STEPS = SCREENS + TYPING
@@ -192,14 +198,19 @@ def diff_stats(a, b, mask):
     return n, ((x0, y0, x1, y1) if n else None)
 
 
-def compare_frame(golden_rgb, actual_rgb, target, mask):
+RGB_TARGETS = ("rgb565", "rgb555", "rgb888")
+
+
+def compare_frame(golden_rgb, actual_rgb, target, mask, exact=False):
     """None when the frame matches on the pinned pixels, else a one-line reason. clut8 and auto (the native default, a CLUT8
     screen): byte-identical RGB. rgb565: the actual frame, as it is, equals the golden expanded to RGB565 (the golden is the
     CLUT8 frame, whose colours are EGA entries; an RGB screen of the same indices must show exactly their 565 colours)."""
-    if target == "rgb565":
+    if exact:
+        pass  # a golden recorded natively on this target (the AA map): byte-identical, nothing expanded
+    elif target == "rgb565":
         golden_rgb = expand_565(golden_rgb)
     elif target not in ("clut8", "auto"):
-        raise ValueError("target %s" % target)
+        raise ValueError("target %s: only rgb565 compares against the CLUT8 golden, others need --exact goldens" % target)
     n, box = diff_stats(golden_rgb, actual_rgb, mask)
     return None if not n else "%d pinned pixels differ, box %s" % (n, box)
 
@@ -221,6 +232,10 @@ def check_format_line(log_path, target):
     rest = line[line.index(FORMAT_LINE) + len(FORMAT_LINE):]
     if target == "rgb565":
         ok = rest.startswith("RGB565") and "for render target rgb565" in rest and rest.endswith("RGB back buffer 500 KB")
+    elif target in RGB_TARGETS:
+        # SDL names the 15-bit format ARGB1555; an rgb888 request on a backend that offers no 888 screen runs as the format it got
+        names = {"rgb555": ("RGB555", "ARGB1555"), "rgb888": ("RGB888", "ARGB8888", "XRGB8888")}.get(target, (target.upper(),))
+        ok = rest.upper().startswith(names) and ("for render target %s" % target) in rest and not rest.endswith("RGB back buffer 0 KB")
     else:
         ok = rest.startswith("CLUT8 ") and "for render target clut8" in rest and rest.endswith("RGB back buffer 0 KB")
     return None if ok else "run.log screen format is not the one %s needs: %s" % (target, line)
@@ -236,11 +251,11 @@ def read_mask(path):
     return bytes(1 if v else 0 for v in Image.open(path).convert("L").tobytes())
 
 
-def read_manifest(path=MANIFEST):
+def read_manifest(path=None):
     """{frame: (sha256 of the pinned pixels, pinned pixel count, status)} and {input file: sha256}. status is "pinned" or
     "nondeterministic: <why>" (such a frame is not compared)."""
     frames, inputs = {}, {}
-    with open(path, encoding="utf-8") as f:
+    with open(path or MANIFEST, encoding="utf-8") as f:
         for line in f:
             line = line.rstrip("\n")
             if line.startswith("#input\t"):
@@ -452,10 +467,10 @@ def cmd_record(a):
     for setname, steps in SETS:
         for i in range(RECORD_RUNS):
             d = os.path.join(out, "%s%d" % (setname, i))
-            frames = run_frames(a.bin, a.game, a.data, d, "clut8", steps)
+            frames = run_frames(a.bin, a.game, a.data, d, a.target if a.aa else "clut8", steps)
             for name, rgb in frames.items():
                 runs.setdefault(name, []).append(rgb)
-            why = None if a.no_format_check else check_format_line(os.path.join(d, "run.log"), "clut8")
+            why = None if a.no_format_check else check_format_line(os.path.join(d, "run.log"), a.target if a.aa else "clut8")
             if why:
                 print("FAIL: " + why)
                 return 1
@@ -485,6 +500,26 @@ def cmd_record(a):
     if short:
         print("NOTE: marked nondeterministic in MANIFEST.tsv, not compared: %s" % short)
     return 0
+
+
+def cmd_gallery(a):
+    """One run of every set on --target: the frames (and run.log) are kept in --out for looking at, nothing is compared."""
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    rc = 0
+    for setname, steps in SETS:
+        d = os.path.join(out, "%s-%s" % (a.target, setname))
+        shutil.rmtree(d, ignore_errors=True)
+        try:
+            frames = run_frames(a.bin, a.game, a.data, d, a.target, steps)
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            print("%s %s: no frame set (%s)" % (a.target, setname, e))
+            rc = 1
+            continue
+        for name, rgb in frames.items():
+            write_png_rgb(os.path.join(out, "%s-%s.png" % (a.target, name)), rgb)
+        print("%s %s: %d frames; format: %s" % (a.target, setname, len(frames), check_format_line(os.path.join(d, "run.log"), a.target) or "ok"))
+    return rc
 
 
 def cmd_check(a):
@@ -533,7 +568,7 @@ def check_set(a, gold, setname, steps, out):
         for name in todo:
             mask = read_mask(os.path.join(GOLDEN_DIR, name + ".mask.png"))
             g = read_png_rgb(os.path.join(GOLDEN_DIR, name + ".png"))
-            why = compare_frame(g, frames[name], a.target, mask)
+            why = compare_frame(g, frames[name], a.target, mask, exact=a.aa)
             if sum(mask) != gold[name][1] or sha(masked(g, mask)) != gold[name][0]:
                 why = "the golden itself does not match MANIFEST.tsv (%s)" % (why or "pixels equal")
             if why:
@@ -554,17 +589,29 @@ def check_set(a, gold, setname, steps, out):
 
 def main(argv):
     p = argparse.ArgumentParser()
-    p.add_argument("mode", choices=["record", "check"])
+    p.add_argument("mode", choices=["record", "check", "gallery"])
     p.add_argument("--bin", default=os.path.expanduser("~/work/tmp/font-apply-engine-build/scummvm"))
     p.add_argument("--game", default=os.path.expanduser("~/work/tmp/maps-v3-run/lsl1agi/v3.pack/LSL1AGI/GAMES/LSL1AGI"))
     p.add_argument("--data", default=os.path.expanduser("~/work/tmp/maps-v3-run/data"))
-    p.add_argument("--target", choices=["clut8", "auto", "rgb565"], default="clut8")
+    p.add_argument("--target", choices=["clut8", "auto", "rgb565", "rgb555", "rgb888"], default="clut8")
     p.add_argument("--attempts", type=int, default=3, help="whole runs a set may use (check); a set that needs more FAILS: flakes as big as a defect are not a pass")
     p.add_argument("--no-format-check", action="store_true",
                    help="record from a build older than E2 A1 (the E1 binary), which does not log its screen format")
+    p.add_argument("--out", default=os.path.expanduser("~/work/tmp/font-apply-verify/agirgb"), help="gallery mode: where the frames go")
     p.add_argument("--tmp", default=os.path.expanduser("~/work/tmp/font-apply-agi-golden"))
+    p.add_argument("--aa", action="store_true",
+                   help="the AA map: goldens in testdata/agi-golden-aa recorded natively on --target (default for this mode rgb565) "
+                        "and compared exactly; --game/--data must be the pack with the [font:rgb] chain")
     a = p.parse_args(argv)
+    if a.aa:
+        global GOLDEN_DIR, MANIFEST
+        GOLDEN_DIR = AA_GOLDEN_DIR
+        MANIFEST = os.path.join(GOLDEN_DIR, "MANIFEST.tsv")
+        if a.target in ("clut8", "auto"):
+            a.target = "rgb565"
     os.makedirs(a.tmp, exist_ok=True)
+    if a.mode == "gallery":
+        return cmd_gallery(a)
     return cmd_record(a) if a.mode == "record" else cmd_check(a)
 
 

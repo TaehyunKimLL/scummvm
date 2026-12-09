@@ -166,5 +166,42 @@ class GoldenFilesTest(unittest.TestCase):
             self.assertTrue(colors <= ega, "%s has non-EGA colours %s" % (name, sorted(colors - ega)))
 
 
+@unittest.skipUnless(os.path.exists(os.path.join(g.AA_GOLDEN_DIR, "MANIFEST.tsv")), "no AA goldens recorded yet")
+class AaGoldenFilesTest(unittest.TestCase):
+    """The goldens of the AA map (recorded natively on rgb565, compared exactly)."""
+
+    def test_aa_goldens_agree_with_the_manifest(self):
+        frames, inputs = g.read_manifest(os.path.join(g.AA_GOLDEN_DIR, "MANIFEST.tsv"))
+        self.assertEqual(sorted(frames), sorted([n for n, _, _, _ in g.STEPS] + list(g.NONDETERMINISTIC)))
+        self.assertTrue(any("SPOQ16AQ" in k.upper() for k in inputs), "the AA pack's face is not among the hashed inputs")
+        for name, (digest, count, status) in frames.items():
+            if name in g.NONDETERMINISTIC:
+                continue
+            mask = g.read_mask(os.path.join(g.AA_GOLDEN_DIR, name + ".mask.png"))
+            rgb = g.read_png_rgb(os.path.join(g.AA_GOLDEN_DIR, name + ".png"))
+            self.assertEqual(status, "pinned", name)
+            self.assertEqual(sum(mask), count, name)
+            self.assertEqual(g.sha(g.masked(rgb, mask)), digest, name)
+
+    def test_aa_status_line_is_not_the_1bpp_one(self):
+        # the point of the AA goldens: the status row is drawn from coverage (the 1 bpp chain gives the CLUT8 golden's row)
+        aa = g.read_png_rgb(os.path.join(g.AA_GOLDEN_DIR, "status.png"))[:640 * 16 * 3]
+        one = g.expand_565(g.read_png_rgb(os.path.join(g.GOLDEN_DIR, "status.png"))[:640 * 16 * 3])
+        self.assertNotEqual(aa, one)
+        diff = sum(1 for i in range(0, len(aa), 3) if aa[i:i + 3] != one[i:i + 3])
+        self.assertGreater(diff, 200, "only %d pixels of the status row differ from the 1 bpp golden" % diff)
+
+    def test_format_line_names_for_the_other_rgb_targets(self):
+        import tempfile
+        for target, fmt in (("rgb555", "ARGB1555@2"), ("rgb565", "RGB565@2")):
+            with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+                f.write("Hi-res text: AGI screen format %s for render target %s, RGB back buffer 500 KB\n" % (fmt, target))
+            try:
+                self.assertIsNone(g.check_format_line(f.name, target), target)
+                self.assertIsNotNone(g.check_format_line(f.name, "clut8"))
+            finally:
+                os.unlink(f.name)
+
+
 if __name__ == "__main__":
     unittest.main()
