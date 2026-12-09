@@ -495,21 +495,128 @@ public:
 		                 Graphics::TextCompose::blendPixel(f, bg, pal[200 * 3], pal[200 * 3 + 1], pal[200 * 3 + 2], cov[2 * 16 + 3]));
 	}
 
-	// the cell store is lazy: nothing is paid until a glyph is stored (RGB-only memory, 256 bytes a cell)
-	void test_cellStoreMemoryIsPerStoredCell() {
+	// the cell pool is one allocation made at create() (no malloc per glyph); its size does not depend on how many cells are used
+	void test_cellPoolIsFixedAndExplicit() {
 		byte cov[256];
 		coverageOf(cov, 2);
 		Agi::RgbPresenter p;
 		TS_ASSERT(p.create(640, 400, formats(0)));
-		const uint32 empty = p.cellBytes();
-		TS_ASSERT(empty < 8 * 1024); // the grid of pointers only
+		const uint32 bytes = p.cellBytes();
+		TS_ASSERT(bytes >= 1000u * 256u && bytes <= 1000u * 300u + 16u * 1024u); // 1000 cells (a full 40x25 text screen) and the grid
 		for (int i = 0; i < 40; ++i)
 			TS_ASSERT(p.storeCell(i * 16, 0, cov, 1, 2));
-		TS_ASSERT(p.cellBytes() >= empty + 40 * 256);
-		TS_ASSERT(p.cellBytes() <= empty + 40 * 300);
+		TS_ASSERT_EQUALS(p.cellBytes(), bytes);
 		p.invalidateAll();
 		TS_ASSERT_EQUALS(p.cellCount(), 0u);
-		TS_ASSERT_EQUALS(p.cellBytes(), empty); // dropped cells are freed (a full text screen is 1000 of them)
+		TS_ASSERT_EQUALS(p.cellBytes(), bytes);
+		// a smaller pool: when it is used up the glyph is not kept (the stencil shows) and the miss is counted; a freed cell is reused
+		Agi::RgbPresenter q;
+		TS_ASSERT(q.create(W, H, formats(0), 3));
+		TS_ASSERT(q.storeCell(0, 0, cov, 1, 2));
+		TS_ASSERT(q.storeCell(16, 0, cov, 1, 2));
+		TS_ASSERT(q.storeCell(32, 0, cov, 1, 2));
+		TS_ASSERT(!q.storeCell(48, 0, cov, 1, 2));
+		TS_ASSERT_EQUALS(q.cellPoolMisses(), 1u);
+		TS_ASSERT(q.storeCell(0, 0, cov, 3, 4)); // replacing needs no new cell
+		TS_ASSERT_EQUALS(q.cellPoolMisses(), 1u);
+		q.invalidate(16, 0, 1, 1);
+		TS_ASSERT(q.storeCell(48, 0, cov, 1, 2));
+		TS_ASSERT_EQUALS(q.cellCount(), 3u);
+	}
+
+	// the compose table is a member made at create() for the 2 byte formats (no allocation per present)
+	void test_composeTableIsAMember() {
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		TS_ASSERT(p.buffer().hasBlendTable());
+		TS_ASSERT(p.create(W, H, formats(1)));
+		TS_ASSERT(p.buffer().hasBlendTable());
+		TS_ASSERT(p.create(W, H, formats(2)));
+		TS_ASSERT(!p.buffer().hasBlendTable()); // 32 bit blends without a table
+	}
+
+	// a glyph drawn with coverage is stored; one drawn without (AGI's own font: Latin, a space) drops the cell under it, with no clear first
+	void test_glyphDrawnStoresOrInvalidates() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		Recorder r;
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.glyphDrawn(16, 16, 16, 16, cov, 200, 50));
+		TS_ASSERT_EQUALS(p.cellCount(), 1u);
+		p.present(frame, W, 16, 16, 16, 16, r);
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 20, 20), expectedBlend(pal, 200, 50, cov[4 * 16 + 4]));
+		// the Latin letter (or space) of AGI's own font: the display holds its pixels, the old Hangul cell must go
+		TS_ASSERT(!p.glyphDrawn(16, 16, 16, 16, nullptr, 0, 0));
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		p.present(frame, W, 16, 16, 16, 16, r);
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 20, 20), colorOf(pal, frame[20 * W + 20]));
+		// an AGI font cell of another size or place drops every cell it touches (8x8 on the grid: that cell only)
+		TS_ASSERT(p.glyphDrawn(0, 0, 16, 16, cov, 1, 2));
+		TS_ASSERT(p.glyphDrawn(16, 0, 16, 16, cov, 1, 2));
+		TS_ASSERT(!p.glyphDrawn(8, 0, 16, 16, nullptr, 0, 0));
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		// a Hangul glyph over a Latin cell replaces nothing stale
+		TS_ASSERT(p.glyphDrawn(16, 0, 16, 16, cov, 1, 2));
+		TS_ASSERT(p.glyphDrawn(16, 0, 16, 16, cov, 3, 4));
+		TS_ASSERT_EQUALS(p.cellCount(), 1u);
+	}
+
+	// putPixelOnDisplay (the IIgs SystemUI button text): the pixels written drop the cell they are in
+	void test_pixelsWrittenDropTheirCell() {
+		byte cov[256];
+		coverageOf(cov, 1);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		TS_ASSERT(p.storeCell(16, 16, cov, 1, 2));
+		TS_ASSERT(p.storeCell(32, 16, cov, 1, 2));
+		p.pixelWritten(15, 31, true);   // a 2x2 upscaled pixel at the corner: (15..16, 31..32) touches the cell at (16,16)'s edge pixel (16,31)
+		TS_ASSERT_EQUALS(p.cellCount(), 1u);
+		p.pixelWritten(32, 20, false);  // a 1x1 pixel
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		TS_ASSERT(p.storeCell(16, 16, cov, 1, 2));
+		p.pixelWritten(14, 31, false);  // outside the cell: it stays
+		TS_ASSERT_EQUALS(p.cellCount(), 1u);
+	}
+
+	// F6: one pixel of overlap drops the WHOLE cell: the rest of that glyph shows the 1 bpp stencil of the display (not stale, but
+	// hard-edged next to anti-aliased neighbours). Pinned so a change to per-pixel invalidation is a decision, not an accident.
+	void test_onePixelOverlapDropsTheWholeCell() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		Recorder r;
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.storeCell(16, 16, cov, 200, 50));
+		p.invalidate(31, 31, 1, 1);
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		p.present(frame, W, 16, 16, 16, 16, r);
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 17, 17), colorOf(pal, frame[17 * W + 17])); // the far corner of the cell shows the display
+	}
+
+	// RGB555 cells blend in 5 bits a channel
+	void test_cellsOn555Screen() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		const Graphics::PixelFormat f = formats(1);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, f));
+		Recorder r;
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.storeCell(0, 0, cov, 200, 50));
+		p.present(frame, W, 0, 0, W, H, r);
+		const uint32 bg = f.RGBToColor(pal[50 * 3], pal[50 * 3 + 1], pal[50 * 3 + 2]);
+		for (int i = 0; i < 256; i += 5)
+			TS_ASSERT_EQUALS(pixelAt(p.buffer(), i % 16, i / 16),
+			                 Graphics::TextCompose::blendPixel(f, bg, pal[200 * 3], pal[200 * 3 + 1], pal[200 * 3 + 2], cov[i]));
 	}
 
 	// invert (XOR) swaps fg and bg = coverage 255 - c; the greyed menu forces the pattern pixels to the text colour; the stencil is c' >= 128
@@ -532,13 +639,18 @@ public:
 				}
 			}
 		}
-		// both: XOR first, then OR (the order the stencil path has)
-		Agi::CoverageCells::effective(cov, 0xFF, 0x55, eff);
-		TS_ASSERT_EQUALS(eff[0], (byte)(0x80 & 0x55 /* column 0 */ ? 255 : 255 - cov[0]));
+		// both: XOR first, then OR. A forced pixel (row 0, column 0 under 0x80 & 0xAA) is 255 whatever the invert did, an unforced one is inverted
+		Agi::CoverageCells::effective(cov, 0xFF, 0xAA, eff);
+		for (int i = 0; i < 16; ++i) {
+			const bool forced = (0xAA & (0x80 >> ((i >> 1) & 7))) != 0;
+			TS_ASSERT_EQUALS(eff[i], forced ? 255 : (byte)(255 - cov[i]));
+		}
+		TS_ASSERT_EQUALS(eff[0], 255);
+		TS_ASSERT_EQUALS(eff[2], (byte)(255 - cov[2]));
 	}
 
-	// the stencil written into the CLUT8 display is the old rule: on = (coverage >= 128), inverted, or forced by the grey pattern
-	void test_stencilFromEffectiveCoverageIsTheOldRule() {
+	// the stencil rule is ONE function, the one drawCoverageOnDisplay() paints with: on = (effective coverage >= 128) for every transform
+	void test_stencilPixelAgreesWithTheEffectiveCoverage() {
 		byte cov[256], eff[256];
 		coverageOf(cov, 2);
 		const byte xors[2] = { 0, 0xFF };
@@ -547,15 +659,12 @@ public:
 			for (int oi = 0; oi < 3; ++oi) {
 				Agi::CoverageCells::effective(cov, xors[xi], ors[oi], eff);
 				for (int cy = 0; cy < 16; ++cy) {
-					const byte orPattern = ors[oi] ? (((cy >> 1) & 1) ? (byte)(ors[oi] ^ 0xFF) : ors[oi]) : 0;
-					for (int cx = 0; cx < 16; ++cx) {
-						bool on = cov[cy * 16 + cx] >= 128;
-						if (xors[xi])
-							on = !on;
-						if (orPattern & (0x80 >> ((cx >> 1) & 7)))
-							on = true;
-						TS_ASSERT_EQUALS(eff[cy * 16 + cx] >= 128, on);
-					}
+					uint16 row = 0;
+					for (int cx = 0; cx < 16; ++cx)
+						if (cov[cy * 16 + cx] >= 128)
+							row |= (uint16)(0x8000 >> cx);
+					for (int cx = 0; cx < 16; ++cx)
+						TS_ASSERT_EQUALS(Agi::CoverageCells::stencilPixel(row, cx, cy, xors[xi], ors[oi]), eff[cy * 16 + cx] >= 128);
 				}
 			}
 	}

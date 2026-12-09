@@ -27,7 +27,7 @@
 
 namespace Agi {
 
-RgbBackBuffer::RgbBackBuffer() : _data(nullptr), _w(0), _h(0), _pitch(0) {
+RgbBackBuffer::RgbBackBuffer() : _data(nullptr), _w(0), _h(0), _pitch(0), _blend(nullptr) {
 }
 
 RgbBackBuffer::~RgbBackBuffer() {
@@ -45,10 +45,14 @@ bool RgbBackBuffer::create(int width, int height, const Graphics::PixelFormat &f
 	_h = height;
 	_pitch = width * format.bytesPerPixel;
 	_format = format;
+	if (Graphics::TextCompose::Blend16::supports(format))
+		_blend = new Graphics::TextCompose::Blend16(format); // (a failure leaves null: convertSpan() then makes a table per call)
 	return true;
 }
 
 void RgbBackBuffer::free() {
+	delete _blend;
+	_blend = nullptr;
 	::free(_data);
 	_data = nullptr;
 	_w = _h = _pitch = 0;
@@ -74,10 +78,6 @@ void RgbBackBuffer::composeCells(const CoverageCells &cells, int x, int y, int w
 	if (x1 <= x0 || y1 <= y0)
 		return;
 	const int k = CoverageCells::kCell;
-	// one table across the cells: the blended value of every channel for a text colour and coverage is made once (2 byte formats)
-	Graphics::TextCompose::Blend16 *table = nullptr;
-	if (Graphics::TextCompose::Blend16::supports(_format))
-		table = new Graphics::TextCompose::Blend16(_format);
 	for (int cy = y0 / k; cy <= (y1 - 1) / k; ++cy) {
 		for (int cx = x0 / k; cx <= (x1 - 1) / k; ++cx) {
 			const CoverageCells::Cell *cell = cells.cellAt(cx, cy);
@@ -91,41 +91,67 @@ void RgbBackBuffer::composeCells(const CoverageCells &cells, int x, int y, int w
 			for (int row = MAX(y0, cy * k); row < MIN(y1, cy * k + k); ++row)
 				Graphics::TextCompose::convertSpan(_data + row * _pitch + px0 * _format.bytesPerPixel, _format, background, text,
 				                                   cell->cov + (row - cy * k) * k + (px0 - cx * k), n, paletteRGB,
-				                                   Graphics::TextCompose::kBlend, table);
+				                                   Graphics::TextCompose::kBlend, _blend);
 		}
 	}
-	delete table;
 }
 
-CoverageCells::CoverageCells() : _grid(nullptr), _w(0), _h(0), _cols(0), _rows(0), _count(0) {
+CoverageCells::CoverageCells() : _grid(nullptr), _pool(nullptr), _free(nullptr), _poolSize(0), _freeTop(0), _misses(0), _w(0), _h(0),
+	_cols(0), _rows(0), _count(0) {
 }
 
 CoverageCells::~CoverageCells() {
 	free();
 }
 
-bool CoverageCells::create(int width, int height) {
+bool CoverageCells::create(int width, int height, uint poolCells) {
 	free();
 	if (width <= 0 || height <= 0)
 		return false;
-	_cols = (width + kCell - 1) / kCell;
-	_rows = (height + kCell - 1) / kCell;
-	_grid = (Cell **)calloc((size_t)_cols * (size_t)_rows, sizeof(Cell *));
-	if (!_grid) {
-		_cols = _rows = 0;
+	const int cols = (width + kCell - 1) / kCell, rows = (height + kCell - 1) / kCell;
+	const uint pool = poolCells ? poolCells : (uint)(cols * rows);
+	_grid = (Cell **)calloc((size_t)cols * (size_t)rows, sizeof(Cell *));
+	_pool = (Cell *)malloc((size_t)pool * sizeof(Cell));
+	_free = (uint *)malloc((size_t)pool * sizeof(uint));
+	if (!_grid || !_pool || !_free) {
+		::free(_grid);
+		::free(_pool);
+		::free(_free);
+		_grid = nullptr;
+		_pool = nullptr;
+		_free = nullptr;
 		return false;
 	}
+	_cols = cols;
+	_rows = rows;
 	_w = width;
 	_h = height;
+	_poolSize = pool;
+	_freeTop = pool;
+	for (uint i = 0; i < pool; ++i)
+		_free[i] = pool - 1 - i;
+	_misses = 0;
 	return true;
 }
 
 void CoverageCells::free() {
-	invalidateAll();
 	::free(_grid);
+	::free(_pool);
+	::free(_free);
 	_grid = nullptr;
+	_pool = nullptr;
+	_free = nullptr;
 	_w = _h = _cols = _rows = 0;
+	_poolSize = _freeTop = _misses = 0;
 	_count = 0;
+}
+
+CoverageCells::Cell *CoverageCells::takeCell() {
+	if (!_freeTop) {
+		++_misses;
+		return nullptr;
+	}
+	return &_pool[_free[--_freeTop]];
 }
 
 bool CoverageCells::store(int x, int y, const byte *cov, byte fg, byte bg) {
@@ -137,9 +163,9 @@ bool CoverageCells::store(int x, int y, const byte *cov, byte fg, byte bg) {
 	}
 	Cell *&slot = _grid[(y / kCell) * _cols + x / kCell];
 	if (!slot) {
-		slot = (Cell *)malloc(sizeof(Cell));
+		slot = takeCell();
 		if (!slot)
-			return false;
+			return false; // pool used up: the stencil shows
 		++_count;
 	}
 	memcpy(slot->cov, cov, sizeof(slot->cov));
@@ -159,7 +185,7 @@ void CoverageCells::invalidate(int x, int y, int w, int h) {
 		for (int cx = x0 / kCell; cx <= (x1 - 1) / kCell; ++cx) {
 			Cell *&slot = _grid[cy * _cols + cx];
 			if (slot) {
-				::free(slot);
+				_free[_freeTop++] = (uint)(slot - _pool);
 				slot = nullptr;
 				--_count;
 			}
@@ -169,15 +195,26 @@ void CoverageCells::invalidate(int x, int y, int w, int h) {
 void CoverageCells::invalidateAll() {
 	if (!_grid || !_count)
 		return;
-	for (int i = 0; i < _cols * _rows; ++i) {
-		::free(_grid[i]);
-		_grid[i] = nullptr;
-	}
+	for (int i = 0; i < _cols * _rows; ++i)
+		if (_grid[i]) {
+			_free[_freeTop++] = (uint)(_grid[i] - _pool);
+			_grid[i] = nullptr;
+		}
 	_count = 0;
 }
 
 const CoverageCells::Cell *CoverageCells::cellAt(int cx, int cy) const {
 	return (_grid && cx >= 0 && cy >= 0 && cx < _cols && cy < _rows) ? _grid[cy * _cols + cx] : nullptr;
+}
+
+bool CoverageCells::stencilPixel(uint16 row, int cx, int cy, byte transformXOR, byte transformOR) {
+	const byte orPattern = transformOR ? (((cy >> 1) & 1) ? (byte)(transformOR ^ 0xFF) : transformOR) : 0;
+	bool on = (row & (0x8000 >> cx)) != 0;
+	if (transformXOR)
+		on = !on;
+	if (orPattern & (0x80 >> ((cx >> 1) & 7)))
+		on = true;
+	return on;
 }
 
 void CoverageCells::effective(const byte *cov, byte transformXOR, byte transformOR, byte *out) {

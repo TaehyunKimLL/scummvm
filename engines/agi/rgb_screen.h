@@ -27,6 +27,7 @@
 #include "common/scummsys.h"
 #include "graphics/pixelformat.h"
 #include "graphics/hires_text/hires_options.h"
+#include "graphics/hires_text/text_compose.h"
 
 namespace Agi {
 
@@ -59,6 +60,9 @@ public:
 	 */
 	void composeCells(const class CoverageCells &cells, int x, int y, int w, int h, const byte *paletteRGB);
 
+	/** Whether the compose table was made (2 byte formats). */
+	bool hasBlendTable() const { return _blend != nullptr; }
+
 	const byte *data() const { return _data; }
 	/** The first byte of pixel (x, y), the pointer copyRectToScreen() takes with pitch(). */
 	const byte *pixelPtr(int x, int y) const { return _data + y * _pitch + x * _format.bytesPerPixel; }
@@ -72,6 +76,7 @@ private:
 	byte *_data;
 	int _w, _h, _pitch;
 	Graphics::PixelFormat _format;
+	Graphics::TextCompose::Blend16 *_blend; ///< made at create() for the 2 byte formats: the compose reuses it, nothing is allocated per present
 };
 
 /**
@@ -83,8 +88,10 @@ private:
  *
  * A3: anything else that writes display pixels of a cell must call invalidate() (GfxMgr's writers do), which drops the cell; the
  * display's own pixels then show. A glyph at a position off the grid (a SystemUI string) is not kept: its stencil shows.
- * Cells are allocated one by one (256 + 2 bytes) so a text screen pays for what it shows: 1000 cells (a full 40x25 text screen) are
- * ~252 KB, the cell grid itself 4 KB (8 KB on a 64 bit host).
+ * The cells come from ONE pool allocated at create() (default: one per grid position, 1000 for the 40x25 text screen, ~252 KB,
+ * the grid 4 KB, 8 KB on a 64 bit host): no malloc or free per glyph (DOS: no allocation under cli, no heap fragmentation), a
+ * deterministic cost, and an explicit failure: create() returns false when the pool cannot be had, and a store with the pool used
+ * up returns false (the stencil shows) and is counted (poolMisses()). A smaller pool is an option for a smaller budget.
  */
 class CoverageCells : Common::NonCopyable {
 public:
@@ -97,8 +104,11 @@ public:
 	CoverageCells();
 	~CoverageCells();
 
-	/** A grid for a @p width x @p height display (rounded up to whole cells); false when it cannot be allocated. */
-	bool create(int width, int height);
+	/**
+	 * A grid for a @p width x @p height display (rounded up to whole cells) and a pool of @p poolCells cells (0: one per grid
+	 * position); false when either cannot be allocated.
+	 */
+	bool create(int width, int height, uint poolCells = 0);
 	void free();
 	bool isActive() const { return _grid != nullptr; }
 
@@ -114,10 +124,12 @@ public:
 	/** The cell with its origin at grid position (@p cx, @p cy), null when none is valid. */
 	const Cell *cellAt(int cx, int cy) const;
 	uint count() const { return _count; }
+	/** How many stores found the pool used up (the glyph then shows its stencil). */
+	uint poolMisses() const { return _misses; }
 	int cols() const { return _cols; }
 	int rows() const { return _rows; }
 	/** The bytes held: the grid and the cells in it. */
-	uint32 byteSize() const { return _grid ? (uint32)(_cols * _rows * sizeof(Cell *)) + _count * (uint32)sizeof(Cell) : 0; }
+	uint32 byteSize() const { return _grid ? (uint32)(_cols * _rows * sizeof(Cell *)) + _poolSize * (uint32)(sizeof(Cell) + sizeof(uint)) : 0; }
 
 	/**
 	 * The effective coverage of a stencil draw: @p cov with invert (@p transformXOR nonzero: 255 - c) and the greyed look
@@ -125,9 +137,19 @@ public:
 	 * AGI's stencil path. @p out may be @p cov.
 	 */
 	static void effective(const byte *cov, byte transformXOR, byte transformOR, byte *out);
+	/**
+	 * Whether the 1 bpp stencil of AGI's draw has the text colour at (@p cx, @p cy) of the cell: the glyph's cut @p row (bit 15 the
+	 * leftmost pixel), inverted by @p transformXOR, forced by the greyed pattern @p transformOR. The one rule GfxMgr paints the CLUT8
+	 * display with (so effective() >= 128 and the stencil cannot drift apart: a test compares them).
+	 */
+	static bool stencilPixel(uint16 row, int cx, int cy, byte transformXOR, byte transformOR);
 
 private:
+	Cell *takeCell();
 	Cell **_grid;
+	Cell *_pool;
+	uint *_free;       ///< indices of the pool's free cells (a stack)
+	uint _poolSize, _freeTop, _misses;
 	int _w, _h, _cols, _rows;
 	uint _count;
 };
@@ -154,10 +176,11 @@ public:
 	static bool formatRequest(Graphics::HiResRenderTarget target, const Common::List<Graphics::PixelFormat> &supported,
 	                          Common::List<Graphics::PixelFormat> &out);
 
-	bool create(int width, int height, const Graphics::PixelFormat &format) {
+	/** @p poolCells: CoverageCells::create()'s pool size (0: one cell per grid position). False when the buffer or the pool cannot be had. */
+	bool create(int width, int height, const Graphics::PixelFormat &format, uint poolCells = 0) {
 		_palette = nullptr;
 		_cells.free();
-		return _buffer.create(width, height, format) && _cells.create(width, height);
+		return _buffer.create(width, height, format) && _cells.create(width, height, poolCells);
 	}
 	void free() { _buffer.free(); _cells.free(); _palette = nullptr; }
 	bool isActive() const { return _buffer.isActive(); }
@@ -166,9 +189,23 @@ public:
 	uint32 byteSize() const { return _buffer.byteSize(); }
 	uint32 cellBytes() const { return _cells.byteSize(); }
 	uint cellCount() const { return _cells.count(); }
+	uint cellPoolMisses() const { return _cells.poolMisses(); }
 
 	/** CoverageCells::store(): a glyph's cell (effective coverage, text and background index); false: the stencil shows. */
 	bool storeCell(int x, int y, const byte *coverage, byte fg, byte bg) { return _cells.store(x, y, coverage, fg, bg); }
+	/**
+	 * A glyph was drawn into the 16x16 (@p w x @p h) cell at display (x, y). With the effective @p coverage it is kept (storeCell());
+	 * without (AGI's own font: Latin, a space, a code point no face has) the display holds its pixels and the cells under it are
+	 * dropped, with no clear needed first. Returns whether a cell is kept.
+	 */
+	bool glyphDrawn(int x, int y, int w, int h, const byte *coverage, byte fg, byte bg) {
+		if (coverage)
+			return _cells.store(x, y, coverage, fg, bg);
+		_cells.invalidate(x, y, w, h);
+		return false;
+	}
+	/** A pixel (2x2 when the display is upscaled) of the display was written outside a glyph (putPixelOnDisplay). */
+	void pixelWritten(int x, int y, bool upscaled) { _cells.invalidate(x, y, upscaled ? 2 : 1, upscaled ? 2 : 1); }
 	/** A3: something else wrote the display's pixels in the rectangle: the cells it touches are dropped. */
 	void invalidate(int x, int y, int w, int h) { _cells.invalidate(x, y, w, h); }
 	void invalidateAll() { _cells.invalidateAll(); }

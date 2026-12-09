@@ -230,7 +230,7 @@ void GfxMgr::initVideo() {
 		for (uint i = 0; i < notes.size(); ++i)
 			debugC(1, kDebugLevelText, "Hi-res text: %s", notes[i].c_str());
 		if (!format.isCLUT8() && !_rgb.create(_displayScreenWidth, _displayScreenHeight, format))
-			error("AGI: no memory (%u KB) for the RGB back buffer of a %s screen; use render_target=clut8",
+			error("AGI: no memory (%u KB back buffer + 256 KB text cells) for the RGB screen %s; use render_target=clut8",
 			      (uint)(_displayScreenWidth * _displayScreenHeight * format.bytesPerPixel / 1024), format.toString().c_str());
 		debugC(1, kDebugLevelText, "Hi-res text: AGI screen format %s for render target %s, RGB back buffer %u KB",
 		       format.toString().c_str(), Graphics::HiResFontMap::targetName(_vm->_hiresText->getTarget()),
@@ -484,7 +484,7 @@ void GfxMgr::putPixel(int16 x, int16 y, byte drawMask, byte color, byte priority
 void GfxMgr::putPixelOnDisplay(int16 x, int16 y, byte color) {
 	uint32 offset = 0;
 
-	_rgb.invalidate(x, y, 2, 2); // A3 (a 1 pixel write when not upscaled: the 2x2 covers it)
+	_rgb.pixelWritten(x, y, _upscaledHires == DISPLAY_UPSCALED_640x400); // A3
 
 	switch (_upscaledHires) {
 	case DISPLAY_UPSCALED_DISABLED:
@@ -1296,7 +1296,7 @@ void GfxMgr::drawCharacterOnDisplay(int16 x, int16 y, uint32 character, byte for
 			return;
 		}
 	}
-	_rgb.invalidate(x, y, _displayFontWidth, _displayFontHeight); // A3: AGI's own font writes the cell's pixels (no coverage)
+	_rgb.glyphDrawn(x, y, _displayFontWidth, _displayFontHeight, nullptr, 0, 0); // A3: AGI's own font writes the cell's pixels (no coverage)
 
 	// AGI's font has 256 glyphs. In UTF-8 text mode a code point above
 	// ASCII that no face drew (no map, or the map leaves it to AGI's font)
@@ -1353,15 +1353,10 @@ void GfxMgr::drawCharacterOnDisplay(int16 x, int16 y, uint32 character, byte for
  */
 void GfxMgr::drawCoverageOnDisplay(int16 x, int16 y, const uint16 *rows, byte foreground, byte background, byte transformXOR, byte transformOR, const byte *coverage) {
 	for (int16 cy = 0; cy < 16; cy++) {
-		const byte orPattern = transformOR ? (((cy >> 1) & 1) ? (byte)(transformOR ^ 0xFF) : transformOR) : 0;
 		for (int16 cx = 0; cx < 16; cx++) {
-			bool on = (rows[cy] & (0x8000 >> cx)) != 0;
-			if (transformXOR)
-				on = !on;
-			if (orPattern & (0x80 >> ((cx >> 1) & 7)))
-				on = true;
 			if (x + cx < 0 || x + cx >= _displayScreenWidth || y + cy < 0 || y + cy >= _displayScreenHeight)
 				continue; // a cell placed partly off the display is clipped, never written outside it
+			const bool on = CoverageCells::stencilPixel(rows[cy], cx, cy, transformXOR, transformOR);
 			putFontPixelOnDisplay(x, y, cx, cy, on ? foreground : background, true);
 		}
 	}
@@ -1370,7 +1365,7 @@ void GfxMgr::drawCoverageOnDisplay(int16 x, int16 y, const uint16 *rows, byte fo
 		// off the 16 grid or partly off the display is not kept (the stencil shows) and drops what it overwrote.
 		byte effective[CoverageCells::kCell * CoverageCells::kCell];
 		CoverageCells::effective(coverage, transformXOR, transformOR, effective);
-		_rgb.storeCell(x, y, effective, foreground, background);
+		_rgb.glyphDrawn(x, y, _displayFontWidth, _displayFontHeight, effective, foreground, background);
 	}
 	copyDisplayRectToScreen(x, y, _displayFontWidth, _displayFontHeight);
 }
