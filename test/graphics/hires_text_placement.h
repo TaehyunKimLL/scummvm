@@ -313,6 +313,13 @@ public:
 		TS_ASSERT(!Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignCell));
 		TS_ASSERT(Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignGame));
 		TS_ASSERT(Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignFont));
+		// width only: the line fits, the widest cell does not: fitted for every alignment
+		Common::Array<Box> wide;
+		wide.push_back(Box(10, 14, 20));
+		for (int k = 0; k < 3; ++k) {
+			TS_ASSERT(Graphics::HiResPlacement::needsFit(wide, 1, 1, 16, 16, aligns[k]));
+			TS_ASSERT(!Graphics::HiResPlacement::needsFit(wide, 1, 1, 16, 0, aligns[k]));
+		}
 		// ... and the factor fitFactor() then picks puts the whole line in the cell
 		uint num = 1, den = 1;
 		TS_ASSERT(Graphics::HiResPlacement::fitFactor(mi1, 18, 0, num, den));

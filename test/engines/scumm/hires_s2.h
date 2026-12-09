@@ -882,6 +882,38 @@ public:
 		TS_ASSERT(ink > 10);
 	}
 
+	// The MI1 case of plan E1: charset 4 with `[font.4] align=game` and `cell=glyph` (the map a credits fix would ship), the
+	// charset's cell one row short of the face's line. The Hangul is whole and on the cell; with no game baseline known
+	// (-1) the placement is the centred one and is inside the cell too.
+	void test_mi1CharsetFourAlignGameIsWholeInTheCell() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n"
+		                                      "[font]\nface=jamo\n[font.4]\nalign=game\ncell=glyph\n");
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		const int line = t.getFontSet(0)->getAscent() + t.getFontSet(0)->getDescent();
+		const int cell = line - 1;
+		t.setCellHeight(4, cell);
+		const Graphics::HiResFontSet &set = *t.getFontSet(4);
+		TS_ASSERT_LESS_THAN_EQUALS(set.getAscent() + set.getDescent(), cell);
+		TS_ASSERT_EQUALS(set.getNotes().size(), 1u);
+		const Common::Rect place(100, 40, 124, 40 + cell), area(100, 40, 126, 40 + cell + 8);
+		const int baselines[] = { set.getAscent(), -1 };
+		for (int k = 0; k < 2; ++k) {
+			GlyphLayer l;
+			TS_ASSERT(t.renderGlyph(4, 0xAC00, place, area, 15, -1, 0, l, baselines[k]));
+			uint ink = 0;
+			for (int y = 0; y < area.height(); ++y)
+				for (int x = 0; x < area.width(); ++x)
+					if (l.fg[y * area.width() + x]) {
+						++ink;
+						TS_ASSERT(y + area.top >= place.top && y + area.top < place.bottom);
+					}
+			TS_ASSERT(ink > 10);
+		}
+	}
+
 	void test_scaleOneIsWarnedAndIgnored() {
 		HiResTest::MemoryFiles files;
 		files.addText("game/ko/HIRESBIT.MAP", keysMap());
