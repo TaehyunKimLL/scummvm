@@ -379,6 +379,118 @@ public:
 		TS_ASSERT_EQUALS(t.coverageWarnings(), 0u);
 	}
 
+	// B1 (G7): the shipped paired map carries [render:clut8] blend=off; the pick is made with the clut8 sections, but the target is
+	// resolved against the map WITHOUT target sections, so `auto` still reaches RGB where it is offered
+	static const char *shippedPairedMap() {
+		return "[map]\nversion=3\n[render]\nblend=auto\n[render:clut8]\nblend=off\n"
+		       "[fonts]\nng=data:aa/NG16P.SVF\nja=data:aa/NG16JA.SVF\nneo=data:fixture/JAMO.SVF\n"
+		       "[font]\nface=neo\nsize=16\n"
+		       "[font:rgb]\nface=ng,ja,neo\n"
+		       "[font:clut8]\nface=neo\n";
+	}
+	void test_autoResolvesRgbDespiteClut8BlendOffInTheMap() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", shippedPairedMap());
+		Common::Array<Common::String> notes;
+		{
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetRgb565), notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+			TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "2 2 1");
+		}
+		{ // only CLUT8 offered: CLUT8, the 1 bpp chain
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetClut8), notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+			TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+		}
+		{ // the user's hires_text_blend=off still wins over the map
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.blend = Graphics::kHiResBlendOff;
+			TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", bit(Graphics::kHiResTargetRgb565), notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		}
+		{ // the map's own [render] blend=off (no per-target section) keeps auto on CLUT8
+			HiResTest::MemoryFiles f2;
+			addAaFaces(f2);
+			f2.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[render]\nblend=off\n[fonts]\nng=data:aa/NG16P.SVF\nneo=data:fixture/JAMO.SVF\n"
+			                                   "[font]\nface=neo\n[font:rgb]\nface=ng,neo\n[font:clut8]\nface=neo\n");
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&f2, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetRgb565), notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		}
+		{ // every [font:clut8] face missing: the map is refused (G5 semantics) and the engine's 1 bpp map takes over, RGB offered or not
+			HiResTest::MemoryFiles f3;
+			addAaFaces(f3);
+			f3.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[fonts]\nng=data:aa/NG16P.SVF\ngone=data:nowhere/GONE.SVF\n"
+			                                   "[font]\nface=ng\n[font:clut8]\nface=gone\n");
+			f3.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+			Agi::AgiHiResText t;
+			Common::Array<Common::String> n;
+			TS_ASSERT(t.setup(&f3, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetRgb565), n));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+			TS_ASSERT_EQUALS(n.back(), Common::String("using ") + Agi::AgiHiResText::kDefaultMap);
+		}
+	}
+
+	// M1 (G7): blend=off (the setting or the map's [render]) thresholds the coverage on an RGB screen, as SCI does
+	void test_blendOffGivesTheThresholdComposeMode() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", shippedPairedMap());
+		Common::Array<Common::String> notes;
+		{
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+			TS_ASSERT_EQUALS(t.composeMode(), Graphics::TextCompose::kBlend);
+		}
+		{
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetRgb565;
+			o.blend = Graphics::kHiResBlendOff;
+			TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", kAllRgb, notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+			TS_ASSERT_EQUALS(t.composeMode(), Graphics::TextCompose::kThreshold);
+		}
+		{ // the map's [render] blend=off with an explicit RGB target
+			HiResTest::MemoryFiles f2;
+			addAaFaces(f2);
+			f2.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[render]\nblend=off\n[fonts]\nng=data:aa/NG16P.SVF\nneo=data:fixture/JAMO.SVF\n"
+			                                   "[font]\nface=neo\n[font:rgb]\nface=ng,neo\n[font:clut8]\nface=neo\n");
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetRgb565;
+			TS_ASSERT(t.setup(&f2, o, Common::Path("game"), "ko", kAllRgb, notes));
+			TS_ASSERT_EQUALS(t.composeMode(), Graphics::TextCompose::kThreshold);
+		}
+		{
+			Agi::AgiHiResText t;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetClut8), notes));
+			TS_ASSERT_EQUALS(t.composeMode(), Graphics::TextCompose::kStamp);
+		}
+	}
+
+	// M2 (G7): the user's hangul_break survives a rebuild for the screen the backend gave
+	void test_setScreenFormatKeepsTheUsersHangulBreak() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText t;
+		Graphics::HiResOptions o;
+		o.target = Graphics::kHiResTargetRgb565;
+		o.hangulBreak = Graphics::kHangulBreakAny;
+		o.hangulBreakSet = true;
+		TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT(t.hangulAny());
+		t.setScreenFormat(Graphics::hiResTargetFormat(Graphics::kHiResTargetRgb555), notes); // the backend gave 555: a rebuild
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb555);
+		TS_ASSERT(t.hangulAny());
+	}
+
 	// a map with an AA face where RGB is offered: the best RGB target (888, then 565, then 555), the [font:rgb] chain
 	void test_aaMapResolvesRgbLikeSci() {
 		HiResTest::MemoryFiles files;

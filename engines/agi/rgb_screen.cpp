@@ -27,7 +27,7 @@
 
 namespace Agi {
 
-RgbBackBuffer::RgbBackBuffer() : _data(nullptr), _w(0), _h(0), _pitch(0), _blend(nullptr) {
+RgbBackBuffer::RgbBackBuffer() : _data(nullptr), _w(0), _h(0), _pitch(0), _mode(Graphics::TextCompose::kBlend), _blend(nullptr) {
 }
 
 RgbBackBuffer::~RgbBackBuffer() {
@@ -46,7 +46,7 @@ bool RgbBackBuffer::create(int width, int height, const Graphics::PixelFormat &f
 	_pitch = width * format.bytesPerPixel;
 	_format = format;
 	if (Graphics::TextCompose::Blend16::supports(format))
-		_blend = new Graphics::TextCompose::Blend16(format); // (a failure leaves null: convertSpan() then makes a table per call)
+		_blend = new Graphics::TextCompose::Blend16(format); // (a failure leaves null: putText() then falls back to blendPixel() per pixel)
 	return true;
 }
 
@@ -91,10 +91,15 @@ void RgbBackBuffer::composeCells(const CoverageCells &cells, int x, int y, int w
 			for (int row = MAX(y0, cy * k); row < MIN(y1, cy * k + k); ++row)
 				Graphics::TextCompose::convertSpan(_data + row * _pitch + px0 * _format.bytesPerPixel, _format, background, text,
 				                                   cell->cov + (row - cy * k) * k + (px0 - cx * k), n, paletteRGB,
-				                                   Graphics::TextCompose::kBlend, _blend);
+				                                   _mode, _mode == Graphics::TextCompose::kBlend ? _blend : nullptr);
 		}
 	}
 }
+
+// The default pool must stay under the DOS heap's large-block threshold (backends/platform/dos/dos-heap.cpp, 262,144 B): it
+// is then carved from the heap and its pages are committed when a cell is first used, not at create(). One byte more a cell
+// would move it into a DPMI block of its own (docs/korean/agi-rgb.md section 3).
+static_assert(sizeof(CoverageCells::Cell) * (640 / 16) * (400 / 16) < 262144, "the default cell pool crosses the DOS large-block threshold");
 
 CoverageCells::CoverageCells() : _grid(nullptr), _pool(nullptr), _free(nullptr), _poolSize(0), _freeTop(0), _misses(0), _w(0), _h(0),
 	_cols(0), _rows(0), _count(0) {

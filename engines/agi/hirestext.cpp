@@ -77,6 +77,7 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
                          const Common::String &langFolder, uint32 offeredTargets, Common::Array<Common::String> &notes) {
 	clear();
 	_files = files;
+	_options = options;
 	Graphics::HiResMapQualifiers q;
 	q.engine = "agi";
 	// The map is picked as before A1: with its [font:clut8] sections merged, so a map whose base chain is unusable but whose
@@ -96,9 +97,13 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	_faces = new Graphics::HiResFaceCache(*_files, (uint32)options.wholeKb * 1024);
 
 	// The screen target (E2 phase A1): render_target, else the map's, else RGB when a face has coverage and the backend offers it,
-	// else CLUT8 (Graphics::resolveRenderTarget, the rule of SCI and SCUMM S2). Before A1 AGI forced CLUT8 here.
+	// else CLUT8 (Graphics::resolveRenderTarget, the rule of SCI and SCUMM S2). It is resolved against the map read with NO target's
+	// sections, as SCI does: the pick above merged [font:clut8] ([render:clut8] blend=off among it), which must not decide the target.
+	Graphics::HiResMap untargeted;
+	const bool haveUntargeted = loadUntargeted(untargeted);
 	Common::String note;
-	_target = Graphics::resolveRenderTarget(options, &_pick.map, anyCoverageFace(offeredTargets), offeredTargets, note);
+	_target = Graphics::resolveRenderTarget(options, haveUntargeted ? &untargeted : &_pick.map,
+	                                        haveUntargeted && anyCoverageFace(untargeted, offeredTargets), offeredTargets, note);
 	if (!note.empty())
 		notes.push_back(note);
 	if (_target != Graphics::kHiResTargetClut8) {
@@ -124,21 +129,31 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 		return false;
 	}
 	_log = options.log;
-	_hangulAny = _pick.map.layout.hangulSet && _pick.map.layout.hangul == Graphics::kHangulBreakAny;
-	if (options.hangulBreakSet)
-		_hangulAny = options.hangulBreak == Graphics::kHangulBreakAny;
+	applyHangulBreak();
 	return true;
 }
 
-bool AgiHiResText::anyCoverageFace(uint32 offeredTargets) {
+void AgiHiResText::applyHangulBreak() {
+	// the map's [layout] hangul=, then the user's hangul_break over it (also after a rebuild for another screen)
+	_hangulAny = _pick.map.layout.hangulSet && _pick.map.layout.hangul == Graphics::kHangulBreakAny;
+	if (_options.hangulBreakSet)
+		_hangulAny = _options.hangulBreak == Graphics::kHangulBreakAny;
+}
+
+Graphics::TextCompose::Mode AgiHiResText::composeMode() const {
+	return Graphics::composeMode(_target, Graphics::resolveBlend(_options, &_pick.map));
+}
+
+bool AgiHiResText::loadUntargeted(Graphics::HiResMap &map) {
+	Graphics::HiResMapQualifiers q;
+	q.engine = "agi"; // no target: the base sections
+	Common::ScopedPtr<Common::SeekableReadStream> s(_files->open(_pick.path));
+	return s && Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map);
+}
+
+bool AgiHiResText::anyCoverageFace(const Graphics::HiResMap &map, uint32 offeredTargets) {
 	// A backend with no RGB screen never needs to know: the RGB-only faces are not even opened.
 	if (!(offeredTargets & ~(1u << Graphics::kHiResTargetClut8)))
-		return false;
-	Graphics::HiResMapQualifiers q;
-	q.engine = "agi"; // no target: the faces of every section
-	Common::ScopedPtr<Common::SeekableReadStream> s(_files->open(_pick.path));
-	Graphics::HiResMap map;
-	if (!s || !Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map))
 		return false;
 	for (Graphics::HiResFaceNames::const_iterator it = map.faces.begin(); it != map.faces.end(); ++it)
 		if (_faces->probeBpp(it->_value) > 1)
@@ -228,7 +243,7 @@ void AgiHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::
 		        Graphics::HiResFontMap::targetName(got), Graphics::HiResFontMap::targetName(_target));
 		return;
 	}
-	_hangulAny = _pick.map.layout.hangulSet && _pick.map.layout.hangul == Graphics::kHangulBreakAny;
+	applyHangulBreak();
 }
 
 void AgiHiResText::setGameFont(const byte *font8x8) {

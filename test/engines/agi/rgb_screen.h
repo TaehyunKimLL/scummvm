@@ -333,6 +333,33 @@ public:
 		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 32, 31), colorOf(pal, frame[31 * W + 32]));
 	}
 
+	// M3 (G7): the default pool (one cell per grid position of 640x400) stays under the DOS heap's large-block threshold (262,144 B,
+	// backends/platform/dos/dos-heap.cpp kLargeBlock): above it the pool would be a DPMI block of its own, charged at create()
+	void test_defaultPoolStaysUnderTheDpmiLargeBlockThreshold() {
+		TS_ASSERT(sizeof(Agi::CoverageCells::Cell) * (640 / 16) * (400 / 16) < 262144u);
+		Agi::CoverageCells c;
+		TS_ASSERT(c.create(640, 400));
+		TS_ASSERT_EQUALS(c.byteSize(), 1000u * (uint32)(sizeof(Agi::CoverageCells::Cell *) + sizeof(Agi::CoverageCells::Cell) + sizeof(uint)));
+	}
+
+	// M1 (G7): in the threshold mode (blend=off) a cell is hard: text colour at coverage >= 128, background below
+	void test_thresholdModeCutsTheCoverageAt128() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		p.setComposeMode(Graphics::TextCompose::kThreshold);
+		Recorder r;
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.storeCell(16, 16, cov, 200, 50));
+		p.present(frame, W, 0, 0, W, H, r);
+		for (int cy = 0; cy < 16; ++cy)
+			for (int cx = 0; cx < 16; ++cx)
+				TS_ASSERT_EQUALS(pixelAt(p.buffer(), 16 + cx, 16 + cy), colorOf(pal, cov[cy * 16 + cx] >= 128 ? 200 : 50));
+	}
+
 	// coverage 0 is the background colour, 255 the text colour, exactly: a 1 bpp face looks the same as the CLUT8 stencil converted
 	void test_hardCoverageEqualsTheStencilConverted() {
 		byte pal[256 * 3], frame[W * H], cov[256], stencil[W * H];

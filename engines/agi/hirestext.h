@@ -79,6 +79,8 @@ public:
 	const Graphics::HiResPick &getPick() const { return _pick; }
 	/** The screen the text is for (E2 phase A1): render_target, else the map's, else RGB when a face has coverage and the backend offers it. */
 	Graphics::HiResRenderTarget getTarget() const { return _target; }
+	/** How coverage is composed: kStamp on CLUT8, kThreshold with blend=off (hires_text_blend or the map's [render] blend), else kBlend. */
+	Graphics::TextCompose::Mode composeMode() const;
 	bool wantsRgb() const { return _target != Graphics::kHiResTargetClut8 && _target != Graphics::kHiResTargetAuto; }
 	/**
 	 * The screen the backend really gave (after initGraphics()): the text follows it when it is LESS capable than the target
@@ -123,7 +125,10 @@ public:
 private:
 	void clear();
 	/** Whether a face of the map (read with no target's sections) has coverage: probed streamed, nothing is kept or read whole. */
-	bool anyCoverageFace(uint32 offeredTargets);
+	bool anyCoverageFace(const Graphics::HiResMap &untargeted, uint32 offeredTargets);
+	/** The map of the pick read with no target's sections (the base of what render_target=auto resolves against). */
+	bool loadUntargeted(Graphics::HiResMap &map);
+	void applyHangulBreak();
 	/** loadTargetSections() for @p target; when it fails the old target, map and chain stay (the caller says so). */
 	bool rebuildFor(Graphics::HiResRenderTarget target, Common::Array<Common::String> &notes);
 	/** Reads the map again with the sections of _target ([font:clut8] / [font:rgb]) and builds _set from it. */
@@ -138,6 +143,7 @@ private:
 	Graphics::HiResFontSet *_set;
 	Graphics::TextPlane _cell; ///< one 16x16 cell, scale 1: the stencil is read from it
 	bool _hangulAny;
+	Graphics::HiResOptions _options; ///< what setup() was given: the user's blend and hangul_break outlive a rebuild
 	uint _coverageWarnings;
 	uint _scaleWarnings;
 	uint _rebuildWarnings;

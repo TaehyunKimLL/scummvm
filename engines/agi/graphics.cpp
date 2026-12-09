@@ -44,7 +44,7 @@ namespace Agi {
 
 #include "agi/font.h"
 
-GfxMgr::GfxMgr(AgiBase *vm, GfxFont *font) : _vm(vm), _font(font) {
+GfxMgr::GfxMgr(AgiBase *vm, GfxFont *font) : _vm(vm), _font(font), _poolMissLogged(false) {
 	memset(&_paletteGfxMode, 0, sizeof(_paletteGfxMode));
 	memset(&_paletteTextMode, 0, sizeof(_paletteTextMode));
 
@@ -232,6 +232,9 @@ void GfxMgr::initVideo() {
 		if (!format.isCLUT8() && !_rgb.create(_displayScreenWidth, _displayScreenHeight, format))
 			error("AGI: no memory (%u KB back buffer + 256 KB text cells) for the RGB screen %s; use render_target=clut8",
 			      (uint)(_displayScreenWidth * _displayScreenHeight * format.bytesPerPixel / 1024), format.toString().c_str());
+		// blend=off thresholds the cells; a CLUT8-target text on an RGB screen (kStamp) has only hard coverage, which blends exactly
+		_rgb.setComposeMode(_vm->_hiresText->composeMode() == Graphics::TextCompose::kThreshold ? Graphics::TextCompose::kThreshold
+		                                                                                           : Graphics::TextCompose::kBlend);
 		debugC(1, kDebugLevelText, "Hi-res text: AGI screen format %s for render target %s, RGB back buffer %u KB, text cells %u KB",
 		       format.toString().c_str(), Graphics::HiResFontMap::targetName(_vm->_hiresText->getTarget()),
 		       (uint)(_rgb.byteSize() / 1024), (uint)(_rgb.cellBytes() / 1024));
@@ -1374,6 +1377,11 @@ void GfxMgr::drawCoverageOnDisplay(int16 x, int16 y, const uint16 *rows, byte fo
  */
 void GfxMgr::glyphToScreen(int16 x, int16 y, const byte *effectiveCoverage, byte foreground, byte background) {
 	_rgb.glyphDrawn(x, y, _displayFontWidth, _displayFontHeight, effectiveCoverage, foreground, background);
+	if (!_poolMissLogged && _rgb.cellPoolMisses()) {
+		_poolMissLogged = true;
+		warning("Hi-res text: the text-cell pool is used up (%u cells); further glyphs show their hard 1 bpp stencil until cells free up",
+		        _rgb.cellCount());
+	}
 	copyDisplayRectToScreen(x, y, _displayFontWidth, _displayFontHeight);
 }
 

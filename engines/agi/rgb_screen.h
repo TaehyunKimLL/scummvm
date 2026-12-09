@@ -59,6 +59,8 @@ public:
 	 * colour by the cell's coverage), in the screen format's channels. Call after convertRect() of the same rectangle.
 	 */
 	void composeCells(const class CoverageCells &cells, int x, int y, int w, int h, const byte *paletteRGB);
+	/** kBlend (default): coverage blends the text colour in; kThreshold (blend=off): the text colour at coverage >= 128. */
+	void setComposeMode(Graphics::TextCompose::Mode mode) { _mode = mode; }
 
 	/** Whether the compose table was made (2 byte formats). */
 	bool hasBlendTable() const { return _blend != nullptr; }
@@ -76,6 +78,7 @@ private:
 	byte *_data;
 	int _w, _h, _pitch;
 	Graphics::PixelFormat _format;
+	Graphics::TextCompose::Mode _mode;
 	Graphics::TextCompose::Blend16 *_blend; ///< made at create() for the 2 byte formats: the compose reuses it, nothing is allocated per present
 };
 
@@ -209,6 +212,8 @@ public:
 	/** A3: something else wrote the display's pixels in the rectangle: the cells it touches are dropped. */
 	void invalidate(int x, int y, int w, int h) { _cells.invalidate(x, y, w, h); }
 	void invalidateAll() { _cells.invalidateAll(); }
+	/** blend=off: composeMode(); applies to every present from now on. */
+	void setComposeMode(Graphics::TextCompose::Mode mode) { _buffer.setComposeMode(mode); }
 
 	/**
 	 * The palette AGI set (256 x 3 bytes, kept by the caller and read again on every call). An RGB screen has no palette to change
