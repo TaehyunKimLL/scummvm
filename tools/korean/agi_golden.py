@@ -6,21 +6,28 @@ Pins what a Korean LSL1 AGI run puts on the 640x400 screen, so that every later 
 
     python3 -I tools/korean/agi_golden.py record --bin BUILD/scummvm   # write the goldens (once, from a known-good build)
     python3 -I tools/korean/agi_golden.py check  --bin BUILD/scummvm   # CLUT8 default: every pinned pixel byte-identical
+    python3 -I tools/korean/agi_golden.py check  --bin BUILD/scummvm --target auto
+                                                  # the native default (render_target unset): must resolve to a CLUT8 screen
     python3 -I tools/korean/agi_golden.py check  --bin BUILD/scummvm --target rgb565
-                                                  # an RGB screen: every pinned pixel equals the CLUT8 golden converted
-                                                  # through the EGA palette to RGB565 (A1: RGB screen right, text a stencil)
+                                                  # an RGB screen: run.log must say RGB565 and a 500 KB back buffer, and every
+                                                  # pinned pixel must EQUAL the CLUT8 golden expanded to RGB565 (nothing reduced)
     python3 -I tools/korean/test_agi_golden.py                         # the comparison code and the goldens' consistency
 
 The run is native (Xvfb, SDL surface, scale 1, ScummVM's own Alt+S screenshot, which writes the screen exactly), driven by
-xdotool: the engine of this tree has no debug socket. The screens are the ones that stop the game and need no walking: the
-title, the thank-you box, the status line and prompt, the menu bar with its pull-down and the highlight moving, the About box,
-a Hangul input line and the game's reply box. NOT covered, because the script cannot make them reliable: the inventory screen
-(whether Tab opens it in time varies), the text typed on the input line (the composer's state at the shot varies) and the
-reply's text (a random insult); they need the socket build of the harness (jamo branch). Lefty's neon sign, the cursor, a passing cat and the title's
-sprite animate on their own clock, so each frame is recorded RECORD_RUNS times and only the pixels identical in all runs are
-pinned (<frame>.mask.png); `record` fails when a frame keeps fewer than MIN_PINNED pixels. The input is the converted v3 pack
+xdotool: the engine of this tree has no debug socket and ENABLE_EVENTRECORDER is off in this build (a recorder build would need
+a second full configure and build; not done), so the driving is NOT deterministic in time. What keeps the guard honest:
+every frame of a check comes from ONE run (a run passes only when all its frames match; frames of different runs are never
+mixed), and a failed run is repeated whole, up to --attempts times, because a scripted native run is now and then a step ahead
+or behind (a lost key, Larry walking). A regression changes the pinned pixels in every run; a desync does not. The screens are
+the ones that stop the game and need no walking: the title, the thank-you box, the status line and prompt, the menu bar with its
+pull-down and the highlight moving, the About box, the inventory, a Hangul input line (typed, committed with a space) and the
+game's reply box. Lefty's neon sign, the cursor, a passing cat and the title's sprite animate on their own clock, so each
+frame is recorded RECORD_RUNS times and only the pixels identical in all runs inside the frame's places are pinned
+(<frame>.mask.png). `record` fails when a deterministic frame keeps fewer than MIN_PINNED pixels; a frame that cannot be
+made reliable is marked `nondeterministic` in MANIFEST.tsv (column 4) and is not compared. The input is the converted v3 pack
 of LSL1 AGI (`--game`, `--data`); its files are hashed into the manifest, so a changed pack is reported as such and not as an
-engine regression. Run it with nothing else heavy going on (a slow host shifts the animation, never the pinned text).
+engine regression. Every run's run.log is checked for the screen format the engine says it opened (the "AGI screen format"
+line, -d1 --debugflags=Text): without it an RGB run could silently be a CLUT8 screen and pass.
 
 Goldens: tools/korean/testdata/agi-golden/<frame>.png (the 640x400 screen as ScummVM saves it), <frame>.mask.png (the pinned
 pixels) and MANIFEST.tsv (frame, sha256 of the pinned pixels, their count, and the input files' hashes).
@@ -52,26 +59,37 @@ EGA = [(0, 0, 0), (0, 0, 170), (0, 170, 0), (0, 170, 170), (170, 0, 0), (170, 0,
 
 TOP = (0, 0, 640, 16)        # the status line, or the menu bar
 BOTTOM = (64, 368, 640, 400)  # the input line and the line under it, without the first 4 cells (the cursor / stray key glyph varies there)
-BOTTOM_R = (256, 368, 640, 400)  # the same without the first 16 cells: after typing, what the composer shows there varies run to run
+INPUT = (16, 368, 640, 400)   # the same with the typed text (the prompt's first cell excepted)
 STEPS = [
     # (frame, keys, settle seconds, pinned places)
-    ("title", [], 14, [(0, 0, 480, 176), BOTTOM]),                              # the logo, waiting for a key (Larry's sprite animates: masked out)
-    ("thanks", ["Return"], 9, [TOP, BOTTOM, (64, 136, 560, 216)]),        # "Programmed by" runs on a timer, then the thank-you box
-    ("status", ["Return"], 6, [TOP, BOTTOM]),             # Lefty's, Larry standing
+    ("status", [], 4, [TOP, BOTTOM]),             # Lefty's, Larry standing (reached by wait_for_lefty(): Return until the anchor shows)
     ("menu", ["Escape"], 3, [BOTTOM, (0, 0, 208, 136)]),  # the menu bar and its first pull-down (the cycle waits)
     ("menu-down", ["Down"], 2, [BOTTOM, (0, 0, 208, 136)]),   # the highlight moves (a redraw of two menu lines)
     ("menu-up", ["Up"], 2, [BOTTOM, (0, 0, 208, 136)]),       # and back
     ("about", ["Return"], 3, [TOP, BOTTOM, (128, 72, 496, 250)]),     # the About box without its play-time line (the minute changes)
     ("about-closed", ["Return"], 3, [TOP, BOTTOM]),
-    ("input-hangul", ["type:dufthl"], 3, [TOP, BOTTOM_R]),    # 2-set keys composed to Hangul on the input line (the typed text itself is
-                                                          # not pinned: the composer's state at the shot varies)
-    ("reply-box", ["Return"], 4, [TOP, BOTTOM_R]),   # the answer is a random insult: its length moves the box, so only the rows are pinned
-    ("reply-closed", ["Return"], 3, [TOP, BOTTOM_R]),
+    ("inventory", ["Tab"], 3, [TOP, BOTTOM, (0, 16, 640, 368)]),   # the inventory screen (a text screen that waits for a key)
+    ("inventory-closed", ["Return"], 3, [TOP, BOTTOM]),
+    # 2-set keys composed to Hangul on the input line and committed with a space: the typed text is pinned (INPUT)
+    ("input-hangul", ["type:dufthl "], 3, [TOP, INPUT]),
+    # the reply box over the picture (the text of the answer is the game's, and here the same every run): the box and the rows
+    # outside the picture are pinned, not the picture around it (the cat wanders there)
+    ("reply-box", ["Return"], 4, [TOP, (176, 136, 480, 232), BOTTOM]),
+    ("reply-closed", ["Return"], 3, [TOP, INPUT]),
 ]
+# Frames the script cannot make reliable, said so in MANIFEST.tsv (never compared): the title sequence runs on the game's own
+# clock, which a loaded host stretches, and the scene it shows when the first key comes (logo, thank-you box over the polygons,
+# the demo alley) varies with it. What is checked from the first stable frame on is reached by wait_for_lefty().
+NONDETERMINISTIC = {
+    "title": "the intro's timeline depends on host load: logo, thank-you box and polygon scene change places run to run",
+    "thanks": "which intro scene the first Return interrupts depends on the same timeline",
+}
+ANCHOR = os.path.join(GOLDEN_DIR, "anchor-lefty.png")  # Lefty's with Larry standing: where the intro's Returns end
 # NEVER send an arrow key outside an open menu: it walks Larry, and the opening of the game then plays on its own clock.
 
 # A frame's pinned pixels: those inside its places that were identical in every one of the RECORD_RUNS recording runs.
 RECORD_RUNS = 3
+ANCHOR_SIMILARITY = 0.85  # of the picture area, within 12 per channel (the neon sign, a cat and Larry's feet are the rest)
 MIN_PINNED = 3000
 
 
@@ -91,6 +109,18 @@ def read_png_rgb(path):
 def write_png_rgb(path, rgb):
     from PIL import Image
     Image.frombytes("RGB", (W, H), rgb).save(path, optimize=True)
+
+
+def expand_565(rgb):
+    """RGB888 bytes as an RGB565 screen shows them: each channel cut to 5/6/5 bits and expanded back by bit replication (what
+    ScummVM writes into a screenshot of an RGB565 screen). 170 -> 0xAD, 85 -> 0x52; idempotent."""
+    out = bytearray(len(rgb))
+    for i in range(0, len(rgb), 3):
+        r, g, b = rgb[i] >> 3, rgb[i + 1] >> 2, rgb[i + 2] >> 3
+        out[i] = (r << 3) | (r >> 2)
+        out[i + 1] = (g << 2) | (g >> 4)
+        out[i + 2] = (b << 3) | (b >> 2)
+    return bytes(out)
 
 
 def to_565(rgb):
@@ -146,15 +176,37 @@ def diff_stats(a, b, mask):
 
 
 def compare_frame(golden_rgb, actual_rgb, target, mask):
-    """None when the frame matches on the pinned pixels, else a one-line reason. clut8: byte-identical RGB. rgb565: equal
-    after reducing both to RGB565 (the golden is the CLUT8 frame; its colours are EGA entries, so the reduction is the
-    conversion an RGB screen of the same indices must show)."""
+    """None when the frame matches on the pinned pixels, else a one-line reason. clut8 and auto (the native default, a CLUT8
+    screen): byte-identical RGB. rgb565: the actual frame, as it is, equals the golden expanded to RGB565 (the golden is the
+    CLUT8 frame, whose colours are EGA entries; an RGB screen of the same indices must show exactly their 565 colours)."""
     if target == "rgb565":
-        golden_rgb, actual_rgb = to_565(golden_rgb), to_565(actual_rgb)
-    elif target != "clut8":
+        golden_rgb = expand_565(golden_rgb)
+    elif target not in ("clut8", "auto"):
         raise ValueError("target %s" % target)
     n, box = diff_stats(golden_rgb, actual_rgb, mask)
     return None if not n else "%d pinned pixels differ, box %s" % (n, box)
+
+
+FORMAT_LINE = "Hi-res text: AGI screen format "
+
+
+def check_format_line(log_path, target):
+    """None when run.log says the screen the target needs was opened, else the reason. clut8 and auto: a CLUT8 screen and no
+    back buffer (auto resolves to CLUT8 for this pack: its map has no anti-aliased face); rgb565: an RGB565 screen, the
+    rgb565 target and the 500 KB back buffer (640x400x2)."""
+    line = None
+    with open(log_path, errors="replace") as f:
+        for l in f:
+            if FORMAT_LINE in l:
+                line = l.strip()
+    if line is None:
+        return "run.log has no '%s...' line: the engine did not open the hi-res text screen (or it is not this build)" % FORMAT_LINE
+    rest = line[line.index(FORMAT_LINE) + len(FORMAT_LINE):]
+    if target == "rgb565":
+        ok = rest.startswith("RGB565") and "for render target rgb565" in rest and rest.endswith("RGB back buffer 500 KB")
+    else:
+        ok = rest.startswith("CLUT8 ") and "for render target clut8" in rest and rest.endswith("RGB back buffer 0 KB")
+    return None if ok else "run.log screen format is not the one %s needs: %s" % (target, line)
 
 
 def write_mask(path, mask):
@@ -168,7 +220,8 @@ def read_mask(path):
 
 
 def read_manifest(path=MANIFEST):
-    """{frame: (sha256 of the pinned pixels, pinned pixel count)} and {input file: sha256}."""
+    """{frame: (sha256 of the pinned pixels, pinned pixel count, status)} and {input file: sha256}. status is "pinned" or
+    "nondeterministic: <why>" (such a frame is not compared)."""
     frames, inputs = {}, {}
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -178,7 +231,7 @@ def read_manifest(path=MANIFEST):
                 inputs[k] = h
             elif line and not line.startswith("#"):
                 c = line.split("\t")
-                frames[c[0]] = (c[1], int(c[2]))
+                frames[c[0]] = (c[1], int(c[2]), c[3])
     return frames, inputs
 
 
@@ -202,7 +255,7 @@ class Session:
         self.shots = os.path.join(out, "shots")
         os.makedirs(self.shots)
         ini = ["[scummvm]", "autosave_period=0", "screenshotpath=" + self.shots, "", "[lsl1agi]", "engineid=agi", "gameid=lsl1",
-               "path=" + game, "extrapath=" + data, "savepath=" + out, "language=ko", "platform=pc", "render_target=" + target]
+               "path=" + game, "extrapath=" + data, "savepath=" + out, "language=ko", "platform=pc"] + (["render_target=" + target] if target != "auto" else [])
         with open(os.path.join(out, "run.ini"), "w") as f:
             f.write("\n".join(ini) + "\n")
         self.disp = ":%d" % (400 + os.getpid() % 300)
@@ -259,6 +312,43 @@ class Session:
             except ProcessLookupError:
                 pass
 
+    def wait_game_start(self, extra):
+        """Waits for the engine's own 'Running AGI script' line in run.log (the game's clock starts there, not at the window), then
+        @p extra seconds. The title sequence (logo, then the thank-you box that waits for a key, about 20 s after the script
+        starts) runs on that clock: a key sent before the box is up skips the whole intro to a different scene."""
+        for _ in range(600):
+            with open(self.log.name, errors="replace") as f:
+                if "Running AGI script" in f.read():
+                    time.sleep(extra)
+                    return
+            if self.proc.poll() is not None:
+                break
+            time.sleep(0.2)
+        raise RuntimeError("the game did not start: see %s" % self.log.name)
+
+    def grab(self):
+        """The game window straight from the X server (not ScummVM's screenshot: this is for finding where the game is)."""
+        from PIL import ImageGrab
+        geo = subprocess.run(["xdotool", "getwindowgeometry", self.win], env=self.env, capture_output=True, text=True).stdout
+        pos = [l for l in geo.splitlines() if "Position" in l][0].split(":")[1].split("(")[0].strip().split(",")
+        x, y = int(pos[0]), int(pos[1])
+        return ImageGrab.grab(xdisplay=self.disp, bbox=(x, y, x + W, y + H)).convert("RGB")
+
+    def wait_for_lefty(self, tries=40):
+        """Presses Return (it interrupts whatever intro scene runs) until the screen is Lefty's with Larry standing, the place the
+        timed intro ends in, whatever the host's speed made the intro do. The anchor is the picture area of ANCHOR."""
+        from PIL import Image
+        ref = Image.open(ANCHOR).convert("RGB").crop((0, 16, W, 352)).tobytes()
+        for _ in range(tries):
+            cur = self.grab().crop((0, 16, W, 352)).tobytes()
+            same = sum(1 for i in range(0, len(ref), 3)
+                       if abs(cur[i] - ref[i]) < 12 and abs(cur[i + 1] - ref[i + 1]) < 12 and abs(cur[i + 2] - ref[i + 2]) < 12)
+            if same / (len(ref) / 3.0) >= ANCHOR_SIMILARITY:
+                return
+            self.key("Return")
+            time.sleep(2.5)
+        raise RuntimeError("Lefty's not reached after %d Returns" % tries)
+
     def key(self, name):
         subprocess.run(["xdotool", "key", "--delay", "100", name], env=self.env, check=True, timeout=30)
 
@@ -290,11 +380,13 @@ class Session:
         self.log.close()
 
 
-def run_frames(binary, game, data, out, target, only=None):
-    """Play STEPS; returns {name: rgb bytes}."""
+def run_frames(binary, game, data, out, target):
+    """Play STEPS in one run; returns {name: rgb bytes}."""
     s = Session(binary, game, data, out, target)
     frames = {}
     try:
+        s.wait_game_start(0)
+        s.wait_for_lefty()
         for name, keys, settle, _ in STEPS:
             for k in keys:
                 if k.startswith("type:"):
@@ -314,28 +406,39 @@ def run_frames(binary, game, data, out, target, only=None):
 
 def cmd_record(a):
     out = tempfile.mkdtemp(prefix="agigolden-", dir=a.tmp)
-    runs = [run_frames(a.bin, a.game, a.data, os.path.join(out, "run%d" % i), "clut8") for i in range(RECORD_RUNS)]
+    runs = []
+    for i in range(RECORD_RUNS):
+        d = os.path.join(out, "run%d" % i)
+        runs.append(run_frames(a.bin, a.game, a.data, d, "clut8"))
+        why = None if a.no_format_check else check_format_line(os.path.join(d, "run.log"), "clut8")
+        if why:
+            print("FAIL: " + why)
+            return 1
     os.makedirs(GOLDEN_DIR, exist_ok=True)
     ih = input_hashes(a.game, a.data)
     short = []
     with open(MANIFEST, "w", encoding="utf-8") as f:
-        f.write("# frame\tsha256(pinned pixels)\tpinned pixels (of %d)\n" % (W * H))
+        f.write("# frame\tsha256(pinned pixels)\tpinned pixels (of %d)\tstatus (pinned | nondeterministic: why)\n" % (W * H))
         for name, _, _, places in STEPS:
             frames = [r[name] for r in runs]
             mask = stable_mask(frames, places)
             n = sum(mask)
             write_png_rgb(os.path.join(GOLDEN_DIR, name + ".png"), frames[0])
             write_mask(os.path.join(GOLDEN_DIR, name + ".mask.png"), mask)
-            f.write("%s\t%s\t%d\n" % (name, sha(masked(frames[0], mask)), n))
-            print("%-18s pinned %6d px (%.1f%%)" % (name, n, 100.0 * n / (W * H)))
             if n < MIN_PINNED:
+                # not reliable: say so in the manifest instead of pinning a handful of pixels
+                f.write("%s\t-\t%d\tnondeterministic: %d pixels identical in %d runs (< %d)\n" % (name, n, n, RECORD_RUNS, MIN_PINNED))
                 short.append(name)
+            else:
+                f.write("%s\t%s\t%d\tpinned\n" % (name, sha(masked(frames[0], mask)), n))
+            print("%-18s pinned %6d px (%.1f%%)%s" % (name, n, 100.0 * n / (W * H), "  NONDETERMINISTIC" if n < MIN_PINNED else ""))
+        for name in sorted(NONDETERMINISTIC):
+            f.write("%s\t-\t0\tnondeterministic: %s\n" % (name, NONDETERMINISTIC[name]))
         for k in sorted(ih):
             f.write("#input\t%s\t%s\n" % (k, ih[k]))
     print("recorded %d frames in %s (runs: %s)" % (len(STEPS), GOLDEN_DIR, out))
     if short:
-        print("FAIL: fewer than %d pinned pixels: %s (the script did not reach that screen reliably)" % (MIN_PINNED, short))
-        return 1
+        print("NOTE: marked nondeterministic in MANIFEST.tsv, not compared: %s" % short)
     return 0
 
 
@@ -349,35 +452,46 @@ def cmd_check(a):
                 print("  ", k)
         return 2
     out = tempfile.mkdtemp(prefix="agigolden-", dir=a.tmp)
-    # A scripted native run is not exact: now and then the game is a step ahead (the menu key lost, Larry in the next room). A frame
-    # that differs is therefore tried again in up to ATTEMPTS whole runs and passes when any run matches; a real change in what
-    # AGI draws differs in every run.
-    pending = [n for n, _, _, _ in STEPS]
-    result = {}
+    todo = [n for n, _, _, _ in STEPS if gold[n][2] == "pinned"]
+    for n in sorted(gold):
+        if gold[n][2] != "pinned":
+            print("skip  %-18s %s" % (n, gold[n][2]))
+    # One run = one frame set. A run passes when EVERY frame of it matches its golden and run.log shows the right screen; a failed
+    # run is thrown away whole and played again (up to --attempts runs): a scripted native run is now and then a step ahead or
+    # behind, a regression changes the pinned pixels in every run. Frames of different runs are never combined.
+    last = None
     for attempt in range(1, a.attempts + 1):
-        frames = run_frames(a.bin, a.game, a.data, os.path.join(out, "run%d" % attempt), a.target)
-        for name in list(pending):
+        d = os.path.join(out, "run%d" % attempt)
+        try:
+            frames = run_frames(a.bin, a.game, a.data, d, a.target)
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            print("run %d: no frame set (%s)" % (attempt, e))
+            last = [("(run)", str(e))]
+            continue
+        fails = []
+        why = check_format_line(os.path.join(d, "run.log"), a.target)
+        if why:
+            fails.append(("(screen format)", why))
+        for name in todo:
             mask = read_mask(os.path.join(GOLDEN_DIR, name + ".mask.png"))
             g = read_png_rgb(os.path.join(GOLDEN_DIR, name + ".png"))
             why = compare_frame(g, frames[name], a.target, mask)
             if sum(mask) != gold[name][1] or sha(masked(g, mask)) != gold[name][0]:
                 why = "the golden itself does not match MANIFEST.tsv (%s)" % (why or "pixels equal")
             if why:
-                write_png_rgb(os.path.join(out, "actual%d-%s.png" % (attempt, name)), frames[name])
-                result[name] = (why, attempt)
-            else:
-                result[name] = (None, attempt)
-                pending.remove(name)
-        if not pending:
-            break
-    for name, _, _, _ in STEPS:
-        why, attempt = result[name]
-        if why:
-            print("FAIL  %-18s %s (all %d runs; actual%d-%s.png in %s)" % (name, why, a.attempts, attempt, name, out))
-        else:
-            print("ok    %-18s %6d pinned px (run %d)" % (name, gold[name][1], attempt))
-    print("agi_golden %s: %s (runs: %s)" % (a.target, "PASS" if not pending else "FAIL %d frame(s)" % len(pending), out))
-    return 1 if pending else 0
+                write_png_rgb(os.path.join(d, "actual-%s.png" % name), frames[name])
+                fails.append((name, why))
+        print("run %d: %s" % (attempt, "all %d frames match" % len(todo) if not fails else "%d failure(s)" % len(fails)))
+        last = fails
+        for name, why in fails:
+            print("   FAIL  %-18s %s" % (name, why))
+        if not fails:
+            print("agi_golden %s: PASS (run %d of %s, %d frames, %s)" % (a.target, attempt, a.attempts, len(todo), out))
+            return 0
+        if any(n == "(screen format)" for n, _ in fails):
+            break  # the wrong screen is not a desync: another run says the same
+    print("agi_golden %s: FAIL (%d run(s), last: %s; runs in %s)" % (a.target, attempt, [n for n, _ in last], out))
+    return 1
 
 
 def main(argv):
@@ -386,8 +500,10 @@ def main(argv):
     p.add_argument("--bin", default=os.path.expanduser("~/work/tmp/font-apply-engine-build/scummvm"))
     p.add_argument("--game", default=os.path.expanduser("~/work/tmp/maps-v3-run/lsl1agi/v3.pack/LSL1AGI/GAMES/LSL1AGI"))
     p.add_argument("--data", default=os.path.expanduser("~/work/tmp/maps-v3-run/data"))
-    p.add_argument("--target", choices=["clut8", "rgb565"], default="clut8")
-    p.add_argument("--attempts", type=int, default=5, help="whole runs a differing frame may be retried in (check)")
+    p.add_argument("--target", choices=["clut8", "auto", "rgb565"], default="clut8")
+    p.add_argument("--attempts", type=int, default=5, help="whole runs a failing run may be repeated in (check)")
+    p.add_argument("--no-format-check", action="store_true",
+                   help="record from a build older than E2 A1 (the E1 binary), which does not log its screen format")
     p.add_argument("--tmp", default=os.path.expanduser("~/work/tmp/font-apply-agi-golden"))
     a = p.parse_args(argv)
     os.makedirs(a.tmp, exist_ok=True)

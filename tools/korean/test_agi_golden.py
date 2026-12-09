@@ -64,22 +64,55 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(sum(g.stable_mask([a, a], None)), g.W * g.H)
         self.assertEqual(sum(g.places_mask([(600, 380, 700, 500)])), 40 * 20)   # clipped to the screen
 
-    def test_rgb565_of_an_ega_colour_survives_the_reduction(self):
-        # ScummVM saves an RGB565 pixel expanded by bit replication; reducing both sides to 565 makes the CLUT8 golden
-        # and the RGB screen comparable. 170 = 0xAA -> 5 bit 21 -> 0xAD (replicated); 85 = 0x55 -> 10 -> 0x52.
+    def test_rgb565_is_compared_exactly_against_the_expanded_golden(self):
+        # ScummVM saves an RGB565 pixel expanded by bit replication: 170 = 0xAA -> 5 bit 21 -> 0xAD, 85 = 0x55 -> 10 -> 0x52.
+        # The golden is expanded the same way and the ACTUAL frame is compared as it is (not reduced): a 565 screen's pixel
+        # off by one least significant bit is a difference.
         gold = put(frame(), 0, 0, (170, 85, 255))
-        expanded = put(frame(), 0, 0, (0xAD, 0x56, 0xFF))
+        shown = put(frame(), 0, 0, (g.expand_565(bytes((170, 85, 255)))[0], g.expand_565(bytes((170, 85, 255)))[1], 0xFF))
         all1 = bytes([1]) * (g.W * g.H)
-        self.assertIsNone(g.compare_frame(gold, expanded, "rgb565", all1))
-        # but a different EGA colour is a difference on RGB565 too
+        self.assertIsNone(g.compare_frame(gold, shown, "rgb565", all1))
+        # one LSB off in the shown frame fails (the old rule reduced both sides and passed this)
+        off = put(frame(), 0, 0, (shown[0] ^ 1, shown[1], shown[2]))
+        self.assertIsNotNone(g.compare_frame(gold, off, "rgb565", all1))
+        # a different EGA colour is a difference too
         other = put(frame(), 0, 0, (170, 85, 170))
         self.assertIsNotNone(g.compare_frame(gold, other, "rgb565", all1))
-        # and the same pixels are NOT equal as CLUT8 (the target decides the rule)
-        self.assertIsNotNone(g.compare_frame(gold, expanded, "clut8", all1))
+        # the CLUT8 rule is byte equality, and the native default (auto) uses it
+        self.assertIsNotNone(g.compare_frame(gold, shown, "clut8", all1))
+        self.assertIsNotNone(g.compare_frame(gold, shown, "auto", all1))
+        self.assertIsNone(g.compare_frame(gold, gold, "auto", all1))
+
+    def test_expand_565_is_idempotent_and_replicates_bits(self):
+        v = bytes((170, 85, 255, 0, 1, 2))
+        e = g.expand_565(v)
+        self.assertEqual(g.expand_565(e), e)
+        self.assertEqual(e[0], 0xAD)      # 170 >> 3 = 21 -> (21 << 3) | (21 >> 2)
+        self.assertEqual(e[2], 0xFF)
 
     def test_unknown_target_is_refused(self):
         with self.assertRaises(ValueError):
             g.compare_frame(frame(), frame(), "rgb888", bytes([1]) * (g.W * g.H))
+
+    def _log(self, line):
+        import tempfile
+        f = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
+        f.write("noise\n" + (g.FORMAT_LINE + line + "\n" if line else ""))
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_format_line_must_show_the_screen_the_target_needs(self):
+        rgb = "RGB565@2 for render target rgb565, RGB back buffer 500 KB"
+        c8 = "CLUT8 for render target clut8, RGB back buffer 0 KB"
+        self.assertIsNone(g.check_format_line(self._log(rgb), "rgb565"))
+        self.assertIsNone(g.check_format_line(self._log(c8), "clut8"))
+        self.assertIsNone(g.check_format_line(self._log(c8), "auto"))
+        # an RGB run that silently got a CLUT8 screen, an auto run that went RGB, and a build without the line all fail
+        self.assertIn("not the one rgb565 needs", g.check_format_line(self._log(c8), "rgb565"))
+        self.assertIn("not the one auto needs", g.check_format_line(self._log(rgb), "auto"))
+        self.assertIn("not the one rgb565 needs", g.check_format_line(self._log("RGB565@2 for render target clut8, RGB back buffer 0 KB"), "rgb565"))
+        self.assertIn("no 'Hi-res text", g.check_format_line(self._log(None), "clut8"))
 
     def test_every_ega_entry_maps_to_a_distinct_565_colour(self):
         reduced = set(g.to_565(bytes(c)) for c in g.EGA)
@@ -90,14 +123,38 @@ class CompareTest(unittest.TestCase):
 class GoldenFilesTest(unittest.TestCase):
     def test_goldens_agree_with_the_manifest(self):
         frames, inputs = g.read_manifest()
-        self.assertEqual(sorted(frames), sorted(n for n, _, _, _ in g.STEPS))
+        self.assertEqual(sorted(frames), sorted([n for n, _, _, _ in g.STEPS] + list(g.NONDETERMINISTIC)))
         self.assertTrue(inputs)
-        for name, (digest, count) in frames.items():
+        for name, (digest, count, status) in frames.items():
+            if name in g.NONDETERMINISTIC:
+                self.assertTrue(status.startswith("nondeterministic: "), name)  # said so, not silently unpinned
+                continue
+            self.assertEqual(status, "pinned", name)
             mask = g.read_mask(os.path.join(g.GOLDEN_DIR, name + ".mask.png"))
             rgb = g.read_png_rgb(os.path.join(g.GOLDEN_DIR, name + ".png"))
             self.assertEqual(sum(mask), count, name)
             self.assertGreaterEqual(count, g.MIN_PINNED, name)
             self.assertEqual(g.sha(g.masked(rgb, mask)), digest, name)
+
+    def test_the_text_frames_pin_different_pixels(self):
+        # input-hangul, reply-box and reply-closed once shared one hash (they pinned the same status-line strip): each must pin
+        # what makes it that frame. Frames that legitimately show the same screen (the menu back up, a closed box) are listed.
+        frames, _ = g.read_manifest()
+        same = [{"menu", "menu-up"}, {"status", "about-closed", "inventory-closed"}]
+        by = {}
+        for n, (digest, _, status) in frames.items():
+            if status == "pinned":
+                by.setdefault(digest, set()).add(n)
+        for names in by.values():
+            self.assertIn(names, same + [{n} for n in names if len(names) == 1])
+        for n in ("input-hangul", "reply-box", "reply-closed"):
+            self.assertEqual(len(by[frames[n][0]]), 1, n)
+
+    def test_the_anchor_is_leftys(self):
+        anchor = g.read_png_rgb(g.ANCHOR)
+        status = g.read_png_rgb(os.path.join(g.GOLDEN_DIR, "status.png"))
+        same = sum(1 for p in range(g.W * g.H) if anchor[p * 3:p * 3 + 3] == status[p * 3:p * 3 + 3])
+        self.assertGreater(same / float(g.W * g.H), g.ANCHOR_SIMILARITY)
 
     def test_goldens_are_ega_frames(self):
         # ScummVM's screenshot of a CLUT8 screen goes through a 5/6/5 bit surface (170 -> 0xAD, 85 -> 0x52 in red and blue),
