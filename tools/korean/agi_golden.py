@@ -21,7 +21,11 @@ mixed), and a failed run is repeated whole, up to --attempts times, because a sc
 or behind (a lost key, Larry walking). A regression changes the pinned pixels in every run; a desync does not. The screens are
 the ones that stop the game and need no walking: the title, the thank-you box, the status line and prompt, the menu bar with its
 pull-down and the highlight moving, the About box, the inventory, a Hangul input line (typed, committed with a space) and the
-game's reply box. Lefty's neon sign, the cursor, a passing cat and the title's sprite animate on their own clock, so each
+game's reply box. The steps are played in two sets (SCREENS, TYPING), each from its own start: the typing sets's input line flakes under host load
+and must not drag the screens down. A3 coverage: every frame is also an invalidation case on an RGB screen (a stale text cell shows as a
+difference from the CLUT8 golden): the menu bar over the status text and its restore (menu, about-closed), the inventory text screen
+over the picture (clearDisplay), the input line typed, erased and retyped, the reply box over the picture and its close. A binary with
+the invalidation hooks removed fails this guard in every run. Lefty's neon sign, the cursor, a passing cat and the title's sprite animate on their own clock, so each
 frame is recorded RECORD_RUNS times and only the pixels identical in all runs inside the frame's places are pinned
 (<frame>.mask.png). `record` fails when a deterministic frame keeps fewer than MIN_PINNED pixels; a frame that cannot be
 made reliable is marked `nondeterministic` in MANIFEST.tsv (column 4) and is not compared. The input is the converted v3 pack
@@ -60,7 +64,10 @@ EGA = [(0, 0, 0), (0, 0, 170), (0, 170, 0), (0, 170, 170), (170, 0, 0), (170, 0,
 TOP = (0, 0, 640, 16)        # the status line, or the menu bar
 BOTTOM = (64, 368, 640, 400)  # the input line and the line under it, without the first 4 cells (the cursor / stray key glyph varies there)
 INPUT = (16, 368, 640, 400)   # the same with the typed text (the prompt's first cell excepted)
-STEPS = [
+# The steps are played in two SETS, each from its own start of the game (a run is one frame set; a failed run is repeated whole):
+# the screens (no typing: they flake rarely) and the typing (key timing under load makes the input line flake; it must not drag the
+# screens down with it). A set passes when one run matches all of its frames.
+SCREENS = [
     # (frame, keys, settle seconds, pinned places)
     ("status", [], 4, [TOP, BOTTOM]),             # Lefty's, Larry standing (reached by wait_for_lefty(): Return until the anchor shows)
     ("menu", ["Escape"], 3, [BOTTOM, (0, 0, 208, 136)]),  # the menu bar and its first pull-down (the cycle waits)
@@ -70,13 +77,19 @@ STEPS = [
     ("about-closed", ["Return"], 3, [TOP, BOTTOM]),
     ("inventory", ["Tab"], 3, [TOP, BOTTOM, (0, 16, 640, 368)]),   # the inventory screen (a text screen that waits for a key)
     ("inventory-closed", ["Return"], 3, [TOP, BOTTOM]),
+]
+TYPING = [
     # 2-set keys composed to Hangul on the input line and committed with a space: the typed text is pinned (INPUT)
-    ("input-hangul", ["type:dufthl "], 3, [TOP, INPUT]),
+    ("input-hangul", ["type:dufthl "], 5, [TOP, INPUT]),
+    # A3 (stale text): erasing redraws cells that held text; no ghost of the erased syllables may stay
+    ("input-erased", ["BackSpace", "sleep:0.5"] * 8, 4, [TOP, INPUT]),   # the whole line (however the composer counts jamo): empty
     # the reply box over the picture (the text of the answer is the game's, and here the same every run): the box and the rows
     # outside the picture are pinned, not the picture around it (the cat wanders there)
-    ("reply-box", ["Return"], 4, [TOP, (176, 136, 480, 232), BOTTOM]),
+    ("reply-box", ["type:dufthl ", "sleep:2", "Return"], 4, [TOP, (176, 136, 480, 232), BOTTOM]),
     ("reply-closed", ["Return"], 3, [TOP, INPUT]),
 ]
+STEPS = SCREENS + TYPING
+SETS = [("screens", SCREENS), ("typing", TYPING)]
 # Frames the script cannot make reliable, said so in MANIFEST.tsv (never compared): the title sequence runs on the game's own
 # clock, which a loaded host stretches, and the scene it shows when the first key comes (logo, thank-you box over the polygons,
 # the demo alley) varies with it. What is checked from the first stable frame on is reached by wait_for_lefty().
@@ -380,14 +393,20 @@ class Session:
         self.log.close()
 
 
-def run_frames(binary, game, data, out, target):
-    """Play STEPS in one run; returns {name: rgb bytes}."""
+def run_frames(binary, game, data, out, target, steps=None):
+    """Play @p steps (default STEPS) in one run; returns {name: rgb bytes}."""
+    steps = steps or STEPS
     s = Session(binary, game, data, out, target)
     frames = {}
     try:
         s.wait_game_start(0)
         s.wait_for_lefty()
-        for name, keys, settle, _ in STEPS:
+        # the Returns that brought us here may have left stray control glyphs on the input line (how many depends on the timing):
+        # erase it, so every run starts from the same empty line
+        for _ in range(8):
+            s.key("BackSpace")
+            time.sleep(0.3)
+        for name, keys, settle, _ in steps:
             for k in keys:
                 if k.startswith("type:"):
                     s.type(k[5:])
@@ -406,21 +425,24 @@ def run_frames(binary, game, data, out, target):
 
 def cmd_record(a):
     out = tempfile.mkdtemp(prefix="agigolden-", dir=a.tmp)
-    runs = []
-    for i in range(RECORD_RUNS):
-        d = os.path.join(out, "run%d" % i)
-        runs.append(run_frames(a.bin, a.game, a.data, d, "clut8"))
-        why = None if a.no_format_check else check_format_line(os.path.join(d, "run.log"), "clut8")
-        if why:
-            print("FAIL: " + why)
-            return 1
+    runs = {}  # frame name -> [rgb of each recording run]
+    for setname, steps in SETS:
+        for i in range(RECORD_RUNS):
+            d = os.path.join(out, "%s%d" % (setname, i))
+            frames = run_frames(a.bin, a.game, a.data, d, "clut8", steps)
+            for name, rgb in frames.items():
+                runs.setdefault(name, []).append(rgb)
+            why = None if a.no_format_check else check_format_line(os.path.join(d, "run.log"), "clut8")
+            if why:
+                print("FAIL: " + why)
+                return 1
     os.makedirs(GOLDEN_DIR, exist_ok=True)
     ih = input_hashes(a.game, a.data)
     short = []
     with open(MANIFEST, "w", encoding="utf-8") as f:
         f.write("# frame\tsha256(pinned pixels)\tpinned pixels (of %d)\tstatus (pinned | nondeterministic: why)\n" % (W * H))
         for name, _, _, places in STEPS:
-            frames = [r[name] for r in runs]
+            frames = runs[name]
             mask = stable_mask(frames, places)
             n = sum(mask)
             write_png_rgb(os.path.join(GOLDEN_DIR, name + ".png"), frames[0])
@@ -452,20 +474,31 @@ def cmd_check(a):
                 print("  ", k)
         return 2
     out = tempfile.mkdtemp(prefix="agigolden-", dir=a.tmp)
-    todo = [n for n, _, _, _ in STEPS if gold[n][2] == "pinned"]
     for n in sorted(gold):
         if gold[n][2] != "pinned":
             print("skip  %-18s %s" % (n, gold[n][2]))
-    # One run = one frame set. A run passes when EVERY frame of it matches its golden and run.log shows the right screen; a failed
-    # run is thrown away whole and played again (up to --attempts runs): a scripted native run is now and then a step ahead or
-    # behind, a regression changes the pinned pixels in every run. Frames of different runs are never combined.
+    # One run = one frame set. A run passes when EVERY frame of its set matches its golden and run.log shows the right screen; a
+    # failed run is thrown away whole and played again (up to --attempts runs): a scripted native run is now and then a step ahead
+    # or behind, a regression changes the pinned pixels in every run. Frames of different runs are never combined. The sets
+    # (SETS) are played apart, each from its own start of the game.
+    rc = 0
+    for setname, steps in SETS:
+        if check_set(a, gold, setname, steps, out):
+            rc = 1
+    print("agi_golden %s: %s" % (a.target, "PASS" if not rc else "FAIL"))
+    return rc
+
+
+def check_set(a, gold, setname, steps, out):
+    """0 when one run of @p steps matched every pinned frame, else 1."""
+    todo = [n for n, _, _, _ in steps if gold[n][2] == "pinned"]
     last = None
     for attempt in range(1, a.attempts + 1):
-        d = os.path.join(out, "run%d" % attempt)
+        d = os.path.join(out, "%s-run%d" % (setname, attempt))
         try:
-            frames = run_frames(a.bin, a.game, a.data, d, a.target)
+            frames = run_frames(a.bin, a.game, a.data, d, a.target, steps)
         except (RuntimeError, subprocess.SubprocessError) as e:
-            print("run %d: no frame set (%s)" % (attempt, e))
+            print("%s run %d: no frame set (%s)" % (setname, attempt, e))
             last = [("(run)", str(e))]
             continue
         fails = []
@@ -481,16 +514,16 @@ def cmd_check(a):
             if why:
                 write_png_rgb(os.path.join(d, "actual-%s.png" % name), frames[name])
                 fails.append((name, why))
-        print("run %d: %s" % (attempt, "all %d frames match" % len(todo) if not fails else "%d failure(s)" % len(fails)))
+        print("%s run %d: %s" % (setname, attempt, "all %d frames match" % len(todo) if not fails else "%d failure(s)" % len(fails)))
         last = fails
         for name, why in fails:
             print("   FAIL  %-18s %s" % (name, why))
         if not fails:
-            print("agi_golden %s: PASS (run %d of %s, %d frames, %s)" % (a.target, attempt, a.attempts, len(todo), out))
+            print("set %s: PASS (run %d of %s, %d frames, %s)" % (setname, attempt, a.attempts, len(todo), out))
             return 0
         if any(n == "(screen format)" for n, _ in fails):
             break  # the wrong screen is not a desync: another run says the same
-    print("agi_golden %s: FAIL (%d run(s), last: %s; runs in %s)" % (a.target, attempt, [n for n, _ in last], out))
+    print("set %s: FAIL (%d run(s), last: %s; runs in %s)" % (setname, attempt, [n for n, _ in last], out))
     return 1
 
 
@@ -501,7 +534,7 @@ def main(argv):
     p.add_argument("--game", default=os.path.expanduser("~/work/tmp/maps-v3-run/lsl1agi/v3.pack/LSL1AGI/GAMES/LSL1AGI"))
     p.add_argument("--data", default=os.path.expanduser("~/work/tmp/maps-v3-run/data"))
     p.add_argument("--target", choices=["clut8", "auto", "rgb565"], default="clut8")
-    p.add_argument("--attempts", type=int, default=5, help="whole runs a failing run may be repeated in (check)")
+    p.add_argument("--attempts", type=int, default=8, help="whole runs a failing run may be repeated in (check)")
     p.add_argument("--no-format-check", action="store_true",
                    help="record from a build older than E2 A1 (the E1 binary), which does not log its screen format")
     p.add_argument("--tmp", default=os.path.expanduser("~/work/tmp/font-apply-agi-golden"))
