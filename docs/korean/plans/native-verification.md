@@ -147,7 +147,7 @@ No engine defect was found, so no code change; host `make test` was not re-run (
 
 | Item | Result | Evidence |
 |---|---|---|
-| 1 DOTT newspaper (`_blitAlso`) | **Reached, inconclusive.** Room 68 holds global script **147** (the whole newspaper: `loadRoom(68)`, `drawObject(726, local0)`, the seven headlines as `printText` strings with `color(35)` in charsets 7/4, then the spinning-paper actor and `delaySeconds(7)`). Started through the SCUMM debugger (`script 147 run 1`, local0 = 1; the stock `script N run` passes no argument, a local patch for the arguments was used for this run only and not committed; stdin debugger via `debug_cmd debugger`). The opcode trace shows the six `printText` calls executed (hi-res census: 45 glyphs to the back buffer), but **no headline is visible at the end, with hi-res on and with `hires_text=false` (the original path, 320x200)**: so the loss is not the hi-res layer. Cause not found (upstream `printCharIntern` comments call `_blitAlso` "likely broken"; the real caller of script 147 was not found: no `startScript(147,..)` in the decoded scripts, descumm of the object code fails). | `native2-dott-news-script147-frames.png`, `-final.png`, `-final-hiresoff-3x.png` |
+| 1 DOTT newspaper (`_blitAlso`) | **Reached; the cause was found later (see "DOTT newspaper, root cause" below).** Room 68 holds global script **147** (the whole newspaper: `loadRoom(68)`, `drawObject(726, local0)`, the seven headlines as `printText` strings with `color(35)` in charsets 7/4, then the spinning-paper actor and `delaySeconds(7)`). Started through the SCUMM debugger (`script 147 run 1`, local0 = 1; a local patch for the arguments, not committed). The opcode trace shows the six `printText` calls executed (45 glyphs to the back buffer), but no headline was visible at the end, with hi-res on and with `hires_text=false`. The first explanation (two-byte glyph drawn into the screen surface and erased by the imprint copy) was only part of it; the broken `색`/`물체` syllables seen here were an artifact of the debugger-started run, see below. | `native2-dott-news-script147-frames.png`, `-final.png`, `-final-hiresoff-3x.png` |
 | 2 MI2 room 33 colour cycling + text | **Pass**, both render targets. `--boot-param=33` runs the room's own cutscene (the lottery wheel cycles): Korean lines (`...말리 시장님이 개최하시는 마디 그라 파티 초대장도 있고...`, `당첨되셨군요, 손님!`) stay crisp over the cycling background in RGB565 AA and in CLUT8 1 bpp (text pixels do not cycle). **Observation (CLUT8 only):** the `...` (code 0x5E, `range.u+005e=original` in the v3 map) is drawn as `^` in the 1 bpp preset and as three dots in the AA preset; the map comment says the old map remapped 0x5E to U+2026, the v3 conversion kept `original` (harness data, not engine). | `native2-mi2-r33-textstrips-rgb.png`, `-textstrips-clut8.png`, `-ellipsis-clut8-3x.png`, `-ellipsis-rgb-3x.png` |
 | 3 Loom distaff + dialogue | **Dialogue pass, distaff not reached.** After the level menu the opening plays: the Bobbin dialogue (`당신의 열일곱번째 해가 밝아오고 있어요.`, `지팡이 끝에 ...`, `마을로 내려가 봐야지.`) is legible, centred, the English `Press F8 to toggle text on screen ON/OFF` banner is the game's own. The distaff is drawn only after the hero gets it (several minutes of play); not reached. | `native2-loom-dialogue-g12.png`, `-g14.png` |
 | 4 Transitions with text (fade/iris/dissolve), S1 and S2 | **Not captured.** MI1 intro (credits over scene cuts), MM (S1) and DOTT lobby were captured with `burst` (about one shot per engine poll, 200 shots in 5 s): every change was a single-frame cut, no intermediate effect frame was seen (the effect loops either do not poll or were not hit). Needs a scripted play to a real room change with a line up. | - |
@@ -172,7 +172,33 @@ Fix: draw the glyph into the back buffer, and copy its stroke margin (2 left/rig
 seen with a temporary local switch that suppressed that redraw; the real game's order (script slot of the caller) was not reproduced. Remaining oddities in the headline pictures: a few syllables are partly drawn
 (`색` as `ㅅ,`, `물체` as `솔ㅣ`) in both render modes, and with hi-res on some glyphs are the bold game glyph, others the face: not investigated (font data or cell matching).
 
-Follow-up: the dirty rect of a two-byte `_blitAlso` glyph now includes the stroke margin. Partial syllables (`색`, `물체`): `KOREAN07.FNT` (18x18, 3 bytes a row, header shadow mode 2) holds complete glyphs (dumped and rendered:
-`색` is whole), so it is not the font, the code mapping or `drawBits1Kor`; in the debugger-started run the page strips the spinning-paper actor passes are redrawn from the room image after the print, which erases an
-imprint (the room bitmap does not hold it) strip by strip: the likely cause of the partial and bold/thin look, not proven. A real flow (script 147 started by its game caller, text printed after the draw frame and
-after the room's entry script) was not reached.
+Follow-up: the dirty rect of a two-byte `_blitAlso` glyph now includes the stroke margin.
+
+**Verified outcome (supersedes the earlier "partial syllables, not investigated" note).** The partly drawn `색` (as `ㅅ,`) and `물체` (as `솔ㅣ`) were **not** a font, code-mapping or `drawBits1Kor` defect
+(`KOREAN07.FNT` holds complete glyphs) and not "partial syllables" in the glyph data: they were an artifact of the debugger-started run, in which the spinning-paper actor's page strips are redrawn from the room
+image after the print and erased the imprint strip by strip. The real bug was in our `HiResCellStore`: for `_blitAlso` text (imprinted into the room's back buffer) the hi-res cell of a glyph was **dropped when
+something covered it**, so when the cover went away the glyph was gone or half there. Fixed by two commits:
+
+- `20a9c8d140a` "SCUMM: Keep the hi-res cell of an imprinted (_blitAlso) glyph while it is covered": the imprint cell is kept dormant instead of being dropped;
+- `948d50642cf` "SCUMM: An imprint cell wakes only when all of its ink is back": a dormant cell wakes only when all of its ink pixels are back, not on one coincident pixel.
+
+Unit tests pin both: `test_imprintedScreenCellSurvivesBeingCovered` and `test_erasedImprintCellIsNotWokenByOneCoincidentPixel`.
+
+Still **unverified**: the real newspaper flow (script 147 started by its game caller, text printed after the draw frame and after the room's entry script, on the real game path rather than from the debugger), and the
+same behaviour on the CLUT8 (1 bpp) render target; the checks so far are the unit tests and the debugger-started run.
+
+## Towns Loom native verification (2026-12-08/09)
+
+**Route.** FM-Towns Loom is SCUMM v3. Without a hi-res map the game takes the plain v3 path: the 9x9 `korean00.fnt` glyphs on a 320x240 screen. With a `HIRESBIT.MAP` (or `data:` default) the engine takes the
+hi-res **text layer** route instead: faces rendered at 2x into the Towns 640x480 text layer, graphics scaled 2x underneath, no composite. Design, keys and backend requirements:
+`docs/korean/towns-text-layer.md`.
+
+**Music.** The Towns music is `Track*.fla` CD audio, played identically whichever `music_driver` is selected (the choice changes nothing audible for this game). A **0-byte `CDDA.SOU`** in the game folder silences it
+(the file is the CD-audio index; an empty one means no tracks), which is the way to run the game without music.
+
+**QEMU results (DOS engine, FreeDOS under QEMU, one instance at a time).** The Towns Loom 18px pack (`loomtwn-18px`) starts and shows the opening Korean text in the 18px face at 640x480 (the dialogue
+`성역에서 최고의회가 너의 출두를 기다리고 있다.` and the cliff scene); the DOS engine built from `ko-2026.4` `b6f61152d46` (final build) repeated this, together with the VGA Loom pack (Korean level menu after the
+CD-audio notice) and the KQ1 SCI pack (Korean title menu). Pictures: `~/work/tmp/ko-screenshots/dosfinal-*.png`, `townsloom-dos-18px-*.png`.
+
+**Not checked:** the distaff (shown only after the hero takes it, several minutes of play), the verbs, the sentence line, and scrolled rooms with text; these use the same `CharsetRendererV3::printChar()` seam but
+were not reached in any run.
