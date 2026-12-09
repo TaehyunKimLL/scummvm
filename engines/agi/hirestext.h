@@ -113,10 +113,17 @@ public:
 	int getGameBaseline() const { return _gameBaseline; }
 	/** How many times the warning that scale=1 is not honoured was given (0 or 1). */
 	uint scaleWarnings() const { return _scaleWarnings; }
+	/** How many faces the cache holds (tests): the RGB-only faces of a CLUT8 run are not among them. */
+	uint getFaceCacheCount() const { return _faces ? _faces->getCount() : 0; }
+	/** How many times a rebuild for the screen the backend gave failed and the old target stayed (setScreenFormat()). */
+	uint rebuildWarnings() const { return _rebuildWarnings; }
 
 private:
 	void clear();
-	bool anyCoverageFace(Common::Array<Common::String> &notes);
+	/** Whether a face of the map (read with no target's sections) has coverage: probed streamed, nothing is kept or read whole. */
+	bool anyCoverageFace(uint32 offeredTargets);
+	/** loadTargetSections() for @p target; when it fails the old target, map and chain stay (the caller says so). */
+	bool rebuildFor(Graphics::HiResRenderTarget target, Common::Array<Common::String> &notes);
 	/** Reads the map again with the sections of _target ([font:clut8] / [font:rgb]) and builds _set from it. */
 	bool loadTargetSections(Common::Array<Common::String> &notes);
 	bool buildSet(Common::Array<Common::String> &notes);
@@ -131,6 +138,7 @@ private:
 	bool _hangulAny;
 	uint _coverageWarnings;
 	uint _scaleWarnings;
+	uint _rebuildWarnings;
 	int _gameBaseline;
 	bool _log;                               ///< hires_text_log
 	Common::HashMap<uint32, bool> _missLogged;

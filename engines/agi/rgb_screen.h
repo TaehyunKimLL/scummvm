@@ -22,9 +22,11 @@
 #ifndef AGI_RGB_SCREEN_H
 #define AGI_RGB_SCREEN_H
 
+#include "common/list.h"
 #include "common/noncopyable.h"
 #include "common/scummsys.h"
 #include "graphics/pixelformat.h"
+#include "graphics/hires_text/hires_options.h"
 
 namespace Agi {
 
@@ -64,6 +66,48 @@ private:
 	byte *_data;
 	int _w, _h, _pitch;
 	Graphics::PixelFormat _format;
+};
+
+/**
+ * What GfxMgr does on an RGB screen, without the engine around it (so the host tests can run it): the screen format to ask the
+ * backend for, the back buffer, the palette in force, and the two operations AGI's drawing reaches the screen through. The
+ * display stays CLUT8 in GfxMgr; the presenter converts a rectangle of it and hands the converted pixels to a Sink (the
+ * backend's copyRectToScreen).
+ */
+class RgbPresenter : Common::NonCopyable {
+public:
+	class Sink {
+	public:
+		virtual ~Sink() {}
+		virtual void copyRect(const byte *pixels, int pitch, int x, int y, int w, int h) = 0;
+	};
+
+	/**
+	 * The list to hand initGraphics() for @p target: the backend's own format of that target (else of another RGB target,
+	 * Graphics::hiResPickScreenFormat), one entry because initGraphics() takes the first format the BACKEND likes from a list.
+	 * False (and an empty list: a CLUT8 screen) for a CLUT8 target or a backend with no RGB format.
+	 */
+	static bool formatRequest(Graphics::HiResRenderTarget target, const Common::List<Graphics::PixelFormat> &supported,
+	                          Common::List<Graphics::PixelFormat> &out);
+
+	bool create(int width, int height, const Graphics::PixelFormat &format) { _palette = nullptr; return _buffer.create(width, height, format); }
+	void free() { _buffer.free(); _palette = nullptr; }
+	bool isActive() const { return _buffer.isActive(); }
+	const RgbBackBuffer &buffer() const { return _buffer; }
+	uint32 byteSize() const { return _buffer.byteSize(); }
+
+	/**
+	 * The palette AGI set (256 x 3 bytes, kept by the caller and read again on every call). An RGB screen has no palette to change
+	 * under its pixels, so the whole display is converted again and handed to @p sink. This also presents what AGI drew into the
+	 * display and had not copied out yet (on a CLUT8 screen only the colours change): the callers set the palette before they draw.
+	 */
+	void setPalette(const byte *paletteRGB, const byte *frame, int frameWidth, Sink &sink);
+	/** The rectangle (clipped to the buffer) of @p frame converted through the palette in force and handed to @p sink. */
+	void present(const byte *frame, int frameWidth, int x, int y, int w, int h, Sink &sink);
+
+private:
+	RgbBackBuffer _buffer;
+	const byte *_palette;
 };
 
 } // End of namespace Agi

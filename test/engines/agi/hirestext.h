@@ -522,4 +522,92 @@ public:
 		TS_ASSERT(rgb.wantsRgb());
 		TS_ASSERT_EQUALS(rgb.coverageWarnings(), 0u);
 	}
+
+	// --- G5 follow-up: map pick with the target's sections, no whole load of RGB-only faces, a failed rebuild is said ---
+
+	// (a) the base [font] face is missing but [font:clut8] has one: the map is used, as before A1 (the pick merged :clut8 first)
+	void test_baseFaceMissingButClut8ChainUsable() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[fonts]\ngone=data:nowhere/GONE.SVF\nneo=data:fixture/JAMO.SVF\n"
+		                                      "[font]\nface=gone\n[font:clut8]\nface=neo\n");
+		Agi::AgiHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", notes));
+		TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+		for (uint i = 0; i < notes.size(); ++i)
+			TS_ASSERT(!notes[i].contains("using "));
+	}
+
+	// (b) every [font:clut8] face is missing: the map is refused and the engine's map is used, as before A1
+	void test_clut8FacesMissingFallsBackToTheEngineMap() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[fonts]\ngone=data:nowhere/GONE.SVF\nneo=data:fixture/JAMO.SVF\n"
+		                                      "[font]\nface=neo\n[font:clut8]\nface=gone\n");
+		files.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+		Agi::AgiHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", notes));
+		TS_ASSERT_EQUALS(notes.back(), Common::String("using ") + Agi::AgiHiResText::kDefaultMap);
+	}
+
+	// an RGB target whose [font:rgb] face is missing: the CLUT8 chain stays, with a note (no refusal of the whole map)
+	void test_rgbChainMissingStaysClut8() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", "[map]\nversion=3\n[fonts]\nng=data:aa/NG16P.SVF\ngone=data:nowhere/GONE.SVF\nneo=data:fixture/JAMO.SVF\n"
+		                                      "[font]\nface=neo\n[font:rgb]\nface=gone\n[font:clut8]\nface=neo\n");
+		Agi::AgiHiResText t;
+		Graphics::HiResOptions o;
+		o.target = Graphics::kHiResTargetRgb565;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+	}
+
+	// RGB-only AA faces are not loaded on a CLUT8 run (a DOS CLUT8 run would keep them in the cache for nothing)
+	void test_clut8RunDoesNotLoadRgbOnlyFaces() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText c8, rgb;
+		TS_ASSERT(c8.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetClut8), notes));
+		TS_ASSERT_EQUALS(c8.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(c8.getFaceCacheCount(), 1u); // JAMO only
+		TS_ASSERT(rgb.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT_EQUALS(rgb.getFaceCacheCount(), 3u);
+	}
+
+	// the probe reads a face's bpp without keeping it
+	void test_probeBppKeepsNothing() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		Graphics::HiResFaceCache cache(files);
+		Graphics::HiResFaceRef ref;
+		ref.name = "ng";
+		ref.data = true;
+		ref.path = Common::Path("aa/NG16P.SVF");
+		TS_ASSERT_EQUALS(cache.probeBpp(ref), 2u);
+		TS_ASSERT_EQUALS(cache.getCount(), 0u);
+		ref.path = Common::Path("aa/NOPE.SVF");
+		TS_ASSERT_EQUALS(cache.probeBpp(ref), 0u);
+	}
+
+	// a failed rebuild in setScreenFormat() is a warning, and the old target and chain stay usable
+	void test_failedRebuildKeepsTheOldTargetAndSaysSo() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText t;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb888);
+		files.removeFile("game/ko/HIRESBIT.MAP"); // the map can no longer be read: the rebuild for the new screen fails
+		Common::Array<Common::String> n;
+		t.setScreenFormat(Graphics::hiResTargetFormat(Graphics::kHiResTargetRgb565), n);
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb888);
+		TS_ASSERT(t.getFontSet() != nullptr);
+		TS_ASSERT_EQUALS(t.rebuildWarnings(), 1u);
+	}
 };

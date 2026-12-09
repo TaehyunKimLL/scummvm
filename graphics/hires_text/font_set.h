@@ -80,6 +80,11 @@ public:
 	SvfFace *get(const HiResFaceRef &ref, HiResLoadMode mode, Common::Array<Common::String> &warnings);
 	uint getCount() const { return _faces.size(); }
 	/**
+	 * The bits per pixel of the face @p ref names, read through a streamed open that is closed again: nothing is cached or
+	 * read whole (a caller that only asks whether a face has coverage must not pay the face's memory). 0 when it cannot be opened.
+	 */
+	uint probeBpp(const HiResFaceRef &ref);
+	/**
 	 * Reads the glyphs of the characters the map's [preload] lists for @p ref's face name once (a streamed face only), so
 	 * they sit in its block cache before the first line is drawn. A list that cannot be opened is one warning.
 	 */

@@ -38,7 +38,7 @@ const char *const AgiHiResText::kDefaultMap = "data:hires_text/maps/korean-defau
 
 AgiHiResText::AgiHiResText() : _files(nullptr), _ownFiles(false), _faces(nullptr), _target(Graphics::kHiResTargetClut8),
 	_set(nullptr), _hangulAny(false),
-	_coverageWarnings(0), _scaleWarnings(0), _gameBaseline(-1), _log(false) {
+	_coverageWarnings(0), _scaleWarnings(0), _rebuildWarnings(0), _gameBaseline(-1), _log(false) {
 }
 
 AgiHiResText::~AgiHiResText() {
@@ -78,7 +78,10 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	clear();
 	_files = files;
 	Graphics::HiResMapQualifiers q;
-	q.engine = "agi"; // the target's sections ([font:clut8], [font:rgb]) are merged once the target is resolved, as SCI does
+	q.engine = "agi";
+	// The map is picked as before A1: with its [font:clut8] sections merged, so a map whose base chain is unusable but whose
+	// CLUT8 chain is fine is still used, and one whose CLUT8 chain is missing is not (the engine's map takes over).
+	q.target = Graphics::kHiResTargetClut8;
 	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, *_files, _pick, notes)) {
 		if (!options.enabled || (options.mapSet && options.map.empty()))
 			return false;
@@ -89,15 +92,23 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 			return false;
 		notes.push_back(Common::String("using ") + kDefaultMap);
 	}
-	_faces = new Graphics::HiResFaceCache(*_files);
+	// the cache budget is hires_text_whole_kb (DOS: 64 KB); a face file above it is streamed
+	_faces = new Graphics::HiResFaceCache(*_files, (uint32)options.wholeKb * 1024);
 
 	// The screen target (E2 phase A1): render_target, else the map's, else RGB when a face has coverage and the backend offers it,
 	// else CLUT8 (Graphics::resolveRenderTarget, the rule of SCI and SCUMM S2). Before A1 AGI forced CLUT8 here.
 	Common::String note;
-	_target = Graphics::resolveRenderTarget(options, &_pick.map, anyCoverageFace(notes), offeredTargets, note);
+	_target = Graphics::resolveRenderTarget(options, &_pick.map, anyCoverageFace(offeredTargets), offeredTargets, note);
 	if (!note.empty())
 		notes.push_back(note);
-	if (!loadTargetSections(notes))
+	if (_target != Graphics::kHiResTargetClut8) {
+		// the RGB chain; when it cannot be built the CLUT8 chain of the pick stays (the paths of before A1)
+		if (!rebuildFor(_target, notes)) {
+			notes.push_back("the RGB chain of the map could not be built: the CLUT8 text stays");
+			_target = Graphics::kHiResTargetClut8;
+		}
+	}
+	if (_target == Graphics::kHiResTargetClut8 && !rebuildFor(Graphics::kHiResTargetClut8, notes))
 		return false;
 	if (!_pick.map.fontIds.empty())
 		notes.push_back("AGI has one font: the map's [font.N] sections are not used");
@@ -119,13 +130,37 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	return true;
 }
 
-bool AgiHiResText::anyCoverageFace(Common::Array<Common::String> &notes) {
-	bool any = false;
-	for (Graphics::HiResFaceNames::const_iterator it = _pick.map.faces.begin(); it != _pick.map.faces.end(); ++it) {
-		Graphics::SvfFace *face = _faces->get(it->_value, _pick.map.loadModeFor(it->_value), notes);
-		any = any || (face && face->getBpp() > 1);
+bool AgiHiResText::anyCoverageFace(uint32 offeredTargets) {
+	// A backend with no RGB screen never needs to know: the RGB-only faces are not even opened.
+	if (!(offeredTargets & ~(1u << Graphics::kHiResTargetClut8)))
+		return false;
+	Graphics::HiResMapQualifiers q;
+	q.engine = "agi"; // no target: the faces of every section
+	Common::ScopedPtr<Common::SeekableReadStream> s(_files->open(_pick.path));
+	Graphics::HiResMap map;
+	if (!s || !Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map))
+		return false;
+	for (Graphics::HiResFaceNames::const_iterator it = map.faces.begin(); it != map.faces.end(); ++it)
+		if (_faces->probeBpp(it->_value) > 1)
+			return true;
+	return false;
+}
+
+bool AgiHiResText::rebuildFor(Graphics::HiResRenderTarget target, Common::Array<Common::String> &notes) {
+	const Graphics::HiResRenderTarget oldTarget = _target;
+	const Graphics::HiResPick oldPick = _pick;
+	Graphics::HiResFontSet *oldSet = _set;
+	_set = nullptr; // buildSet() would delete it
+	_target = target;
+	if (loadTargetSections(notes)) {
+		delete oldSet;
+		return true;
 	}
-	return any;
+	delete _set;
+	_set = oldSet;
+	_pick = oldPick;
+	_target = oldTarget;
+	return false;
 }
 
 bool AgiHiResText::loadTargetSections(Common::Array<Common::String> &notes) {
@@ -134,10 +169,11 @@ bool AgiHiResText::loadTargetSections(Common::Array<Common::String> &notes) {
 	q.target = _target;
 	Common::ScopedPtr<Common::SeekableReadStream> s(_files->open(_pick.path));
 	Graphics::HiResMap map;
-	if (s && Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map))
-		_pick.map = map;
-	else
+	if (!s || !Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map)) {
 		notes.push_back("the map did not load again with the target's sections");
+		return false;
+	}
+	_pick.map = map;
 	for (uint i = 0; i < _pick.map.warnings.size(); ++i)
 		notes.push_back(_pick.map.warnings[i]);
 	return buildSet(notes);
@@ -189,8 +225,12 @@ void AgiHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::
 		return;
 	notes.push_back(Common::String("the backend gave a ") + Graphics::HiResFontMap::targetName(got) + " screen, not " +
 	                Graphics::HiResFontMap::targetName(_target) + ": the text follows the screen");
-	_target = got;
-	loadTargetSections(notes);
+	if (!rebuildFor(got, notes)) {
+		++_rebuildWarnings;
+		warning("Hi-res text: the text could not be rebuilt for the %s screen the backend gave; it stays built for %s",
+		        Graphics::HiResFontMap::targetName(got), Graphics::HiResFontMap::targetName(_target));
+		return;
+	}
 	_hangulAny = _pick.map.layout.hangulSet && _pick.map.layout.hangul == Graphics::kHangulBreakAny;
 }
 

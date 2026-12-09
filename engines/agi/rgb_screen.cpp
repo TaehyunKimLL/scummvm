@@ -66,4 +66,32 @@ void RgbBackBuffer::convertRect(const byte *frame, int width, int x, int y, int 
 		                                   nullptr, nullptr, x1 - x0, paletteRGB, Graphics::TextCompose::kStamp);
 }
 
+bool RgbPresenter::formatRequest(Graphics::HiResRenderTarget target, const Common::List<Graphics::PixelFormat> &supported,
+                                 Common::List<Graphics::PixelFormat> &out) {
+	out.clear();
+	Graphics::PixelFormat wanted;
+	if (target == Graphics::kHiResTargetClut8 || target == Graphics::kHiResTargetAuto ||
+	    !Graphics::hiResPickScreenFormat(target, supported, wanted))
+		return false;
+	out.push_back(wanted);
+	return true;
+}
+
+void RgbPresenter::setPalette(const byte *paletteRGB, const byte *frame, int frameWidth, Sink &sink) {
+	_palette = paletteRGB;
+	if (_buffer.isActive())
+		present(frame, frameWidth, 0, 0, _buffer.width(), _buffer.height(), sink);
+}
+
+void RgbPresenter::present(const byte *frame, int frameWidth, int x, int y, int w, int h, Sink &sink) {
+	if (!_buffer.isActive() || !_palette)
+		return;
+	const int x0 = MAX(x, 0), y0 = MAX(y, 0);
+	const int x1 = MIN(x + w, _buffer.width()), y1 = MIN(y + h, _buffer.height());
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	_buffer.convertRect(frame, frameWidth, x0, y0, x1 - x0, y1 - y0, _palette);
+	sink.copyRect(_buffer.pixelPtr(x0, y0), _buffer.pitch(), x0, y0, x1 - x0, y1 - y0);
+}
+
 } // End of namespace Agi

@@ -45,6 +45,9 @@ public:
 	void addText(const char *path, const char *text) {
 		addBytes(path, (const byte *)text, strlen(text));
 	}
+	void removeFile(const char *path) {
+		_files.erase(Common::String(path));
+	}
 	void addBytes(const char *path, const byte *data, uint32 size) {
 		Entry e;
 		e.data = data;

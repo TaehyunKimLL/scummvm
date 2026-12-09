@@ -44,7 +44,7 @@ namespace Agi {
 
 #include "agi/font.h"
 
-GfxMgr::GfxMgr(AgiBase *vm, GfxFont *font) : _vm(vm), _font(font), _activePalette(nullptr) {
+GfxMgr::GfxMgr(AgiBase *vm, GfxFont *font) : _vm(vm), _font(font) {
 	memset(&_paletteGfxMode, 0, sizeof(_paletteGfxMode));
 	memset(&_paletteTextMode, 0, sizeof(_paletteTextMode));
 
@@ -216,11 +216,8 @@ void GfxMgr::initVideo() {
 	// what the backend offers; on DOS the cap of DOS::renderTargetCapFromConf through getSupportedFormats(), CLUT8 by default).
 	// The backend gets the one format of that target, as SCI's driver does; no RGB format at all leaves the CLUT8 screen.
 	Common::List<Graphics::PixelFormat> formatList;
-	if (_vm->hiresTextActive() && _vm->_hiresText->wantsRgb()) {
-		Graphics::PixelFormat wanted;
-		if (Graphics::hiResPickScreenFormat(_vm->_hiresText->getTarget(), _vm->_system->getSupportedFormats(), wanted))
-			formatList.push_back(wanted);
-	}
+	if (_vm->hiresTextActive() && _vm->_hiresText->wantsRgb())
+		RgbPresenter::formatRequest(_vm->_hiresText->getTarget(), _vm->_system->getSupportedFormats(), formatList);
 	if (formatList.empty())
 		initGraphics(_displayScreenWidth, _displayScreenHeight);
 	else
@@ -232,12 +229,12 @@ void GfxMgr::initVideo() {
 		_vm->_hiresText->setScreenFormat(format, notes);
 		for (uint i = 0; i < notes.size(); ++i)
 			debugC(1, kDebugLevelText, "Hi-res text: %s", notes[i].c_str());
-		if (!format.isCLUT8() && !_rgbScreen.create(_displayScreenWidth, _displayScreenHeight, format))
+		if (!format.isCLUT8() && !_rgb.create(_displayScreenWidth, _displayScreenHeight, format))
 			error("AGI: no memory (%u KB) for the RGB back buffer of a %s screen; use render_target=clut8",
 			      (uint)(_displayScreenWidth * _displayScreenHeight * format.bytesPerPixel / 1024), format.toString().c_str());
 		debugC(1, kDebugLevelText, "Hi-res text: AGI screen format %s for render target %s, RGB back buffer %u KB",
 		       format.toString().c_str(), Graphics::HiResFontMap::targetName(_vm->_hiresText->getTarget()),
-		       (uint)(_rgbScreen.byteSize() / 1024));
+		       (uint)(_rgb.byteSize() / 1024));
 	}
 
 	setPalette(true); // set gfx-mode palette
@@ -255,7 +252,7 @@ void GfxMgr::deinitVideo() {
 	free(_mouseCursor.bitmapDataAllocated);
 	free(_mouseCursorBusy.bitmapDataAllocated);
 
-	_rgbScreen.free();
+	_rgb.free();
 	free(_displayScreen);
 	free(_gameScreen);
 	free(_priorityScreen);
@@ -379,19 +376,30 @@ void GfxMgr::copyDisplayToScreen() {
 	presentDisplayRect(0, 0, _displayScreenWidth, _displayScreenHeight);
 }
 
+namespace {
+
+// The backend's copyRectToScreen as the RgbPresenter's sink.
+class SystemSink : public RgbPresenter::Sink {
+public:
+	explicit SystemSink(OSystem *system) : _system(system) {}
+	void copyRect(const byte *pixels, int pitch, int x, int y, int w, int h) override {
+		_system->copyRectToScreen(pixels, pitch, x, y, w, h);
+	}
+
+private:
+	OSystem *_system;
+};
+
+} // End of anonymous namespace
+
 void GfxMgr::presentDisplayRect(int16 x, int16 y, int16 width, int16 height) {
-	if (!_rgbScreen.isActive()) {
+	if (!_rgb.isActive()) {
 		// CLUT8 screen: the call every copy site made before E2 phase A1, unchanged
 		_vm->_system->copyRectToScreen(_displayScreen + y * _displayScreenWidth + x, _displayScreenWidth, x, y, width, height);
 		return;
 	}
-	// RGB screen: the rectangle (clipped to the screen) is converted through the palette and handed over from the back buffer
-	const int x0 = MAX<int>(x, 0), y0 = MAX<int>(y, 0);
-	const int x1 = MIN<int>(x + width, _displayScreenWidth), y1 = MIN<int>(y + height, _displayScreenHeight);
-	if (x1 <= x0 || y1 <= y0)
-		return;
-	_rgbScreen.convertRect(_displayScreen, _displayScreenWidth, x0, y0, x1 - x0, y1 - y0, _activePalette);
-	_vm->_system->copyRectToScreen(_rgbScreen.pixelPtr(x0, y0), _rgbScreen.pitch(), x0, y0, x1 - x0, y1 - y0);
+	SystemSink sink(_vm->_system);
+	_rgb.present(_displayScreen, _displayScreenWidth, x, y, width, height, sink);
 }
 
 void GfxMgr::translateFontPosToDisplayScreen(int16 &x, int16 &y) const {
@@ -1517,14 +1525,16 @@ void GfxMgr::initPaletteCLUT(uint8 *destPalette, const uint16 *paletteCLUTData, 
 }
 
 void GfxMgr::setPalette(bool gfxModePalette) {
-	_activePalette = gfxModePalette ? _paletteGfxMode : _paletteTextMode;
-	if (_rgbScreen.isActive()) {
-		// An RGB screen has no palette (the backend refuses one): the whole display is converted again through the new palette.
-		if (_displayScreen)
-			copyDisplayToScreen();
+	const byte *palette = gfxModePalette ? _paletteGfxMode : _paletteTextMode;
+	if (_rgb.isActive()) {
+		// An RGB screen has no palette (the backend refuses one): the display is converted again through the new palette and
+		// presented whole. That also shows anything AGI drew and had not copied out yet; the callers (picture show, text screen,
+		// redraw, AGIPAL) set the palette before drawing, so it does not matter today (A3: audit when invalidation lands).
+		SystemSink sink(_vm->_system);
+		_rgb.setPalette(palette, _displayScreen, _displayScreenWidth, sink);
 		return;
 	}
-	_vm->_system->getPaletteManager()->setPalette(_activePalette, 0, 256);
+	_vm->_system->getPaletteManager()->setPalette(palette, 0, 256);
 }
 
 //Gets AGIPAL Data

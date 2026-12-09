@@ -77,6 +77,17 @@ SvfFace *HiResFaceCache::get(const HiResFaceRef &ref, HiResLoadMode mode, Common
 	return face;
 }
 
+uint HiResFaceCache::probeBpp(const HiResFaceRef &ref) {
+	const Common::Path path = _files.locate(ref);
+	Common::SeekableReadStream *stream = path.empty() ? nullptr : _files.open(path);
+	if (!stream)
+		return 0;
+	SvfFace face;
+	if (!face.loadStreamed(stream, DisposeAfterUse::YES, ref.name))
+		return 0;
+	return face.getBpp();
+}
+
 void HiResFaceCache::warm(SvfFace *face, const HiResFaceRef &ref, const HiResMap &map, Common::Array<Common::String> &warnings) {
 	// [preload] lists the characters a game draws with a streamed face: reading their glyphs once at load fills the block
 	// cache, so the first dialogue line does not seek the font file glyph by glyph (DESIGN 5.2, 8).
