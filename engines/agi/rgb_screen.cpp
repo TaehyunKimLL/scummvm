@@ -66,6 +66,134 @@ void RgbBackBuffer::convertRect(const byte *frame, int width, int x, int y, int 
 		                                   nullptr, nullptr, x1 - x0, paletteRGB, Graphics::TextCompose::kStamp);
 }
 
+void RgbBackBuffer::composeCells(const CoverageCells &cells, int x, int y, int w, int h, const byte *paletteRGB) {
+	if (!_data || !cells.isActive() || !cells.count() || !paletteRGB)
+		return;
+	const int x0 = MAX(x, 0), y0 = MAX(y, 0);
+	const int x1 = MIN(x + w, _w), y1 = MIN(y + h, _h);
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	const int k = CoverageCells::kCell;
+	// one table across the cells: the blended value of every channel for a text colour and coverage is made once (2 byte formats)
+	Graphics::TextCompose::Blend16 *table = nullptr;
+	if (Graphics::TextCompose::Blend16::supports(_format))
+		table = new Graphics::TextCompose::Blend16(_format);
+	for (int cy = y0 / k; cy <= (y1 - 1) / k; ++cy) {
+		for (int cx = x0 / k; cx <= (x1 - 1) / k; ++cx) {
+			const CoverageCells::Cell *cell = cells.cellAt(cx, cy);
+			if (!cell)
+				continue;
+			const int px0 = MAX(x0, cx * k), px1 = MIN(x1, cx * k + k);
+			const int n = px1 - px0;
+			byte background[k], text[k];
+			memset(background, cell->bg, k);
+			memset(text, cell->fg, k);
+			for (int row = MAX(y0, cy * k); row < MIN(y1, cy * k + k); ++row)
+				Graphics::TextCompose::convertSpan(_data + row * _pitch + px0 * _format.bytesPerPixel, _format, background, text,
+				                                   cell->cov + (row - cy * k) * k + (px0 - cx * k), n, paletteRGB,
+				                                   Graphics::TextCompose::kBlend, table);
+		}
+	}
+	delete table;
+}
+
+CoverageCells::CoverageCells() : _grid(nullptr), _w(0), _h(0), _cols(0), _rows(0), _count(0) {
+}
+
+CoverageCells::~CoverageCells() {
+	free();
+}
+
+bool CoverageCells::create(int width, int height) {
+	free();
+	if (width <= 0 || height <= 0)
+		return false;
+	_cols = (width + kCell - 1) / kCell;
+	_rows = (height + kCell - 1) / kCell;
+	_grid = (Cell **)calloc((size_t)_cols * (size_t)_rows, sizeof(Cell *));
+	if (!_grid) {
+		_cols = _rows = 0;
+		return false;
+	}
+	_w = width;
+	_h = height;
+	return true;
+}
+
+void CoverageCells::free() {
+	invalidateAll();
+	::free(_grid);
+	_grid = nullptr;
+	_w = _h = _cols = _rows = 0;
+	_count = 0;
+}
+
+bool CoverageCells::store(int x, int y, const byte *cov, byte fg, byte bg) {
+	if (!_grid)
+		return false;
+	if (x < 0 || y < 0 || x % kCell || y % kCell || x >= _w || y >= _h) {
+		invalidate(x, y, kCell, kCell); // the glyph writes pixels of other cells' territory: drop what it overwrote
+		return false;
+	}
+	Cell *&slot = _grid[(y / kCell) * _cols + x / kCell];
+	if (!slot) {
+		slot = (Cell *)malloc(sizeof(Cell));
+		if (!slot)
+			return false;
+		++_count;
+	}
+	memcpy(slot->cov, cov, sizeof(slot->cov));
+	slot->fg = fg;
+	slot->bg = bg;
+	return true;
+}
+
+void CoverageCells::invalidate(int x, int y, int w, int h) {
+	if (!_grid || !_count || w <= 0 || h <= 0)
+		return;
+	const int x0 = MAX(x, 0), y0 = MAX(y, 0);
+	const int x1 = MIN(x + w, _w), y1 = MIN(y + h, _h);
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	for (int cy = y0 / kCell; cy <= (y1 - 1) / kCell; ++cy)
+		for (int cx = x0 / kCell; cx <= (x1 - 1) / kCell; ++cx) {
+			Cell *&slot = _grid[cy * _cols + cx];
+			if (slot) {
+				::free(slot);
+				slot = nullptr;
+				--_count;
+			}
+		}
+}
+
+void CoverageCells::invalidateAll() {
+	if (!_grid || !_count)
+		return;
+	for (int i = 0; i < _cols * _rows; ++i) {
+		::free(_grid[i]);
+		_grid[i] = nullptr;
+	}
+	_count = 0;
+}
+
+const CoverageCells::Cell *CoverageCells::cellAt(int cx, int cy) const {
+	return (_grid && cx >= 0 && cy >= 0 && cx < _cols && cy < _rows) ? _grid[cy * _cols + cx] : nullptr;
+}
+
+void CoverageCells::effective(const byte *cov, byte transformXOR, byte transformOR, byte *out) {
+	for (int cy = 0; cy < kCell; ++cy) {
+		const byte orPattern = transformOR ? (((cy >> 1) & 1) ? (byte)(transformOR ^ 0xFF) : transformOR) : 0;
+		for (int cx = 0; cx < kCell; ++cx) {
+			byte c = cov[cy * kCell + cx];
+			if (transformXOR)
+				c = (byte)(255 - c);
+			if (orPattern & (0x80 >> ((cx >> 1) & 7)))
+				c = 255;
+			out[cy * kCell + cx] = c;
+		}
+	}
+}
+
 bool RgbPresenter::formatRequest(Graphics::HiResRenderTarget target, const Common::List<Graphics::PixelFormat> &supported,
                                  Common::List<Graphics::PixelFormat> &out) {
 	out.clear();
@@ -91,6 +219,7 @@ void RgbPresenter::present(const byte *frame, int frameWidth, int x, int y, int 
 	if (x1 <= x0 || y1 <= y0)
 		return;
 	_buffer.convertRect(frame, frameWidth, x0, y0, x1 - x0, y1 - y0, _palette);
+	_buffer.composeCells(_cells, x0, y0, x1 - x0, y1 - y0, _palette);
 	sink.copyRect(_buffer.pixelPtr(x0, y0), _buffer.pitch(), x0, y0, x1 - x0, y1 - y0);
 }
 

@@ -4,6 +4,7 @@
 #include "graphics/pixelformat.h"
 #include "graphics/hires_text/hires_options.h"
 
+#include "graphics/hires_text/text_compose.h"
 #include "agi/rgb_screen.h"
 
 // Agi::RgbBackBuffer (FONT-APPLY-PLAN E2 phase A1): the RGB copy of AGI's CLUT8 640x400 display. Every pixel it holds is the
@@ -298,5 +299,264 @@ public:
 		TS_ASSERT(p.create(W, H, formats(0)));
 		p.present(frame, W, 0, 0, W, H, r); // before the first palette
 		TS_ASSERT_EQUALS(r.calls.size(), 0u);
+	}
+
+	// --- E2 phase A2/A3: coverage cells (anti-aliased text on an RGB screen) and their invalidation ---
+
+	static void coverageOf(byte *cov, int mode) {
+		for (int i = 0; i < 256; ++i)
+			cov[i] = mode == 0 ? 0 : mode == 1 ? 255 : (byte)((i * 37 + 11) & 0xFF);
+	}
+	static uint32 expectedBlend(const byte *pal, byte fg, byte bg, byte cov) {
+		const Graphics::PixelFormat f = formats(0);
+		return Graphics::TextCompose::blendPixel(f, colorOf(pal, bg), pal[fg * 3], pal[fg * 3 + 1], pal[fg * 3 + 2], cov);
+	}
+
+public:
+	// a stored cell composes as blend(fg over bg) by coverage at present time, in the screen format
+	void test_aCellIsBlendedAtPresent() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		Recorder r;
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.storeCell(16, 16, cov, 200, 50));
+		p.present(frame, W, 0, 0, W, H, r);
+		for (int cy = 0; cy < 16; ++cy)
+			for (int cx = 0; cx < 16; ++cx)
+				TS_ASSERT_EQUALS(pixelAt(p.buffer(), 16 + cx, 16 + cy), expectedBlend(pal, 200, 50, cov[cy * 16 + cx]));
+		// outside the cell: the plain display
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 15, 16), colorOf(pal, frame[16 * W + 15]));
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 32, 31), colorOf(pal, frame[31 * W + 32]));
+	}
+
+	// coverage 0 is the background colour, 255 the text colour, exactly: a 1 bpp face looks the same as the CLUT8 stencil converted
+	void test_hardCoverageEqualsTheStencilConverted() {
+		byte pal[256 * 3], frame[W * H], cov[256], stencil[W * H];
+		palette2(pal, 0);
+		frameOf(frame);
+		for (int i = 0; i < 256; ++i)
+			cov[i] = ((i * 5 + (i >> 4)) & 3) ? 255 : 0;
+		memcpy(stencil, frame, sizeof(frame));
+		for (int cy = 0; cy < 16; ++cy)
+			for (int cx = 0; cx < 16; ++cx)
+				stencil[(16 + cy) * W + 32 + cx] = cov[cy * 16 + cx] ? 200 : 50;
+		Agi::RgbPresenter withCells, plain;
+		TS_ASSERT(withCells.create(W, H, formats(0)));
+		TS_ASSERT(plain.create(W, H, formats(0)));
+		Recorder r;
+		withCells.setPalette(pal, frame, W, r);
+		plain.setPalette(pal, stencil, W, r);
+		TS_ASSERT(withCells.storeCell(32, 16, cov, 200, 50));
+		withCells.present(stencil, W, 0, 0, W, H, r); // the display holds the stencil, the cell recomposes over it
+		plain.present(stencil, W, 0, 0, W, H, r);
+		TS_ASSERT_EQUALS(memcmp(withCells.buffer().data(), plain.buffer().data(), W * H * 2), 0);
+	}
+
+	// only the part of a cell inside the presented rectangle is composed; the rest of the buffer is not touched
+	void test_aPartialRectComposesItsPartOfTheCell() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		Recorder r;
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.storeCell(0, 0, cov, 7, 9));
+		p.present(frame, W, 4, 3, 6, 5, r);
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 5, 4), expectedBlend(pal, 7, 9, cov[4 * 16 + 5]));
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 9, 7), expectedBlend(pal, 7, 9, cov[7 * 16 + 9]));
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 10, 4), colorOf(pal, frame[4 * W + 10])); // outside the rectangle: not composed
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 3, 4), colorOf(pal, frame[4 * W + 3]));
+	}
+
+	// an invalidated cell is gone: the display shows (A3), neighbours stay; a rect that only touches the cell's edge leaves it
+	void test_invalidateDropsExactlyTheCellsItTouches() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		Recorder r;
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.storeCell(0, 0, cov, 7, 9));
+		TS_ASSERT(p.storeCell(16, 0, cov, 7, 9));
+		TS_ASSERT(p.storeCell(0, 16, cov, 7, 9));
+		TS_ASSERT_EQUALS(p.cellCount(), 3u);
+		p.invalidate(16, 0, 0, 5);   // empty: nothing
+		p.invalidate(32, 0, 8, 8);   // right of both
+		p.invalidate(0, 16, 16, 0);  // empty
+		TS_ASSERT_EQUALS(p.cellCount(), 3u);
+		p.invalidate(15, 15, 2, 2);  // the corner pixels of four cells (the 4th is not stored)
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		TS_ASSERT(p.storeCell(0, 0, cov, 7, 9));
+		TS_ASSERT(p.storeCell(16, 0, cov, 7, 9));
+		p.invalidate(16, 0, 1, 1);
+		TS_ASSERT_EQUALS(p.cellCount(), 1u);
+		p.present(frame, W, 0, 0, 32, 16, r);
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 20, 5), colorOf(pal, frame[5 * W + 20])); // the display, not the cell
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 4, 5), expectedBlend(pal, 7, 9, cov[5 * 16 + 4]));
+		p.invalidate(0, 0, 1, 1);
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+	}
+
+	// a rect that ends exactly on a cell boundary does not touch the next cell (right or below)
+	void test_invalidateAtTheCellBoundary() {
+		byte cov[256];
+		coverageOf(cov, 1);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		for (int y = 0; y < 32; y += 16)
+			for (int x = 0; x < 32; x += 16)
+				TS_ASSERT(p.storeCell(x, y, cov, 1, 2));
+		p.invalidate(0, 0, 16, 16);
+		TS_ASSERT_EQUALS(p.cellCount(), 3u);
+		TS_ASSERT(p.storeCell(0, 0, cov, 1, 2));
+		p.invalidate(16, 16, 16, 16);
+		TS_ASSERT_EQUALS(p.cellCount(), 3u);
+		p.invalidate(0, 0, 32, 16); // the top row only
+		TS_ASSERT_EQUALS(p.cellCount(), 1u);
+	}
+
+	void test_invalidateAllAndClip() {
+		byte cov[256];
+		coverageOf(cov, 1);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		for (int x = 0; x < W; x += 16)
+			TS_ASSERT(p.storeCell(x, 0, cov, 1, 2));
+		TS_ASSERT_EQUALS(p.cellCount(), 4u);
+		p.invalidate(-50, -50, 40, 40); // outside, left of the screen: nothing
+		p.invalidate(W + 3, 0, 20, 20);
+		TS_ASSERT_EQUALS(p.cellCount(), 4u);
+		p.invalidate(-3, -3, 10, 10);   // reaches into the first cell
+		TS_ASSERT_EQUALS(p.cellCount(), 3u);
+		p.invalidateAll();
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+	}
+
+	// a cell not on the 16 grid (a SystemUI string) is not kept (the stencil shows) and drops the cells it overlaps; so does one off screen
+	void test_unalignedCellsAreRefusedAndInvalidate() {
+		byte cov[256];
+		coverageOf(cov, 1);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		TS_ASSERT(p.storeCell(16, 16, cov, 1, 2));
+		TS_ASSERT(!p.storeCell(20, 16, cov, 1, 2));
+		TS_ASSERT_EQUALS(p.cellCount(), 0u); // the overlapped cell went
+		TS_ASSERT(p.storeCell(0, 0, cov, 1, 2));
+		TS_ASSERT(!p.storeCell(0, 4, cov, 1, 2));
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		TS_ASSERT(!p.storeCell(W, 0, cov, 1, 2));
+		TS_ASSERT(!p.storeCell(-16, 0, cov, 1, 2));
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		// storing over a cell replaces it
+		TS_ASSERT(p.storeCell(0, 0, cov, 1, 2));
+		TS_ASSERT(p.storeCell(0, 0, cov, 3, 4));
+		TS_ASSERT_EQUALS(p.cellCount(), 1u);
+	}
+
+	// the cell keeps palette INDICES: a palette switch recolours it with the display (text screen / AGIPAL)
+	void test_cellsFollowThePalette() {
+		byte gfx[256 * 3], text[256 * 3], frame[W * H], cov[256];
+		palette2(gfx, 0);
+		palette2(text, 9);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, formats(0)));
+		Recorder r;
+		p.setPalette(gfx, frame, W, r);
+		TS_ASSERT(p.storeCell(16, 16, cov, 200, 50));
+		p.present(frame, W, 0, 0, W, H, r);
+		p.setPalette(text, frame, W, r);
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 20, 20), expectedBlend(text, 200, 50, cov[4 * 16 + 4]));
+	}
+
+	void test_cellsOn32BitScreen() {
+		byte pal[256 * 3], frame[W * H], cov[256];
+		palette2(pal, 0);
+		frameOf(frame);
+		coverageOf(cov, 2);
+		const Graphics::PixelFormat f = formats(2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(W, H, f));
+		Recorder r; // reads 2 bytes: only a call count is used
+		p.setPalette(pal, frame, W, r);
+		TS_ASSERT(p.storeCell(0, 0, cov, 200, 50));
+		p.present(frame, W, 0, 0, W, H, r);
+		const uint32 bg = f.RGBToColor(pal[50 * 3], pal[50 * 3 + 1], pal[50 * 3 + 2]);
+		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 3, 2),
+		                 Graphics::TextCompose::blendPixel(f, bg, pal[200 * 3], pal[200 * 3 + 1], pal[200 * 3 + 2], cov[2 * 16 + 3]));
+	}
+
+	// the cell store is lazy: nothing is paid until a glyph is stored (RGB-only memory, 256 bytes a cell)
+	void test_cellStoreMemoryIsPerStoredCell() {
+		byte cov[256];
+		coverageOf(cov, 2);
+		Agi::RgbPresenter p;
+		TS_ASSERT(p.create(640, 400, formats(0)));
+		const uint32 empty = p.cellBytes();
+		TS_ASSERT(empty < 8 * 1024); // the grid of pointers only
+		for (int i = 0; i < 40; ++i)
+			TS_ASSERT(p.storeCell(i * 16, 0, cov, 1, 2));
+		TS_ASSERT(p.cellBytes() >= empty + 40 * 256);
+		TS_ASSERT(p.cellBytes() <= empty + 40 * 300);
+		p.invalidateAll();
+		TS_ASSERT_EQUALS(p.cellCount(), 0u);
+		TS_ASSERT_EQUALS(p.cellBytes(), empty); // dropped cells are freed (a full text screen is 1000 of them)
+	}
+
+	// invert (XOR) swaps fg and bg = coverage 255 - c; the greyed menu forces the pattern pixels to the text colour; the stencil is c' >= 128
+	void test_effectiveCoverageRules() {
+		byte cov[256], eff[256];
+		coverageOf(cov, 2);
+		Agi::CoverageCells::effective(cov, 0, 0, eff);
+		TS_ASSERT_EQUALS(memcmp(cov, eff, 256), 0);
+		Agi::CoverageCells::effective(cov, 0xFF, 0, eff);
+		for (int i = 0; i < 256; ++i)
+			TS_ASSERT_EQUALS(eff[i], (byte)(255 - cov[i]));
+		for (int to = 0; to < 2; ++to) {
+			const byte transformOR = to ? 0x55 : 0xAA;
+			Agi::CoverageCells::effective(cov, 0, transformOR, eff);
+			for (int cy = 0; cy < 16; ++cy) {
+				const byte pattern = ((cy >> 1) & 1) ? (byte)(transformOR ^ 0xFF) : transformOR;
+				for (int cx = 0; cx < 16; ++cx) {
+					const bool forced = (pattern & (0x80 >> ((cx >> 1) & 7))) != 0;
+					TS_ASSERT_EQUALS(eff[cy * 16 + cx], forced ? 255 : cov[cy * 16 + cx]);
+				}
+			}
+		}
+		// both: XOR first, then OR (the order the stencil path has)
+		Agi::CoverageCells::effective(cov, 0xFF, 0x55, eff);
+		TS_ASSERT_EQUALS(eff[0], (byte)(0x80 & 0x55 /* column 0 */ ? 255 : 255 - cov[0]));
+	}
+
+	// the stencil written into the CLUT8 display is the old rule: on = (coverage >= 128), inverted, or forced by the grey pattern
+	void test_stencilFromEffectiveCoverageIsTheOldRule() {
+		byte cov[256], eff[256];
+		coverageOf(cov, 2);
+		const byte xors[2] = { 0, 0xFF };
+		const byte ors[3] = { 0, 0x55, 0xAA };
+		for (int xi = 0; xi < 2; ++xi)
+			for (int oi = 0; oi < 3; ++oi) {
+				Agi::CoverageCells::effective(cov, xors[xi], ors[oi], eff);
+				for (int cy = 0; cy < 16; ++cy) {
+					const byte orPattern = ors[oi] ? (((cy >> 1) & 1) ? (byte)(ors[oi] ^ 0xFF) : ors[oi]) : 0;
+					for (int cx = 0; cx < 16; ++cx) {
+						bool on = cov[cy * 16 + cx] >= 128;
+						if (xors[xi])
+							on = !on;
+						if (orPattern & (0x80 >> ((cx >> 1) & 7)))
+							on = true;
+						TS_ASSERT_EQUALS(eff[cy * 16 + cx] >= 128, on);
+					}
+				}
+			}
 	}
 };

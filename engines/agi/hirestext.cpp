@@ -263,6 +263,10 @@ bool AgiHiResText::hasGlyph(uint32 cp) const {
 }
 
 bool AgiHiResText::glyph(uint32 cp, uint16 rows[16]) {
+	return glyph(cp, rows, nullptr);
+}
+
+bool AgiHiResText::glyph(uint32 cp, uint16 rows[16], byte *coverage) {
 	if (!_set || cp < 0x80 || _set->route(cp) < 0)
 		return false;
 	_cell.clear();
@@ -282,9 +286,13 @@ bool AgiHiResText::glyph(uint32 cp, uint16 rows[16]) {
 	}
 	for (int y = 0; y < kCell; ++y) {
 		uint16 bits = 0;
-		for (int px = 0; px < kCell; ++px)
-			if (_cell.getCoverage(px, y) >= 128)
+		for (int px = 0; px < kCell; ++px) {
+			const byte c = _cell.getCoverage(px, y);
+			if (coverage)
+				coverage[y * kCell + px] = c;
+			if (c >= 128)
 				bits |= (uint16)(0x8000 >> px);
+		}
 		rows[y] = bits;
 	}
 	return true;

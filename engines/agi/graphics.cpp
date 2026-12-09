@@ -456,6 +456,7 @@ void GfxMgr::clear(byte color, byte priority) {
  */
 void GfxMgr::clearDisplay(byte color, bool copyToScreen) {
 	memset(_displayScreen, color, _displayPixels);
+	_rgb.invalidateAll(); // A3: every pixel written
 
 	if (copyToScreen) {
 		copyDisplayToScreen();
@@ -482,6 +483,8 @@ void GfxMgr::putPixel(int16 x, int16 y, byte drawMask, byte color, byte priority
  */
 void GfxMgr::putPixelOnDisplay(int16 x, int16 y, byte color) {
 	uint32 offset = 0;
+
+	_rgb.invalidate(x, y, 2, 2); // A3 (a 1 pixel write when not upscaled: the 2x2 covers it)
 
 	switch (_upscaledHires) {
 	case DISPLAY_UPSCALED_DISABLED:
@@ -611,6 +614,12 @@ void GfxMgr::render_Block(int16 x, int16 y, int16 width, int16 height, bool copy
 	if (!render_Clip(x, y, width, height, 0, SCRIPT_WIDTH, SCRIPT_HEIGHT)) {
 		warning("render_Block ignored by clipping. x: %d, y: %d, w: %d, h: %d", x, y, width, height);
 		return;
+	}
+
+	if (_rgb.isActive()) { // A3: the picture / sprite blocks write display pixels
+		int16 dx = x, dy = y, dw = width, dh = height;
+		translateGameRectToDisplayScreen(dx, dy, dw, dh);
+		_rgb.invalidate(dx, dy, dw, dh);
 	}
 
 	switch (_vm->_renderMode) {
@@ -1136,6 +1145,7 @@ void GfxMgr::drawBox(int16 x, int16 y, int16 width, int16 height, byte backgroun
  * Draw a rectangle to the display screen
  */
 void GfxMgr::drawDisplayRect(int16 x, int16 y, int16 width, int16 height, byte color, bool copyToScreen) {
+	_rgb.invalidate(x, y, width, height); // A3: window / menu / button fills write display pixels
 	switch (_vm->_renderMode) {
 	case Common::kRenderCGA:
 		drawDisplayRectCGA(x, y, width, height, color);
@@ -1279,11 +1289,14 @@ void GfxMgr::drawCharacterOnDisplay(int16 x, int16 y, uint32 character, byte for
 	// (D5: basic Latin stays AGI's, scaled 2x2 as today).
 	if (_vm->_hiresText && _upscaledHires == DISPLAY_UPSCALED_640x400) {
 		uint16 rows[16];
-		if (_vm->_hiresText->glyph(character, rows)) {
-			drawCoverageOnDisplay(x, y, rows, foreground, background, transformXOR, transformOR);
+		byte coverage[AgiHiResText::kCell * AgiHiResText::kCell];
+		const bool rgb = _rgb.isActive(); // A2: the coverage is kept for the RGB screen, the stencil goes to the display as ever
+		if (_vm->_hiresText->glyph(character, rows, rgb ? coverage : nullptr)) {
+			drawCoverageOnDisplay(x, y, rows, foreground, background, transformXOR, transformOR, rgb ? coverage : nullptr);
 			return;
 		}
 	}
+	_rgb.invalidate(x, y, _displayFontWidth, _displayFontHeight); // A3: AGI's own font writes the cell's pixels (no coverage)
 
 	// AGI's font has 256 glyphs. In UTF-8 text mode a code point above
 	// ASCII that no face drew (no map, or the map leaves it to AGI's font)
@@ -1338,7 +1351,7 @@ void GfxMgr::drawCharacterOnDisplay(int16 x, int16 y, uint32 character, byte for
  * is set, background elsewhere, with the same invert (XOR) and greyed-menu
  * (OR 0x55/0xAA, per 8x8 font row = 2 display rows) looks AGI's font gets.
  */
-void GfxMgr::drawCoverageOnDisplay(int16 x, int16 y, const uint16 *rows, byte foreground, byte background, byte transformXOR, byte transformOR) {
+void GfxMgr::drawCoverageOnDisplay(int16 x, int16 y, const uint16 *rows, byte foreground, byte background, byte transformXOR, byte transformOR, const byte *coverage) {
 	for (int16 cy = 0; cy < 16; cy++) {
 		const byte orPattern = transformOR ? (((cy >> 1) & 1) ? (byte)(transformOR ^ 0xFF) : transformOR) : 0;
 		for (int16 cx = 0; cx < 16; cx++) {
@@ -1351,6 +1364,13 @@ void GfxMgr::drawCoverageOnDisplay(int16 x, int16 y, const uint16 *rows, byte fo
 				continue; // a cell placed partly off the display is clipped, never written outside it
 			putFontPixelOnDisplay(x, y, cx, cy, on ? foreground : background, true);
 		}
+	}
+	if (coverage) {
+		// A2: the cell keeps the glyph's coverage (invert and greyed look folded in); present composes it over the stencil. A cell
+		// off the 16 grid or partly off the display is not kept (the stencil shows) and drops what it overwrote.
+		byte effective[CoverageCells::kCell * CoverageCells::kCell];
+		CoverageCells::effective(coverage, transformXOR, transformOR, effective);
+		_rgb.storeCell(x, y, effective, foreground, background);
 	}
 	copyDisplayRectToScreen(x, y, _displayFontWidth, _displayFontHeight);
 }
@@ -1529,7 +1549,9 @@ void GfxMgr::setPalette(bool gfxModePalette) {
 	if (_rgb.isActive()) {
 		// An RGB screen has no palette (the backend refuses one): the display is converted again through the new palette and
 		// presented whole. That also shows anything AGI drew and had not copied out yet; the callers (picture show, text screen,
-		// redraw, AGIPAL) set the palette before drawing, so it does not matter today (A3: audit when invalidation lands).
+		// redraw, AGIPAL) set the palette before drawing, so it does not show. A3 audited this: the back buffer keeps no indices, so the
+		// part not yet presented cannot be told apart without a second 256 KB CLUT8 copy; not done. The valid text cells are composed
+		// again by index, so they follow the new palette.
 		SystemSink sink(_vm->_system);
 		_rgb.setPalette(palette, _displayScreen, _displayScreenWidth, sink);
 		return;

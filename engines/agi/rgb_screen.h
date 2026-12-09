@@ -53,6 +53,12 @@ public:
 	 */
 	void convertRect(const byte *frame, int width, int x, int y, int w, int h, const byte *paletteRGB);
 
+	/**
+	 * The valid @p cells inside the rectangle (clipped) composed over what convertRect() wrote there: blend(text colour over background
+	 * colour by the cell's coverage), in the screen format's channels. Call after convertRect() of the same rectangle.
+	 */
+	void composeCells(const class CoverageCells &cells, int x, int y, int w, int h, const byte *paletteRGB);
+
 	const byte *data() const { return _data; }
 	/** The first byte of pixel (x, y), the pointer copyRectToScreen() takes with pitch(). */
 	const byte *pixelPtr(int x, int y) const { return _data + y * _pitch + x * _format.bytesPerPixel; }
@@ -66,6 +72,64 @@ private:
 	byte *_data;
 	int _w, _h, _pitch;
 	Graphics::PixelFormat _format;
+};
+
+/**
+ * The coverage of the 16x16 text cells on the 16 pixel grid of the display (E2 phase A2): per cell the 256 coverage values of
+ * the glyph (anti-aliased, no cut at 128) and the text and background palette INDICES. AGI's CLUT8 display keeps the 1 bpp
+ * stencil of every glyph as before; on an RGB screen a cell that is still valid is composed over it when its rectangle is
+ * presented: blend(text colour over background colour, coverage). Invert (XOR) swaps the two colours (coverage 255 - c), the
+ * greyed menu (OR) forces the pattern pixels to the text colour (coverage 255): effective() folds both into the stored values.
+ *
+ * A3: anything else that writes display pixels of a cell must call invalidate() (GfxMgr's writers do), which drops the cell; the
+ * display's own pixels then show. A glyph at a position off the grid (a SystemUI string) is not kept: its stencil shows.
+ * Cells are allocated one by one (256 + 2 bytes) so a text screen pays for what it shows: 1000 cells (a full 40x25 text screen) are
+ * ~252 KB, the cell grid itself 4 KB (8 KB on a 64 bit host).
+ */
+class CoverageCells : Common::NonCopyable {
+public:
+	enum { kCell = 16 };
+	struct Cell {
+		byte cov[kCell * kCell];
+		byte fg, bg;
+	};
+
+	CoverageCells();
+	~CoverageCells();
+
+	/** A grid for a @p width x @p height display (rounded up to whole cells); false when it cannot be allocated. */
+	bool create(int width, int height);
+	void free();
+	bool isActive() const { return _grid != nullptr; }
+
+	/**
+	 * Keeps the cell at display position (@p x, @p y) with the effective coverage @p cov (256 values, row by row). True when kept;
+	 * false when (x, y) is off the 16 grid or off the display: then the cells it overlaps are dropped (their pixels are written)
+	 * and the caller's stencil is what shows.
+	 */
+	bool store(int x, int y, const byte *cov, byte fg, byte bg);
+	/** Drops every cell that has a pixel in the rectangle (clipped to the display; empty or outside: nothing). */
+	void invalidate(int x, int y, int w, int h);
+	void invalidateAll();
+	/** The cell with its origin at grid position (@p cx, @p cy), null when none is valid. */
+	const Cell *cellAt(int cx, int cy) const;
+	uint count() const { return _count; }
+	int cols() const { return _cols; }
+	int rows() const { return _rows; }
+	/** The bytes held: the grid and the cells in it. */
+	uint32 byteSize() const { return _grid ? (uint32)(_cols * _rows * sizeof(Cell *)) + _count * (uint32)sizeof(Cell) : 0; }
+
+	/**
+	 * The effective coverage of a stencil draw: @p cov with invert (@p transformXOR nonzero: 255 - c) and the greyed look
+	 * (@p transformOR: 0x55 or 0xAA per 8x8 font row, which is 2 display rows; the pattern pixels become 255), the order of
+	 * AGI's stencil path. @p out may be @p cov.
+	 */
+	static void effective(const byte *cov, byte transformXOR, byte transformOR, byte *out);
+
+private:
+	Cell **_grid;
+	int _w, _h, _cols, _rows;
+	uint _count;
 };
 
 /**
@@ -90,16 +154,32 @@ public:
 	static bool formatRequest(Graphics::HiResRenderTarget target, const Common::List<Graphics::PixelFormat> &supported,
 	                          Common::List<Graphics::PixelFormat> &out);
 
-	bool create(int width, int height, const Graphics::PixelFormat &format) { _palette = nullptr; return _buffer.create(width, height, format); }
-	void free() { _buffer.free(); _palette = nullptr; }
+	bool create(int width, int height, const Graphics::PixelFormat &format) {
+		_palette = nullptr;
+		_cells.free();
+		return _buffer.create(width, height, format) && _cells.create(width, height);
+	}
+	void free() { _buffer.free(); _cells.free(); _palette = nullptr; }
 	bool isActive() const { return _buffer.isActive(); }
 	const RgbBackBuffer &buffer() const { return _buffer; }
+	/** The back buffer's bytes (the cells are counted by cellBytes(): they are allocated as glyphs are drawn). */
 	uint32 byteSize() const { return _buffer.byteSize(); }
+	uint32 cellBytes() const { return _cells.byteSize(); }
+	uint cellCount() const { return _cells.count(); }
+
+	/** CoverageCells::store(): a glyph's cell (effective coverage, text and background index); false: the stencil shows. */
+	bool storeCell(int x, int y, const byte *coverage, byte fg, byte bg) { return _cells.store(x, y, coverage, fg, bg); }
+	/** A3: something else wrote the display's pixels in the rectangle: the cells it touches are dropped. */
+	void invalidate(int x, int y, int w, int h) { _cells.invalidate(x, y, w, h); }
+	void invalidateAll() { _cells.invalidateAll(); }
 
 	/**
 	 * The palette AGI set (256 x 3 bytes, kept by the caller and read again on every call). An RGB screen has no palette to change
-	 * under its pixels, so the whole display is converted again and handed to @p sink. This also presents what AGI drew into the
-	 * display and had not copied out yet (on a CLUT8 screen only the colours change): the callers set the palette before they draw.
+	 * under its pixels, so the whole display is converted again (the valid cells composed over it, by index: they follow the new
+	 * palette) and handed to @p sink. This also presents what AGI drew into the display and had not copied out yet (on a CLUT8
+	 * screen only the colours change). A3 does not remove that: the back buffer holds no indices, so the unpresented part cannot be
+	 * told from the rest without a second CLUT8 copy (256 KB); the callers (picture show, text screen, redraw, AGIPAL) set the palette
+	 * before they draw, which is why it does not show.
 	 */
 	void setPalette(const byte *paletteRGB, const byte *frame, int frameWidth, Sink &sink);
 	/** The rectangle (clipped to the buffer) of @p frame converted through the palette in force and handed to @p sink. */
@@ -107,6 +187,7 @@ public:
 
 private:
 	RgbBackBuffer _buffer;
+	CoverageCells _cells;
 	const byte *_palette;
 };
 

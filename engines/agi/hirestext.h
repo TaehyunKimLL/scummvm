@@ -99,6 +99,8 @@ public:
 	 * larger than the cell down to fit it at setup, cell=game cuts it at the cell.
 	 */
 	bool glyph(uint32 cp, uint16 rows[16]);
+	/** glyph() that also gives the coverage the stencil was cut from (256 values, row by row; null: not wanted), E2 phase A2. */
+	bool glyph(uint32 cp, uint16 rows[16], byte *coverage);
 	/** Whether a face has @p cp (glyph() answers true for a character no face has: it draws the missing box). */
 	bool hasGlyph(uint32 cp) const;
 

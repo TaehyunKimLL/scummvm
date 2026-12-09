@@ -610,4 +610,50 @@ public:
 		TS_ASSERT(t.getFontSet() != nullptr);
 		TS_ASSERT_EQUALS(t.rebuildWarnings(), 1u);
 	}
+
+	// --- E2 phase A2: the coverage of a glyph, without the 128 cut ---
+
+	// glyph() gives the cut stencil as before and, when asked, the coverage the stencil was cut from
+	void test_glyphGivesItsCoverage() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText t;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT(t.wantsRgb());
+		bool soft = false;
+		for (uint32 cp = 0xAC00; cp <= 0xAC00 + 2000; cp += 13) {
+			uint16 rows[16], rows2[16];
+			byte cov[256];
+			TS_ASSERT(t.glyph(cp, rows, cov));
+			TS_ASSERT(t.glyph(cp, rows2));
+			TS_ASSERT_EQUALS(memcmp(rows, rows2, sizeof(rows)), 0);
+			for (int y = 0; y < 16; ++y)
+				for (int x = 0; x < 16; ++x) {
+					TS_ASSERT_EQUALS((rows[y] & (0x8000 >> x)) != 0, cov[y * 16 + x] >= 128);
+					soft = soft || (cov[y * 16 + x] > 0 && cov[y * 16 + x] < 255);
+				}
+		}
+		TS_ASSERT(soft); // the 2 bpp face really has intermediate coverage
+		uint16 rows[16];
+		byte cov[256];
+		TS_ASSERT(!t.glyph('A', rows, cov)); // AGI's own font: no face glyph
+	}
+
+	// a 1 bpp chain has only 0 and 255
+	void test_oneBitGlyphCoverageIsHard() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", gameMap());
+		Common::Array<Common::String> notes;
+		Agi::AgiHiResText t;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", notes));
+		for (uint32 cp = 0xAC00; cp <= 0xAC00 + 600; cp += 7) {
+			uint16 rows[16];
+			byte cov[256];
+			TS_ASSERT(t.glyph(cp, rows, cov));
+			for (int i = 0; i < 256; ++i)
+				TS_ASSERT(cov[i] == 0 || cov[i] == 255);
+		}
+	}
 };
