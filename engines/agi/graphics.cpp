@@ -1296,7 +1296,6 @@ void GfxMgr::drawCharacterOnDisplay(int16 x, int16 y, uint32 character, byte for
 			return;
 		}
 	}
-	_rgb.glyphDrawn(x, y, _displayFontWidth, _displayFontHeight, nullptr, 0, 0); // A3: AGI's own font writes the cell's pixels (no coverage)
 
 	// AGI's font has 256 glyphs. In UTF-8 text mode a code point above
 	// ASCII that no face drew (no map, or the map leaves it to AGI's font)
@@ -1343,7 +1342,7 @@ void GfxMgr::drawCharacterOnDisplay(int16 x, int16 y, uint32 character, byte for
 			transformOR ^= 0xFF;
 	}
 
-	copyDisplayRectToScreen(x, y, _displayFontWidth, _displayFontHeight);
+	glyphToScreen(x, y, nullptr, 0, 0); // AGI's own font: no coverage
 }
 
 /**
@@ -1360,13 +1359,21 @@ void GfxMgr::drawCoverageOnDisplay(int16 x, int16 y, const uint16 *rows, byte fo
 			putFontPixelOnDisplay(x, y, cx, cy, on ? foreground : background, true);
 		}
 	}
+	byte effective[CoverageCells::kCell * CoverageCells::kCell];
 	if (coverage) {
 		// A2: the cell keeps the glyph's coverage (invert and greyed look folded in); present composes it over the stencil. A cell
 		// off the 16 grid or partly off the display is not kept (the stencil shows) and drops what it overwrote.
-		byte effective[CoverageCells::kCell * CoverageCells::kCell];
 		CoverageCells::effective(coverage, transformXOR, transformOR, effective);
-		_rgb.glyphDrawn(x, y, _displayFontWidth, _displayFontHeight, effective, foreground, background);
 	}
+	glyphToScreen(x, y, coverage ? effective : nullptr, foreground, background);
+}
+
+/**
+ * The end of every glyph draw: tells the RGB cells what was drawn (kept with coverage, or dropped when AGI's own font wrote the cell's
+ * pixels), then copies the cell to the screen. One call site for both paths: a path that forgot it would leave stale cells.
+ */
+void GfxMgr::glyphToScreen(int16 x, int16 y, const byte *effectiveCoverage, byte foreground, byte background) {
+	_rgb.glyphDrawn(x, y, _displayFontWidth, _displayFontHeight, effectiveCoverage, foreground, background);
 	copyDisplayRectToScreen(x, y, _displayFontWidth, _displayFontHeight);
 }
 
