@@ -55,12 +55,14 @@ bool chainFactor(int size, int tallest, int multiplier, uint &num, uint &den);
 void scaledBox(const Common::Array<FaceBox> &faces, uint num, uint den, int &line, int &width);
 
 /**
- * cell=glyph where the engine's cell cannot grow: whether the chain at num/den must be fitted: its ascent (the body of the
- * glyphs, all of a Hangul syllable) is taller than @p maxLine, or (when @p maxWidth > 0) its widest cell is wider than
- * @p maxWidth. A chain that only overhangs the cell with its descent keeps its size: the engines always drew it so (the
- * shipped SCUMM maps have faces one or two rows taller than the charset's cell), and only descender rows are lost.
+ * cell=glyph where the engine's cell cannot grow: whether the chain at num/den must be fitted. With align=cell: its ascent (the
+ * body of the glyphs, all of a Hangul syllable) is taller than @p maxLine, or (when @p maxWidth > 0) its widest cell is wider
+ * than @p maxWidth; a chain that only overhangs the cell with its descent keeps its size: the engines always drew it so (the
+ * shipped SCUMM maps have faces one or two rows taller than the charset's cell), and only descender rows are lost. With
+ * align=game and align=font (the baseline is pinned, keepInside() cannot move a line taller than the cell): the whole line
+ * (ascent + descent) is taller than @p maxLine, or too wide.
  */
-bool needsFit(const Common::Array<FaceBox> &faces, uint num, uint den, int maxLine, int maxWidth);
+bool needsFit(const Common::Array<FaceBox> &faces, uint num, uint den, int maxLine, int maxWidth, HiResAlign align);
 
 /**
  * cell=glyph where the engine's cell cannot grow: the largest factor p/q (1..16) not above @p num/@p den with which the

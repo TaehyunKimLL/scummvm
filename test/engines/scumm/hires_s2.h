@@ -776,7 +776,10 @@ public:
 		       "[font.4]\nsize=12\nadvance=game\n"
 		       "[font.5]\nsize=32\n"
 		       "[font.6]\nsize=32\ncell=game\n"
-		       "[font.7]\nsize=12\n";
+		       "[font.7]\nsize=12\n"
+		       "[font.8]\nalign=game\n"
+		       "[font.9]\nalign=font\n"
+		       "[font.10]\nalign=cell\n";
 	}
 
 	// The glyph of @p set at pen @p x, baseline @p baseline in @p area: the model of each key.
@@ -840,6 +843,43 @@ public:
 		TS_ASSERT(s6.getNotes().empty());
 		// no cell told: as before (nothing fitted)
 		TS_ASSERT(t.getFontSet(7)->getNotes().empty());
+	}
+
+	// E1: with align=game / align=font the whole line must fit the charset's cell, else keepInside() cannot clamp it and the
+	// rows below the cell are cut (MI1 charset 4). align=cell keeps the ascent rule (a chain that overhangs only with its
+	// descent keeps its size).
+	void test_alignGameAndFontFitTheWholeLineToTheCell() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESBIT.MAP", keysMap());
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
+		const Graphics::HiResFontSet &s0 = *t.getFontSet(0);
+		const int a = s0.getAscent(), line = a + s0.getDescent();
+		TS_ASSERT_LESS_THAN(a, line); // the fixture face has a descent: the cell below holds the ascent only
+		const int cell = line - 1;
+		t.setCellHeight(8, cell);
+		t.setCellHeight(9, cell);
+		t.setCellHeight(10, cell);
+		const Graphics::HiResFontSet &game = *t.getFontSet(8), &font = *t.getFontSet(9), &keep = *t.getFontSet(10);
+		TS_ASSERT_LESS_THAN_EQUALS(game.getAscent() + game.getDescent(), cell);
+		TS_ASSERT_LESS_THAN_EQUALS(font.getAscent() + font.getDescent(), cell);
+		TS_ASSERT_EQUALS(game.getNotes().size(), 1u);
+		TS_ASSERT_EQUALS(font.getNotes().size(), 1u);
+		TS_ASSERT_EQUALS(keep.getAscent() + keep.getDescent(), line); // align=cell: as before
+		TS_ASSERT(keep.getNotes().empty());
+		// the glyph drawn in the charset's cell: no row below it, on the charset's baseline
+		const Common::Rect place(100, 40, 124, 40 + cell), area(100, 40, 126, 40 + cell + 8);
+		GlyphLayer l;
+		TS_ASSERT(t.renderGlyph(8, 0xAC00, place, area, 15, -1, 0, l, a));
+		uint ink = 0;
+		for (int y = 0; y < area.height(); ++y)
+			for (int x = 0; x < area.width(); ++x)
+				if (l.fg[y * area.width() + x]) {
+					++ink;
+					TS_ASSERT_LESS_THAN(y + area.top, place.bottom);
+				}
+		TS_ASSERT(ink > 10);
 	}
 
 	void test_scaleOneIsWarnedAndIgnored() {

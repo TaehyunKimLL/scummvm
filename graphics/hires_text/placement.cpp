@@ -60,12 +60,15 @@ void scaledBox(const Common::Array<FaceBox> &faces, uint num, uint den, int &lin
 	line = ascent + descent;
 }
 
-bool needsFit(const Common::Array<FaceBox> &faces, uint num, uint den, int maxLine, int maxWidth) {
+bool needsFit(const Common::Array<FaceBox> &faces, uint num, uint den, int maxLine, int maxWidth, HiResAlign align) {
 	int line, width, ascent = 0;
 	scaledBox(faces, num, den, line, width);
 	for (uint i = 0; i < faces.size(); ++i)
 		ascent = MAX(ascent, SvfChain::scaleLength(faces[i].ascent, num, den));
-	return ascent > maxLine || (maxWidth > 0 && width > maxWidth);
+	// align=game / align=font pin the baseline: keepInside() cannot move a line that is taller than the cell, so the whole
+	// line must fit. align=cell centres the line and the engines always cut its descent: the ascent rule.
+	const int body = align == kHiResAlignCell ? ascent : line;
+	return body > maxLine || (maxWidth > 0 && width > maxWidth);
 }
 
 bool fitFactor(const Common::Array<FaceBox> &faces, int maxLine, int maxWidth, uint &num, uint &den) {

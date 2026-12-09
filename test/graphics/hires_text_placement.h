@@ -265,15 +265,59 @@ public:
 			int line, width;
 			modelBox(faces, p, q, line, width);
 			const bool want = roundDiv(faces[0].ascent * p, q) > maxLine || (maxWidth > 0 && width > maxWidth);
-			TS_ASSERT_EQUALS(Graphics::HiResPlacement::needsFit(faces, p, q, maxLine, maxWidth), want);
+			TS_ASSERT_EQUALS(Graphics::HiResPlacement::needsFit(faces, p, q, maxLine, maxWidth, Graphics::kHiResAlignCell), want);
 			(want ? yes : no)++;
 		}
 		TS_ASSERT(yes > 300 && no > 300);
 		// MI1's charset 2: a 20 px line (ascent 16) in an 18 px cell keeps its size; MARUS24A (ascent 20) in it is fitted
 		Common::Array<Box> mi1;
 		mi1.push_back(Box(16, 20, 18));
-		TS_ASSERT(!Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0));
+		TS_ASSERT(!Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignCell));
 		mi1[0] = Box(20, 24, 24);
-		TS_ASSERT(Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0));
+		TS_ASSERT(Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignCell));
+	}
+
+	// E1 (docs/korean/hires-map-v3.md, `cell`): align=cell keeps the ascent rule above; align=game and align=font, which pin the
+	// baseline, fit the whole line (ascent + descent) to the cell so that keepInside() can clamp it.
+	void test_needsFitPerAlignment() {
+		const Graphics::HiResAlign aligns[] = { Graphics::kHiResAlignCell, Graphics::kHiResAlignGame, Graphics::kHiResAlignFont };
+		for (int k = 0; k < 3; ++k) {
+			uint32 seed = 11 + k;
+			int yes = 0, no = 0, differs = 0;
+			for (int n = 0; n < 3000; ++n) {
+				Common::Array<Box> faces;
+				const int h = 10 + next(seed) % 30;
+				faces.push_back(Box(h - 2 - next(seed) % 6, h, h - next(seed) % 4));
+				if (n % 4 == 0) { // a second face: the chain's line is the tallest ascent plus the deepest descent
+					const int h2 = 10 + next(seed) % 30;
+					faces.push_back(Box(h2 - 2 - next(seed) % 6, h2, h2 - next(seed) % 4));
+				}
+				const uint p = 1 + next(seed) % 16, q = 1 + next(seed) % 16;
+				const int maxLine = 8 + next(seed) % 30, maxWidth = (n % 3) ? 8 + next(seed) % 30 : 0;
+				int line, width, ascent = 0;
+				modelBox(faces, p, q, line, width);
+				for (uint i = 0; i < faces.size(); ++i)
+					ascent = MAX(ascent, roundDiv(faces[i].ascent * p, q));
+				const int body = aligns[k] == Graphics::kHiResAlignCell ? ascent : line;
+				const bool want = body > maxLine || (maxWidth > 0 && width > maxWidth);
+				TS_ASSERT_EQUALS(Graphics::HiResPlacement::needsFit(faces, p, q, maxLine, maxWidth, aligns[k]), want);
+				(want ? yes : no)++;
+				differs += (ascent > maxLine || (maxWidth > 0 && width > maxWidth)) != want;
+			}
+			TS_ASSERT(yes > 300 && no > 300);
+			TS_ASSERT_EQUALS(differs == 0, k == 0); // the alignments differ from the ascent rule, align=cell does not
+		}
+		// MI1 charset 4: a 20 px line (ascent 16) in an 18 px cell: kept for align=cell, fitted for align=game and align=font
+		Common::Array<Box> mi1;
+		mi1.push_back(Box(16, 20, 18));
+		TS_ASSERT(!Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignCell));
+		TS_ASSERT(Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignGame));
+		TS_ASSERT(Graphics::HiResPlacement::needsFit(mi1, 1, 1, 18, 0, Graphics::kHiResAlignFont));
+		// ... and the factor fitFactor() then picks puts the whole line in the cell
+		uint num = 1, den = 1;
+		TS_ASSERT(Graphics::HiResPlacement::fitFactor(mi1, 18, 0, num, den));
+		int line, width;
+		Graphics::HiResPlacement::scaledBox(mi1, num, den, line, width);
+		TS_ASSERT_LESS_THAN_EQUALS(line, 18);
 	}
 };
