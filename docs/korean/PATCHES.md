@@ -117,3 +117,4 @@ New files never conflict and are not listed.
 | `ko/03-sci` | `engines/sci/sci.cpp` | (P9) `textModeInputs()` reads `hires_text` through `Graphics::hiResTextEnabled()` | the defaults file reaches the text-mode decision |
 | `ko/04-agi` | `engines/agi/agi.cpp` | (P9) the same for AGI's `textModeInputs()` | the same |
 | `ko/01-core` | `test/module.mk` | (P9) `clean-test` removes `test/hires-defaults-edit.ini` | the file the defaults-edit test writes |
+| `ko/01-core` | `test/module.mk`, `tools/korean/agi_golden.py`, `test_agi_golden.py`, `testdata/agi-golden/` | (E2-A0/A1) the AGI golden guard and its goldens | host tests |
