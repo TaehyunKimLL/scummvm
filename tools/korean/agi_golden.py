@@ -218,7 +218,7 @@ def compare_frame(golden_rgb, actual_rgb, target, mask, exact=False):
 FORMAT_LINE = "Hi-res text: AGI screen format "
 
 
-def check_format_line(log_path, target):
+def check_format_line(log_path, target, aa=False):
     """None when run.log says the screen the target needs was opened, else the reason. clut8 and auto: a CLUT8 screen and no
     back buffer (auto resolves to CLUT8 for this pack: its map has no anti-aliased face); rgb565: an RGB565 screen, the
     rgb565 target and the 500 KB back buffer (640x400x2)."""
@@ -230,7 +230,10 @@ def check_format_line(log_path, target):
     if line is None:
         return "run.log has no '%s...' line: the engine did not open the hi-res text screen (or it is not this build)" % FORMAT_LINE
     rest = line[line.index(FORMAT_LINE) + len(FORMAT_LINE):]
-    if target == "rgb565":
+    if target == "auto" and aa:
+        # the AA pack with render_target unset: the native default must resolve to RGB565 (G7 B1), not to the 1 bpp CLUT8 chain
+        ok = rest.startswith("RGB565") and "for render target rgb565" in rest and "RGB back buffer 500 KB" in rest
+    elif target == "rgb565":
         ok = rest.startswith("RGB565") and "for render target rgb565" in rest and "RGB back buffer 500 KB" in rest
     elif target in RGB_TARGETS:
         # SDL names the 15-bit format ARGB1555; an rgb888 request on a backend that offers no 888 screen runs as the format it got
@@ -269,13 +272,18 @@ def read_manifest(path=None):
 
 # ---- the run ---------------------------------------------------------------------------------------------------------------
 
-def input_hashes(game, data):
+AA_DATA_FACES = ("SPOQB16J.SVF", "DIYGB16J.SVF", "NEODG16A.SVF")  # the shared faces the AA pack's chains name with data:
+
+
+def input_hashes(game, data, aa=False):
+    """sha256 of every file the goldens depend on. aa: also the shared data: faces of the AA map's chains (the AA goldens' own
+    manifest pins them; testdata/agi-golden-aa/INPUTS.md says where they come from)."""
     h = {}
     for root, rel in ((game, "game"), (data, "data")):
         for dp, _, fs in os.walk(root):
             for fn in sorted(fs):
                 p = os.path.join(dp, fn)
-                if fn.upper().startswith("VOL.") or "/ko/" in p or fn.upper() == "NEODG16.SVF":
+                if fn.upper().startswith("VOL.") or "/ko/" in p or fn.upper() == "NEODG16.SVF" or (aa and rel == "data" and fn.upper() in AA_DATA_FACES):
                     h["%s/%s" % (rel, os.path.relpath(p, root))] = sha(open(p, "rb").read())
     return h
 
@@ -475,7 +483,7 @@ def cmd_record(a):
                 print("FAIL: " + why)
                 return 1
     os.makedirs(GOLDEN_DIR, exist_ok=True)
-    ih = input_hashes(a.game, a.data)
+    ih = input_hashes(a.game, a.data, a.aa)
     short = []
     with open(MANIFEST, "w", encoding="utf-8") as f:
         f.write("# frame\tsha256(pinned pixels)\tpinned pixels (of %d)\tstatus (pinned | nondeterministic: why)\n" % (W * H))
@@ -518,13 +526,13 @@ def cmd_gallery(a):
             continue
         for name, rgb in frames.items():
             write_png_rgb(os.path.join(out, "%s-%s.png" % (a.target, name)), rgb)
-        print("%s %s: %d frames; format: %s" % (a.target, setname, len(frames), check_format_line(os.path.join(d, "run.log"), a.target) or "ok"))
+        print("%s %s: %d frames; format: %s" % (a.target, setname, len(frames), check_format_line(os.path.join(d, "run.log"), a.target, a.aa) or "ok"))
     return rc
 
 
 def cmd_check(a):
     gold, want = read_manifest()
-    got = input_hashes(a.game, a.data)
+    got = input_hashes(a.game, a.data, a.aa)
     if want != got:
         print("INPUT CHANGED: the pack is not the one the goldens were recorded from (not an engine result):")
         for k in sorted(set(want) | set(got)):
@@ -562,7 +570,7 @@ def check_set(a, gold, setname, steps, out):
             last = [("(run)", str(e))]
             continue
         fails = []
-        why = check_format_line(os.path.join(d, "run.log"), a.target)
+        why = check_format_line(os.path.join(d, "run.log"), a.target, a.aa)
         if why:
             fails.append(("(screen format)", why))
         for name in todo:

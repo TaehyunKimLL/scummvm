@@ -702,7 +702,7 @@ public:
 		ref.path = Common::Path("aa/NG16P.SVF");
 		TS_ASSERT_EQUALS(cache.probeBpp(ref), 2u);
 		TS_ASSERT_EQUALS(cache.getCount(), 0u);
-		// header only: the probe must not pull the glyph data of a 2 bpp face
+		// the index tables only (cmap, metrics, glyph offsets) and a transient block cache: the probe must not pull the glyph data of a 2 bpp face
 		TS_ASSERT(files.bytesRead > 0);
 		TS_ASSERT(files.bytesRead < sizeof(kSvfAaNG16P));
 		TS_WARN(Common::String::format("probeBpp read %u of %u bytes", (unsigned)files.bytesRead, (unsigned)sizeof(kSvfAaNG16P)).c_str());

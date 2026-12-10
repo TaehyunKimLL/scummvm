@@ -191,6 +191,17 @@ class AaGoldenFilesTest(unittest.TestCase):
         diff = sum(1 for i in range(0, len(aa), 3) if aa[i:i + 3] != one[i:i + 3])
         self.assertGreater(diff, 200, "only %d pixels of the status row differ from the 1 bpp golden" % diff)
 
+    def test_auto_with_the_aa_pack_must_be_rgb565(self):
+        import tempfile
+        for fmt, target, want in (("RGB565@2", "rgb565", True), ("CLUT8", "clut8", False)):
+            with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+                f.write("Hi-res text: AGI screen format %s for render target %s, RGB back buffer %d KB\n" % (fmt, target, 500 if want else 0))
+            try:
+                self.assertEqual(g.check_format_line(f.name, "auto", True) is None, want)
+                self.assertIsNone(g.check_format_line(f.name, "auto", False)) if not want else None
+            finally:
+                os.unlink(f.name)
+
     def test_format_line_names_for_the_other_rgb_targets(self):
         import tempfile
         for target, fmt in (("rgb555", "ARGB1555@2"), ("rgb565", "RGB565@2")):

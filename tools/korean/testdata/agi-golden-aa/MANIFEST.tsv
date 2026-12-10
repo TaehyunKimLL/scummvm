@@ -13,7 +13,11 @@ reply-box	374048302767421d96454db008187e9525c49e1f5075cb7a664816bfc97d7f53	32616
 reply-closed	4487300c7d4a3f3227daf6665479392c1c2e89931b70831c53f05a58e4c2eb25	27648	pinned; input-line cells 1-5 (x < 96) not pinned: control-key echo glyphs (the CP437 control codes of Escape/Tab/Return) land there, how many depends on key timing
 thanks	-	0	nondeterministic: which intro scene the first Return interrupts depends on the same timeline
 title	-	0	nondeterministic: the intro's timeline depends on host load: logo, thank-you box and polygon scene change places run to run
+#input	data/DIYGB16J.SVF	2d15ddcf3a3e8985557bb16cd4d76d035369770bb3334d874687a09bd8f57ea1
+#input	data/HIRES_TE/NEODG16A.SVF	ed5771be5ca55d7dedd3066d24db6bc4af397e3d3cc23f14d4a22e32a0f898ed
 #input	data/NEODG16.SVF	d67720ed30c871a2d28a9b75b2ed9fa6d1cc75a3af672d8c4a7bce71f1e91eb7
+#input	data/NEODG16A.SVF	ed5771be5ca55d7dedd3066d24db6bc4af397e3d3cc23f14d4a22e32a0f898ed
+#input	data/SPOQB16J.SVF	e8d405dd57f1dddc6ded7d21127539c4464a0882bd6ac60421e62e5965a06e0b
 #input	game/VOL.0	f2daa356884bcab37275f0f054b4194edef2dcf79cb1844949458d263f728d03
 #input	game/VOL.1	280d55e1e1ea352176bbbcd4b27439920079fa2dc86081001a44a738d6fe6dbb
 #input	game/VOL.2	95f87b854aece8b769b56d669da5c982709b7f784f5b621e839a07e6854a95dd
