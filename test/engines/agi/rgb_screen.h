@@ -333,13 +333,24 @@ public:
 		TS_ASSERT_EQUALS(pixelAt(p.buffer(), 32, 31), colorOf(pal, frame[31 * W + 32]));
 	}
 
-	// M3 (G7): the default pool (one cell per grid position of 640x400) stays under the DOS heap's large-block threshold (262,144 B,
+	// M3 (G7): the build-time half of this pin is the static_assert in rgb_screen.cpp; this checks the size the pool really reports.
+	// The default pool (one cell per grid position of 640x400) stays under the DOS heap's large-block threshold (262,144 B,
 	// backends/platform/dos/dos-heap.cpp kLargeBlock): above it the pool would be a DPMI block of its own, charged at create()
 	void test_defaultPoolStaysUnderTheDpmiLargeBlockThreshold() {
-		TS_ASSERT(sizeof(Agi::CoverageCells::Cell) * (640 / 16) * (400 / 16) < 262144u);
 		Agi::CoverageCells c;
 		TS_ASSERT(c.create(640, 400));
 		TS_ASSERT_EQUALS(c.byteSize(), 1000u * (uint32)(sizeof(Agi::CoverageCells::Cell *) + sizeof(Agi::CoverageCells::Cell) + sizeof(uint)));
+	}
+
+	// G7 re-review L3: a create() that fails half-way (the cell pool cannot be had) leaves nothing active, so the caller may fall back to CLUT8
+	void test_aFailedCreateLeavesNothingActive() {
+		Agi::RgbPresenter p;
+		TS_ASSERT(!p.create(W, H, formats(0), 0x7FFFFFFFu)); // a pool of 2 billion cells: no allocator has it
+		TS_ASSERT(!p.isActive());
+		TS_ASSERT_EQUALS(p.byteSize(), 0u);
+		TS_ASSERT_EQUALS(p.cellBytes(), 0u);
+		TS_ASSERT(p.create(W, H, formats(0))); // and it can be created again
+		TS_ASSERT(p.isActive());
 	}
 
 	// M1 (G7): in the threshold mode (blend=off) a cell is hard: text colour at coverage >= 128, background below

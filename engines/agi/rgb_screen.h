@@ -183,7 +183,10 @@ public:
 	bool create(int width, int height, const Graphics::PixelFormat &format, uint poolCells = 0) {
 		_palette = nullptr;
 		_cells.free();
-		return _buffer.create(width, height, format) && _cells.create(width, height, poolCells);
+		if (_buffer.create(width, height, format) && _cells.create(width, height, poolCells))
+			return true;
+		free(); // nothing half-created: the caller may fall back to a CLUT8 screen
+		return false;
 	}
 	void free() { _buffer.free(); _cells.free(); _palette = nullptr; }
 	bool isActive() const { return _buffer.isActive(); }

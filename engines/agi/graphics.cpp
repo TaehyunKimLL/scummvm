@@ -225,13 +225,25 @@ void GfxMgr::initVideo() {
 	if (_vm->hiresTextActive()) {
 		// The text follows the screen it got (an RGB target on a CLUT8 screen, or another RGB format).
 		Common::Array<Common::String> notes;
-		const Graphics::PixelFormat format = _vm->_system->getScreenFormat();
+		Graphics::PixelFormat format = _vm->_system->getScreenFormat();
 		_vm->_hiresText->setScreenFormat(format, notes);
 		for (uint i = 0; i < notes.size(); ++i)
 			debugC(1, kDebugLevelText, "Hi-res text: %s", notes[i].c_str());
-		if (!format.isCLUT8() && !_rgb.create(_displayScreenWidth, _displayScreenHeight, format))
-			error("AGI: no memory (%u KB back buffer + 256 KB text cells) for the RGB screen %s; use render_target=clut8",
-			      (uint)(_displayScreenWidth * _displayScreenHeight * format.bytesPerPixel / 1024), format.toString().c_str());
+		if (!format.isCLUT8() && !_rgb.create(_displayScreenWidth, _displayScreenHeight, format)) {
+			// The RGB back buffer (and its cell pool) cannot be had: keep running on a CLUT8 screen with the text's 1 bpp chain
+			// (a small DOS machine that opted into RGB). RgbPresenter::create() leaves nothing half-created.
+			warning("Hi-res text: no memory (%u KB back buffer + %u KB text cells) for the RGB screen %s; falling back to a CLUT8 screen "
+			        "(render_target=clut8 avoids this message)",
+			        (uint)(_displayScreenWidth * _displayScreenHeight * format.bytesPerPixel / 1024),
+			        (uint)(CoverageCells::kCell * CoverageCells::kCell * (_displayScreenWidth / CoverageCells::kCell) * (_displayScreenHeight / CoverageCells::kCell) / 1024),
+			        format.toString().c_str());
+			initGraphics(_displayScreenWidth, _displayScreenHeight);
+			format = _vm->_system->getScreenFormat();
+			notes.clear();
+			_vm->_hiresText->setScreenFormat(format, notes);
+			for (uint i = 0; i < notes.size(); ++i)
+				debugC(1, kDebugLevelText, "Hi-res text: %s", notes[i].c_str());
+		}
 		// blend=off thresholds the cells; a CLUT8-target text on an RGB screen (kStamp) has only hard coverage, which blends exactly
 		_rgb.setComposeMode(_vm->_hiresText->composeMode() == Graphics::TextCompose::kThreshold ? Graphics::TextCompose::kThreshold
 		                                                                                           : Graphics::TextCompose::kBlend);
