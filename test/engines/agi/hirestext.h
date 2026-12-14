@@ -473,6 +473,47 @@ public:
 		}
 	}
 
+	// G7 re-review M2: blend is resolved against the map WITHOUT target sections, the same map SCI uses: [render:rgb] blend=off is ignored
+	// by both engines, a plain [render] blend=off is honoured by both (the same row is in test/engines/sci/hirestext.h)
+	void test_blendIsResolvedAgainstTheUntargetedMapLikeSci() {
+		static const char *const kFaces = "[fonts]\nng=data:aa/NG16P.SVF\nneo=data:fixture/JAMO.SVF\n[font]\nface=neo\nsize=16\n[font:rgb]\nface=ng,neo\n[font:clut8]\nface=neo\n";
+		const struct { const char *render; Graphics::TextCompose::Mode want; } rows[] = {
+			{ "", Graphics::TextCompose::kBlend },
+			{ "[render:rgb]\nblend=off\n", Graphics::TextCompose::kBlend },
+			{ "[render]\nblend=off\n[render:rgb]\nblend=on\n", Graphics::TextCompose::kThreshold },
+		};
+		for (uint i = 0; i < ARRAYSIZE(rows); ++i) {
+			HiResTest::MemoryFiles files;
+			addAaFaces(files);
+			const Common::String text = Common::String("[map]\nversion=3\n") + rows[i].render + kFaces; // MemoryFiles keeps the pointer
+			files.addText("game/ko/HIRESBIT.MAP", text.c_str());
+			Agi::AgiHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetRgb565;
+			Common::Array<Common::String> notes;
+			TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", kAllRgb, notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+			TS_ASSERT_EQUALS(t.composeMode(), rows[i].want);
+		}
+	}
+
+	// G7 re-review M1: when the RGB back buffer cannot be had, GfxMgr::initVideo() asks for a CLUT8 screen again and tells the text, which
+	// rebuilds its 1 bpp chain (the manual part: the re-initGraphics() itself, on a small DOS machine)
+	void test_textFallsBackToClut8WhenTheRgbBufferCannotBeHad() {
+		HiResTest::MemoryFiles files;
+		addAaFaces(files);
+		files.addText("game/ko/HIRESBIT.MAP", pairedMap());
+		Agi::AgiHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT(t.wantsRgb());
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), notes);
+		TS_ASSERT(!t.wantsRgb());
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(chainBpps(t.getFontSet()), "1");
+		TS_ASSERT_EQUALS(t.composeMode(), Graphics::TextCompose::kStamp);
+	}
+
 	// M2 (G7): the user's hangul_break survives a rebuild for the screen the backend gave
 	void test_setScreenFormatKeepsTheUsersHangulBreak() {
 		HiResTest::MemoryFiles files;

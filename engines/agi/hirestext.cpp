@@ -37,7 +37,7 @@ namespace Agi {
 const char *const AgiHiResText::kDefaultMap = "data:hires_text/maps/korean-default.map";
 
 AgiHiResText::AgiHiResText() : _files(nullptr), _ownFiles(false), _faces(nullptr), _target(Graphics::kHiResTargetClut8),
-	_set(nullptr), _hangulAny(false),
+	_set(nullptr), _hangulAny(false), _blend(Graphics::kHiResBlendAuto),
 	_coverageWarnings(0), _scaleWarnings(0), _rebuildWarnings(0), _gameBaseline(-1), _log(false) {
 }
 
@@ -106,6 +106,8 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	                                        haveUntargeted && anyCoverageFace(untargeted, offeredTargets), offeredTargets, note);
 	if (!note.empty())
 		notes.push_back(note);
+	// blend: from the same map as the target (SCI does the same): a [render:rgb] section is not consulted
+	_blend = Graphics::resolveBlend(options, haveUntargeted ? &untargeted : &_pick.map);
 	if (_target != Graphics::kHiResTargetClut8) {
 		// the RGB chain; when it cannot be built the CLUT8 chain of the pick stays (the paths of before A1)
 		if (!rebuildFor(_target, notes)) {
@@ -141,7 +143,7 @@ void AgiHiResText::applyHangulBreak() {
 }
 
 Graphics::TextCompose::Mode AgiHiResText::composeMode() const {
-	return Graphics::composeMode(_target, Graphics::resolveBlend(_options, &_pick.map));
+	return Graphics::composeMode(_target, _blend);
 }
 
 bool AgiHiResText::loadUntargeted(Graphics::HiResMap &map) {

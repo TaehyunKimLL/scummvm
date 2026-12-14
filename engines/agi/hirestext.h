@@ -143,6 +143,7 @@ private:
 	Graphics::HiResFontSet *_set;
 	Graphics::TextPlane _cell; ///< one 16x16 cell, scale 1: the stencil is read from it
 	bool _hangulAny;
+	Graphics::HiResBlend _blend; ///< resolved once against the map without target sections, like SCI's
 	Graphics::HiResOptions _options; ///< what setup() was given: the user's blend and hangul_break outlive a rebuild
 	uint _coverageWarnings;
 	uint _scaleWarnings;

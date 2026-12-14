@@ -73,6 +73,29 @@ public:
 		TS_ASSERT(c.getScreenFormat().isCLUT8());
 	}
 
+	// G7 re-review M2: blend comes from the map WITHOUT target sections (AGI does the same, test/engines/agi/hirestext.h)
+	void test_blendIsResolvedAgainstTheUntargetedMap() {
+		static const char *const kFaces = "[fonts]\nng=data:aa/NG16P.SVF\nneo=data:fixture/JAMO.SVF\n[font]\nface=neo\nsize=16\n[font:rgb]\nface=ng,neo\n[font:clut8]\nface=neo\n";
+		const struct { const char *render; Graphics::TextCompose::Mode want; } rows[] = {
+			{ "", Graphics::TextCompose::kBlend },
+			{ "[render:rgb]\nblend=off\n", Graphics::TextCompose::kBlend },
+			{ "[render]\nblend=off\n[render:rgb]\nblend=on\n", Graphics::TextCompose::kThreshold },
+		};
+		for (uint i = 0; i < ARRAYSIZE(rows); ++i) {
+			HiResTest::MemoryFiles files;
+			files.addBytes("data/aa/NG16P.SVF", kSvfAaNG16P, sizeof(kSvfAaNG16P));
+			const Common::String text = Common::String("[map]\nversion=3\n") + rows[i].render + kFaces; // MemoryFiles keeps the pointer
+			files.addText("game/ko/HIRESVF.MAP", text.c_str());
+			Sci::SciHiResText t;
+			Graphics::HiResOptions o;
+			o.target = Graphics::kHiResTargetRgb565;
+			Common::Array<Common::String> notes;
+			TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", allTargets(), notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+			TS_ASSERT_EQUALS(t.getComposeMode(), rows[i].want);
+		}
+	}
+
 	// AA faces for RGB, a 1 bpp face for CLUT8 (DESIGN 5.1: AA is for the RGB targets): [font:rgb] over [font:clut8].
 	static const char *pairedMap() {
 		return "[map]\nversion=3\n[fonts]\nng=data:aa/NG16P.SVF\nja=data:aa/NG16JA.SVF\nneo=data:fixture/JAMO.SVF\n"

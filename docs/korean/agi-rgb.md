@@ -14,7 +14,7 @@ was cut at coverage 128 on that CLUT8 display (one warning), so AGI never showed
 
 Map pair (LSL1 AGI, harness `font-apply` round): `[font:rgb] face=spoq16aq,spoqb16j,fb` (2 bpp) and `[font:clut8] face=diygb16q,diygb16j,fb` (1 bpp). The pick is made with
 clut8 first (a map whose clut8 chain is unusable is refused, as before E2). The **target** is resolved against the map read WITHOUT target sections, as SCI does, so the clut8 section's `[render:clut8] blend=off` does not turn `auto` into CLUT8 (G7 B1; `test_autoResolvesRgbDespiteClut8BlendOffInTheMap`, and `check --aa --target auto` in the guard). A face of the untargeted map is **probed** (`HiResFaceCache::probeBpp`: it reads the index tables and allocates a transient 64 x 1,032 B block cache; nothing is kept) and only when the backend offers RGB: on DOS with the default `clut8` cap never, with `render_target=auto` or an RGB opt-in once per face.
-`blend=off` (the setting or the map's `[render]`) thresholds the coverage at 128 on an RGB screen, as SCI's `composeMode` (`AgiHiResText::composeMode()`, `RgbPresenter::setComposeMode`). The user's `hangul_break` survives a rebuild for another screen format.
+`blend` is resolved once, against the map read WITHOUT target sections, the same map SCI uses (a `[render:rgb] blend=off` is consulted by neither engine; tests `test_blendIsResolvedAgainstTheUntargetedMapLikeSci` and its SCI twin). `blend=off` (the setting or the map's `[render]`) thresholds the coverage at 128 on an RGB screen, as SCI's `composeMode` (`AgiHiResText::composeMode()`, `RgbPresenter::setComposeMode`). The user's `hangul_break` survives a rebuild for another screen format.
 
 ## 2. Design
 
@@ -26,7 +26,7 @@ clut8 first (a map whose clut8 chain is unusable is refused, as before E2). The 
 | `GfxMgr::glyphToScreen` | `engines/agi/graphics.cpp` | the single funnel of both glyph paths |
 | `GfxMgr::presentDisplayRect` | same | every copy of the display to the screen (CLUT8: the unchanged `copyRectToScreen`) |
 
-Rules (each one has a unit test in `test/engines/agi/rgb_screen.h`, 28 tests):
+Rules (each one has a unit test in `test/engines/agi/rgb_screen.h`, 31 tests):
 
 - The CLUT8 display keeps the 1 bpp **stencil** of every glyph, exactly as before; the cell is an overlay that is composed when its rectangle is presented.
 - Invert (the menu highlight, XOR) stores coverage `255 - c`; the greyed pattern (OR) stores 255. `effective()` folds both; `stencilPixel()` is the one stencil rule.
@@ -36,6 +36,8 @@ Rules (each one has a unit test in `test/engines/agi/rgb_screen.h`, 28 tests):
 - The pool is allocated once at `create()` (no malloc per glyph: DOS allocates nothing under `cli` and does not fragment). A used-up pool makes `store()` return false (the stencil
   shows) and is counted in `poolMisses()`. `create(w, h, fmt, poolCells)`: 0 means one cell per grid position (1000 for 640x400); a smaller number is the budget option (there is no
   INI key for it yet, see section 4).
+- If the RGB back buffer or the cell pool cannot be allocated (a small DOS machine that opted into RGB), `initVideo()` no longer stops with an error: it warns, asks for a CLUT8 screen again (`initGraphics()`), tells the text (`setScreenFormat`, which rebuilds the 1 bpp chain; `test_textFallsBackToClut8WhenTheRgbBufferCannotBeHad`) and runs on CLUT8. `RgbPresenter::create()` leaves nothing half-created on failure (`test_aFailedCreateLeavesNothingActive`). The re-`initGraphics()` itself, on a real small DOS machine, is **not tested** (manual only).
+- `auto` looks at every face the map DECLARES in `[fonts]` (`anyCoverageFace`), not only the faces of the chain that will be used: a map that declares an AA face but uses only 1 bpp faces still gets an RGB screen (about 0.76 MB, no visible gain). SCI and SCUMM behave the same.
 - A failed `rebuildFor` (screen-format change) keeps the old target and says so.
 
 ## 3. Memory (measured)
@@ -63,7 +65,7 @@ such call):
   table; the grid (4,000 B) and the free list (4,000 B, written at once); and the pool, `malloc(1000 x 258)` = **258,000 B, which is below `kLargeBlock` and so lives in the sbrk heap and is not written at
   `create()`**. That is why only about 514 KB is charged. Whether CWSDPMI really commits untouched sbrk pages lazily, or the pool is carved from sbrk space that was already committed, is **not proven**; and
   once a cell is used its page stays charged for the process's life (the sbrk heap never shrinks). The placement is fragile: one more byte a cell (263 B) or a bigger pool crosses 262,144 B and makes the
-  pool a charged DPMI block, so `static_assert` in `rgb_screen.cpp` and `test_defaultPoolStaysUnderTheDpmiLargeBlockThreshold` pin it. Worst case, whole pool touched: 5,868 - 259 = 5,609 KB free after init,
+  pool a charged DPMI block, so `static_assert` in `rgb_screen.cpp` pins it at build time; `test_defaultPoolStaysUnderTheDpmiLargeBlockThreshold` only checks the size the pool reports (it cannot fail on its own: the `static_assert` fires first). Worst case, whole pool touched: 5,868 - 259 = 5,609 KB free after init,
   against the port's gate of 2,048 KB.
 - The reference machine of the DOS README is 16 MB (`a 16 MB machine ran every measured game without swap`), the rig measured here is `-m 64` (14.5 MB visible). A QEMU `-m 16` on this image gives the DPMI host
   `phys_total=2560` KB and `dpmi_free=0`, so a small QEMU machine was not a usable stand-in for 8 MB: the 8 MB statement is arithmetic. On an 8 MB PC (about 6.5 MB for the DPMI host) the engine start would

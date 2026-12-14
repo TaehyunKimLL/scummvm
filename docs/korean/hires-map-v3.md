@@ -45,9 +45,9 @@ sections to pick the target, once with them (`loadTargetSections`, `sci/graphics
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `target` | `auto clut8 rgb565 rgb555 rgb888` | auto | the screen format wanted; the setting `render_target` beats it (`resolveRenderTarget`, `hires_options.cpp:209`) |
-| `blend` | `auto on off` | auto | `off`: AA coverage is thresholded (`composeMode`, `:243`) and `auto` target picks CLUT8 (`:216`); `hires_text_blend` beats it (`resolveBlend`, `:203`) |
-| `scale` | `auto 1 2` | auto | text pixels per game pixel; the setting `hires_text_scale` beats it (`resolveScale`, `hires_options.cpp:245`; auto: 2 up to 320x240). SCI: 1 draws each face pixel as a game pixel (the chain factor doubled, `sci/graphics/hirestext.cpp:93`; run `Kscale1`: 2x glyphs, wider boxes); AGI and SCUMM draw at 2 only: `scale=1` warns once (`agi/hirestext.cpp:92`, `scumm/hires_text.cpp:94`; runs `Ascale1`, `Mscale1` = default) |
+| `target` | `auto clut8 rgb565 rgb555 rgb888` | auto | the screen format wanted; the setting `render_target` beats it (`resolveRenderTarget`, `hires_options.cpp:395`) |
+| `blend` | `auto on off` | auto | resolved against the map **without target sections** by SCI and AGI alike (`[render:rgb] blend=` is not consulted; `resolveBlend`, `:389`); `off`: AA coverage is thresholded (`composeMode`, `:425`) and `auto` target picks CLUT8 (`:405`); `hires_text_blend` beats it (`resolveBlend`, `:203`) |
+| `scale` | `auto 1 2` | auto | text pixels per game pixel; the setting `hires_text_scale` beats it (`resolveScale`, `hires_options.cpp:431`; auto: 2 up to 320x240). SCI: 1 draws each face pixel as a game pixel (the chain factor doubled, `sci/graphics/hirestext.cpp:93`; run `Kscale1`: 2x glyphs, wider boxes); AGI and SCUMM draw at 2 only: `scale=1` warns once (`agi/hirestext.cpp:92`, `scumm/hires_text.cpp:94`; runs `Ascale1`, `Mscale1` = default) |
 | `gamma`, `pixel` | - | - | removed: `'gamma' was removed in map version 3; delete it` |
 
 ### `[layout]` (`:569-587`)
@@ -123,7 +123,7 @@ missing -> `svf map HIRESVF.MAP: not in the game folder`; does not load -> `... 
 none works -> the engine map `data:hires_text/maps/korean-default.map` (one 16 px NEODG16A face, `missing=u+25a1`; `Hi-res text: using data:hires_text/maps/korean-default.map`; the same constant in SCI, SCUMM, AGI).
 If a map loads but **some** faces of a chain are missing, the map is kept and each missing face warns `Hi-res text, font N: face x (data:F.SVF): not found` once, the chain continues with the rest (run: KQ1 with two faces renamed).
 
-Render target (`resolveRenderTarget`, `hires_options.cpp:209-240`): wanted = the setting, else `[render] target`. `auto`: CLUT8 if no face of the map has coverage (2 bpp or 8 bpp) or blend is `off`; else the first the backend offers of
+Render target (`resolveRenderTarget`, `hires_options.cpp:395-423`): wanted = the setting, else `[render] target`. `auto`: CLUT8 if no face of the map has coverage (2 bpp or 8 bpp) or blend is `off`; else the first the backend offers of
 **rgb888, rgb565, rgb555**. An explicit target the backend does not offer -> `render_target X is not offered by this backend; using Y` (native SDL surface: rgb888 -> rgb565, run `Rrgb888`; rgb555 is `ARGB1555`, run `Rrgb555` = rgb565 pixels). On an RGB target a map still
 works with 1 bpp faces (drawn hard); on CLUT8 an AA face is stamped at coverage >= 128 and the engine warns once **per font id** (SCI) / charset (SCUMM) `Hi-res text, font N: an anti-aliased face on a CLUT8 screen is stamped ...; give the map a [font:clut8] section with a 1 bpp face` (`sci/graphics/hirestext.cpp:166-176`, `scumm/hires_text.cpp:156-166`; AGI has one font: once, and only on a CLUT8 screen: on an RGB screen AGI keeps the coverage, see below) (run `Hblendoff`, `Rblend`).
 The text follows a less capable screen (`setScreenFormat`), a CLUT8 text stays CLUT8 on an RGB screen.
@@ -152,7 +152,7 @@ Findings 1-3 and 5-7 were **fixed by P8** (branch `ko/map-keys`, `docs/korean/pl
 1. *(fixed)* `cell=` and `align=` had no effect. Now read by all three engines (section 3, section 6); defaults `glyph`/`cell`, which is what the engines drew before.
 2. *(fixed)* `[render] scale=` and `hires_text_scale` had no effect. `resolveScale()` is called by SCI (honoured), AGI and SCUMM (2 only, `scale=1` warns once).
 3. *(fixed)* `advance=game` fell back to the face's advance. The engines pass their game font's metrics (`SciGameFontMetrics`; AGI the 16 px cell; SCUMM the box width); the face's advance is taken only where the game font has no glyph.
-4. **TrueType maps are never used.** `hiResFontKindBuilt` is true only for svf and bitmap (`hires_options.cpp:135`); `hires_text_font=ttf` only adds the note; `HIRESTTF.MAP` is never opened, although this build has `USE_FREETYPE2` and DESIGN 5.2 plans `SVF -> BIT -> TTF`. No `TtfGlyphSource` exists in `graphics/hires_text/`. So no TTF path could be exercised. (Since P8 an explicit `hires_text_map=HIRESTTF.MAP` whose TTF faces are not on disk falls back to the engine's map, finding 5.)
+4. **TrueType maps are never used.** `hiResFontKindBuilt` is true only for svf and bitmap (`hires_options.cpp:321`); `hires_text_font=ttf` only adds the note; `HIRESTTF.MAP` is never opened, although this build has `USE_FREETYPE2` and DESIGN 5.2 plans `SVF -> BIT -> TTF`. No `TtfGlyphSource` exists in `graphics/hires_text/`. So no TTF path could be exercised. (Since P8 an explicit `hires_text_map=HIRESTTF.MAP` whose TTF faces are not on disk falls back to the engine's map, finding 5.)
 5. *(fixed)* An explicit `hires_text_map` skipped the "face is missing" check; it is now refused like a picked map (`map_pick.cpp:93-99`) and the engine uses its own map.
 6. *(fixed)* Silent duplicates: a `[fonts]` name repeated in one section and a face repeated in a chain now warn (section 3).
 7. *(fixed)* The 8-bit AA warning was a one-shot per engine; it now names each font id (SCI) / charset (SCUMM) once.
