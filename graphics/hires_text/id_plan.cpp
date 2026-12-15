@@ -20,6 +20,7 @@
  */
 
 #include "graphics/hires_text/id_plan.h"
+#include "graphics/hires_text/face_kind.h"
 
 namespace Graphics {
 
@@ -62,7 +63,9 @@ bool sameChain(const HiResFaceChain &a, const HiResFaceChain &b) {
 	if (a.original != b.original || a.faces.size() != b.faces.size())
 		return false;
 	for (uint i = 0; i < a.faces.size(); ++i)
-		if (a.faces[i].key() != b.faces[i].key())
+		if (a.faces[i].key() != b.faces[i].key() ||
+		    // Two names of one font file differ in their [ttf] sized options (px, height, ascent, hinting), which the key does not carry.
+		    (hiResHasFontExtension(a.faces[i].path.baseName()) && !a.faces[i].name.equalsIgnoreCase(b.faces[i].name)))
 			return false;
 	return true;
 }

@@ -21,6 +21,8 @@
 
 #include "graphics/hires_text/font_map.h"
 
+#include "graphics/hires_text/face_kind.h"
+
 #include "common/stream.h"
 #include "common/util.h"
 
@@ -56,6 +58,7 @@ void HiResMap::clear() {
 	fontIds.clear();
 	loads.clear();
 	preloads.clear();
+	ttf.clear();
 	warnings.clear();
 }
 
@@ -488,6 +491,19 @@ HiResFaceRef resolveFace(const Common::String &value, const Common::Path &mapDir
 	return ref;
 }
 
+static bool parseDecimal(const Common::String &v, int &out) {
+	if (v.empty() || v.size() > 6)
+		return false;
+	int n = 0;
+	for (uint i = 0; i < v.size(); ++i) {
+		if (!Common::isDigit(v[i]))
+			return false;
+		n = n * 10 + (v[i] - '0');
+	}
+	out = n;
+	return true;
+}
+
 bool load(Common::SeekableReadStream &stream, const Common::String &name, const Common::Path &mapDir,
           const HiResMapQualifiers &qualifiers, HiResMap &out) {
 	out.clear();
@@ -522,7 +538,7 @@ bool load(Common::SeekableReadStream &stream, const Common::String &name, const 
 	for (uint i = 0; i < sections.size(); ++i) {
 		const Common::String &b = sections[i].base;
 		if (b.empty() || b == "map" || b == "render" || b == "layout" || b == "fonts" || b == "font" ||
-		    b == "load" || b == "preload")
+		    b == "load" || b == "preload" || b == "ttf")
 			continue;
 		if (b.hasPrefix("font.")) {
 			int id;
@@ -605,6 +621,81 @@ bool load(Common::SeekableReadStream &stream, const Common::String &name, const 
 			HiResFaceRef ref = resolveFace(kv.value, mapDir);
 			ref.name = kv.key;
 			out.faces[kv.key] = ref;
+		}
+	}
+
+	Common::HashMap<Common::String, int, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> ascentLine;
+	list = loader.select(sections, "ttf", qualifiers);
+	for (uint i = 0; i < list.size(); ++i) {
+		for (uint k = 0; k < list[i]->keys.size(); ++k) {
+			const Key &kv = list[i]->keys[k];
+			const int dot = kv.key.findFirstOf('.');
+			const Common::String face = dot < 0 ? kv.key : kv.key.substr(0, dot);
+			const Common::String opt = dot < 0 ? Common::String() : kv.key.substr(dot + 1);
+			if (!out.faces.contains(face)) {
+				loader.warn(kv.line, "[ttf] names '" + face + "', which [fonts] does not");
+				continue;
+			}
+			if (!hiResHasFontExtension(out.faces[face].path.baseName())) {
+				loader.warn(kv.line, "[ttf] names '" + face + "', which is not a TrueType or OpenType face");
+				continue;
+			}
+			HiResTtfOptions &o = out.ttf[face];
+			const Common::String &v = kv.value;
+			int n = 0;
+			const bool isNum = parseDecimal(v, n);
+			if (opt == "index") {
+				if (!isNum || n < 0 || n > 65535)
+					loader.warn(kv.line, "'" + kv.key + "' value '" + v + "' is not 0..65535");
+				else
+					o.index = n;
+			} else if (opt == "hinting") {
+				if (v.equalsIgnoreCase("normal")) {
+					o.hintingSet = true;
+					o.hinting = kHiResHintNormal;
+				} else if (v.equalsIgnoreCase("light")) {
+					o.hintingSet = true;
+					o.hinting = kHiResHintLight;
+				} else if (v.equalsIgnoreCase("none")) {
+					o.hintingSet = true;
+					o.hinting = kHiResHintNone;
+				} else {
+					loader.warn(kv.line, "hinting '" + v + "' is not normal, light or none");
+				}
+			} else if (opt == "px" || opt == "height") {
+				int &dst = opt == "px" ? o.px : o.height;
+				if (!isNum || n < 4 || n > 255)
+					loader.warn(kv.line, "'" + kv.key + "' value '" + v + "' is not 4..255");
+				else
+					dst = n;
+			} else if (opt == "ascent") {
+				if (!isNum || n < 1 || n > 255)
+					loader.warn(kv.line, "'" + kv.key + "' value '" + v + "' is not 1..255");
+				else {
+					o.ascent = n;
+					ascentLine[face] = kv.line;
+				}
+			} else if (opt == "instance" || opt == "wght" || opt == "wdth" || opt == "opsz" || opt == "slnt" ||
+			           opt == "ital" || opt.hasPrefix("axis.")) {
+				loader.warn(kv.line, "'" + kv.key + "': variable fonts are not supported yet");
+			} else {
+				loader.warn(kv.line, "unknown key '" + kv.key + "'");
+			}
+		}
+	}
+	// Cross-key rules, after every section has merged: an ascent above the cell height is clamped to it.
+	for (Common::HashMap<Common::String, HiResTtfOptions, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo>::iterator it =
+	         out.ttf.begin(); it != out.ttf.end(); ++it) {
+		HiResTtfOptions &o = it->_value;
+		const int h = o.height ? o.height : o.px;
+		if (o.ascent && h && o.ascent > h) {
+			loader.warn(ascentLine[it->_key], "'" + it->_key + ".ascent' " + Common::String::format("%d", o.ascent) + " is above the cell height " +
+			                   Common::String::format("%d", h) + "; clamped");
+			o.ascent = h;
+		}
+		if (o.index > 0) {
+			out.faces[it->_key].index = o.index;
+			out.faces[it->_key].variant = Common::String::format("%d", o.index);
 		}
 	}
 

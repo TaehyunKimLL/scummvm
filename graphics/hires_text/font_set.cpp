@@ -88,7 +88,7 @@ TtfFace *HiResFaceCache::getTtf(const HiResFaceRef &ref, HiResLoadMode mode, Com
 			                                          key.c_str()));
 		} else {
 			Common::String error;
-			face = getTtfLibrary()->openFace(stream, ref.name, 0, mode == kHiResLoadWhole, error);
+			face = getTtfLibrary()->openFace(stream, ref.name, ref.index, mode == kHiResLoadWhole, error);
 			if (!face)
 				warnings.push_back(Common::String::format("face %s (%s): %s", ref.name.c_str(), key.c_str(), error.c_str()));
 		}
