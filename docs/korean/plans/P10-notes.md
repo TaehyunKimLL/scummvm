@@ -618,3 +618,13 @@ Logs: `~/work/tmp/p10-impl-ttf/t5-*.log`, `t5/`. Mutants: none (T5 changed no lo
 Windows build and run (O-11: required before merge; no Windows or Wine host here), macOS, Android and iOS builds (versions read from source only; the Android/iOS toolchain image was never pulled), OpenGL rgb888 on a
 real GPU, a non-MMX DOS machine drawing an 8 bpp face, FreeType versions other than 2.13.2/2.13.3 (golden tolerance is 0 for that pair only; other versions report only), the `light` mode beyond the cases
 above, the LB1/LB2 colour 0 / colour 15 double draw (not checked at run time), Emscripten's FreeType.
+
+### Final review round (M5): DOS on the final code (HEAD `3c47f6f600a`, DJGPP rebuilt at `27f0ff9b1df`)
+
+- DJGPP sci / agi / scumm rebuilt with `build-dos.sh`: exit 0, 7,978,700 / 6,211,431 / 8,577,773 bytes (the same as at the T4 review; the M1 change is in `ttfface.cpp`, a stub on DOS).
+- QEMU smoke (own rig `~/work/tmp/p10-impl-qemu`, Pentium, KQ1 Korean pack, new SCI.EXE): the title menu draws Korean text and matches `refs/ref-welcome.png` at the CLUT8 default
+  and with `--set=render_target=rgb565` (log: `render_target=rgb565 (command line/--set)`; gallery `p10-ttf-dos-final-clut8`, `p10-ttf-dos-final-rgb565`).
+- KQ1 loading-screen "text" phase, `-icount shift=4,sleep=off`: final 1890, 1883, 1881 ms; base `c95649b761c` rerun in the same session 1998 ms (T1 base values 1994, 1996, 1993). The final
+  build is not slower than base (about 5 % faster here; the cause was not investigated). Still a QEMU figure, not a 486.
+- Host runners from the build dirs after the doc and M1 edits: ft exit 0 (0 skips), noft exit 0 (27 skips).
+- M8: the SCUMM and AGI ink cut is documented (read from the code) but not pinned by a test; a test would need a face whose ink overhangs a 16x16 cell or a SCUMM box, which the fixtures do not have.
