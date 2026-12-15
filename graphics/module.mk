@@ -36,6 +36,7 @@ MODULE_OBJS := \
 	hires_text/map_pick.o \
 	hires_text/placement.o \
 	hires_text/source_chain.o \
+	hires_text/ttf_ascent.o \
 	hires_text/svfchain.o \
 	hires_text/svfface.o \
 	hires_text/text_compose.o \
