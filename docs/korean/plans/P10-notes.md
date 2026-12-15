@@ -130,3 +130,57 @@ is at the base value. The plan's "one extra has() pass" (3.1) was already an und
 8. Pillow's default layout engine is raqm; "advance = font equals mkfont round(getlength)" must say which advance (see section 2: the rounded linear advance, which
    differs from the hinted `horiAdvance` by 1 px on some Latin glyphs of GowunBatang).
 9. TDD: the tests and the code of each T1 commit were committed together; the tests use the new types, so the only red state was a compile failure and was not run separately.
+
+## T2: TtfLibrary, TtfFace, TtfSizedFace, TtfGlyphSource and the wiring (tasks 5-11)
+
+### What was built
+- `tools/korean/mk_test_ttf.py` makes `HRTEST.ttf/.otf/.ttc` (rectangles on a 1600 unit em; header `test/graphics/hires_ttf_fixture.h`, `--check` verifies it). The font has
+  an em dash 2 em wide (so `max_advance` is not the cell width) and post format 3 (FreeType cannot make a Unicode charmap out of glyph names).
+- `face_kind.{h,cpp}`, `ttf_ascent.{h,cpp}` (68-row table, `tools/korean/gen_ttf_ascent_table.py`), `ttfface.{h,cpp}` (the FreeType code under
+  `#ifdef USE_FREETYPE2` with FreeType >= 2.9 by the headers, else the same classes as failing stubs), `ttf_glyph_source.{h,cpp}`.
+- `HiResFaceCache::getTtf()/getTtfLibrary()`; `HiResFontSet::build()` keeps the plan's faces in order: consecutive SVF faces are one `SvfChain` run (a pure SVF chain is
+  built as before), each TrueType face is one `TtfGlyphSource`.
+- Tests: `hires_text_ttf.h` (38), `hires_text_ttf_wiring.h` (8), `hires_text_ttf_fonts.h` (3, needs `hires-test-fonts/` in the working directory: NanumGothic-Bold.ttf,
+  GowunBatang-Bold.ttf, NotoSansKR-Bold.otf, BMJUA_ttf.ttf; a missing font warns and returns), `hires_text_ttf_ascent.h`, `hires_text_face_kind.h`.
+
+### Measured / checked
+- `chooseAscent` equals mkfont `0a7f037`'s `choose_ascent()` (Pillow 10.2.0, FreeType 2.13.2) on HRTEST ttf and otf (9 size/cell rows) and on NanumGothic-Bold 16/16 -> 14 and
+  18/18 -> 16, GowunBatang-Bold 17/16 -> 16, 18/18 -> 16, 18/16 -> 16, NotoSansKR-Bold 16/16 -> 14, BM JUA 17/16 -> 13 and 16/16 -> 13. `tools/korean/dump_ttf_ascent.py` dumps them.
+- The 95 ASCII advances of GowunBatang-Bold 17 px and every NG16P code point (NanumGothic-Bold 16 px) equal the linear advance rounded half to even. Replacing it by the hinted
+  `advance.x` makes 70 assertions fail, so the tests do separate the two (`~/work/tmp/p10-impl-ttf/fonts-mutation.log`). Real fonts never hit an exact `.5`, so
+  half-to-even against half-up is pinned only by the test font (6.5 -> 6, 7.5 -> 8, 8.5 -> 8) and by the pure rounding test.
+- Text-level dump (`hires_text_dump.h`, `-O2` host build of 3fd01aac72f, the same 57 maps, roots and code points as T1, 660 s): 9361 lines, md5 706162fe9674796a24996ac003816680,
+  `diff` against the base c95649b761c dump exit 0: byte-identical, hiresttf.map configurations included (their TrueType refs find no font file in the data folders, so no
+  TrueType source was built there). Evidence: `~/work/tmp/p10-impl-t0/dump-evidence/new-t2-3fd01aac72f.txt`.
+- ASan (`--enable-asan`, debug, host): the three TTF suites and the font-set suite 0 sanitizer lines; the whole runner OK with `ASAN_OPTIONS=allocator_may_return_null=1`
+  (a pre-existing AGI test, `test_aFailedCreateLeavesNothingActive`, asks for 0x80ffffffef bytes on purpose and ASan aborts on it otherwise).
+- Host `make test`: FreeType build and `--disable-freetype2` build both OK (the TTF suites skip or run as they should). DJGPP sci/agi/scumm link without FreeType
+  (`USE_FREETYPE2` undefined): scummvm.exe sci 7,956,776 B (T1 7,943,632; base 7,933,094), agi 6,189,624 B, scumm 8,557,733 B.
+
+### Deviations and ambiguities (T2)
+1. TS_SKIP only throws with exceptions enabled: every skipping test has `return` after it (`NEEDS_FREETYPE()` in the TTF suite).
+2. No Hangul box: the plan says both "the box of the string `한글AQg` laid out with pen advances, glyph 0 drawn for a missing character" and "the Latin variant (`AQgjy`) when the
+   face maps none of PROBE_HANGUL". Implemented: the Latin variant, by the outlines' control boxes in whole pixels with the baseline in the box (Pillow's `getbbox()`). The first
+   reading would put `.notdef` boxes of 한 and 글 into the probe box.
+3. mkfont skips a character whose image equals `.notdef`'s; the engine skips glyph index 0 (`FT_Get_Char_Index() == 0`), as the plan says. A font that maps a real glyph that
+   looks like its `.notdef` would differ; none of the faces measured does.
+4. The ink of the probe characters is measured with the face's own load flags and render mode (hinting normal/light/none, no strikes), as the plan says "the same AA
+   rasterisation the face draws with"; Pillow uses `FT_LOAD_DEFAULT` with strikes. Equal for `normal` on fonts without strikes (none of the eight measured has any).
+5. The ascent is measured only when the font's line does not fit the cell (`ascent + descent > h`): otherwise `choose_ascent_from` returns the font's ascent without looking at
+   any ink, so no glyph is rendered at creation. `getRenderCount()` stays 0 after `sizedFace()`.
+6. "4..255 and not more than 1024" (3.3): implemented as pixel size 4..255 and cell height 1..1024.
+7. The TrueType missing advance is 0 (the wiring passes no value); the plan does not say what a TrueType face's missing advance is. A one-source chain therefore advances 0 for
+   a code point the face lacks, as an SVF face does.
+8. `hiResTtfBuilt()` is `TtfLibrary::isBuilt()` for now (compile-time: USE_FREETYPE2 and FreeType >= 2.9 by the headers); T3b adds the override the plan names.
+9. `ttfDraws` (CLUT8 refuses TrueType) is T3b, so in T2 a TrueType map would build a TrueType chain on an 8-bit target.
+10. The extension rule of `build()` is applied to the file name of the ref (`ref.path.baseName()`), not to the `[fonts]` alias in `ref.name`. A mismatch is refused with
+    `face NAME (KEY): the file is TrueType/OpenType but its name has no font extension` (or `... is an SVF face but its name has a font extension`). `get()` (the SVF path) now
+    reads the first 4 bytes of every face it opens to refuse a TrueType file; this is one more 4-byte read per SVF face and no change in what loads.
+11. The source contract of `glyph_source.h` now says what holds: any code point may be asked, a code point without a glyph advances the missing advance, with the one
+    deliberate exception of SvfRunSource for a value that is not a Unicode scalar (0 where the run has no U+FFFD; byte-identity with base needs it). Pinned by the T1 tests.
+12. The provisional sizing in `build()` (T3a replaces it): P0 is the chain's tallest SVF cell, else 16; a TrueType-only chain is `(size or 16) * multiplier` px; a chain with SVF faces
+    is the tallest SVF cell times the SVF scale. Hinting is always `normal`. `[ttf]` keys, `ascent=` and `height=` are T3a.
+13. TDD: the TTF suite (a769a4287d6) and the wiring suite (the commit before 70bb43e5e6e) were committed red, with their logs; the real-font tests (cda4d6904dc) passed at once,
+    because the code existed, and are shown to bite by the mutation above.
+14. Not done in T2 (belong to T3b): TTF refs in `probeBpp()`/`isCoverage()` (still 0 / false for a TrueType ref), surfacing `TtfLibrary::takeWarnings()` (a failed glyph's
+    warning) to the engines, `[preload]` for TrueType faces.
