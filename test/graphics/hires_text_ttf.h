@@ -822,6 +822,32 @@ public:
 		TS_ASSERT(s->draw('I', 10, 30, 64, 64, Plots::plot, &p, nullptr));
 	}
 
+	// Failure at render (rev 7, task 11b): an advance once answered does not change, so a glyph measured before it failed at
+	// render keeps its advance and draws nothing; one that fails before its advance was asked advances the missing advance.
+	void test_aRenderFailureKeepsAnAnsweredAdvance() {
+		NEEDS_FREETYPE();
+		Lib l;
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		Graphics::TtfSizedFace *s = sized(l, 16);
+		Graphics::TtfGlyphSource src(s, 7);
+		const int measured = src.getAdvance('Z');
+		TS_ASSERT(measured != 7 && measured > 0);
+		Plots p;
+		TS_ASSERT(!s->draw('Z', 10, 30, 64, 64, Plots::plot, &p, nullptr));
+		TS_ASSERT(p.dots.empty());
+		TS_ASSERT(s->isFailed('Z'));
+		TS_ASSERT_EQUALS(src.getAdvance('Z'), measured);
+		TS_ASSERT_EQUALS(s->getAdvance('Z'), measured);
+		// Failing at render before any advance was asked: the missing advance, and it stays.
+		Lib l2;
+		TS_ASSERT(l2.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		Graphics::TtfSizedFace *s2 = sized(l2, 16);
+		Graphics::TtfGlyphSource src2(s2, 7);
+		TS_ASSERT(!s2->draw('Z', 10, 30, 64, 64, Plots::plot, &p, nullptr));
+		TS_ASSERT_EQUALS(src2.getAdvance('Z'), 7);
+		TS_ASSERT_EQUALS(src2.getAdvance('Z'), 7);
+	}
+
 	// --- TtfGlyphSource: the source contract ---
 
 	void test_sourceMetricsAreTheSizedFaces() {
