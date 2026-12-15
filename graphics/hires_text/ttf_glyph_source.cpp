@@ -56,7 +56,7 @@ int TtfGlyphSource::getAdvance(uint32 cp) const {
 		return _missing;	// glyph 0 (.notdef) and a code point outside the cmap: never loaded
 	const int adv = _face->getAdvance(cp);
 	// A glyph that failed to load advances like one the face lacks (rev 7): the failure shows on the first ask.
-	return _face->isFailed(cp) ? _missing : adv;
+	return _face->advanceFailed(cp) ? _missing : adv;
 }
 
 void TtfGlyphSource::drawCoverage(uint32 cp, int x, int yBaseline, int w, int h, SvfChain::PlotFunc plot, void *ctx,

@@ -98,6 +98,8 @@ public:
 	int getAdvance(uint32 cp);
 	/** True once the glyph of @p cp failed to load or render (counted in getFailedCount()); false for a code point the face lacks. */
 	bool isFailed(uint32 cp) const;
+	/** True when the glyph failed before its advance was answered: the source then advances its missing advance (an answered advance never changes). */
+	bool advanceFailed(uint32 cp) const;
 	/**
 	 * Draws the glyph of @p cp with its pen at (@p x, @p yBaseline), ink at the pen plus the glyph's own bearings (not clipped
 	 * to the cell), through @p plot on a @p w x @p h area clipped to @p clip. Draws nothing, and returns false, for a code point
