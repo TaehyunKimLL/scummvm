@@ -258,8 +258,9 @@ public:
 		Rig r("[font]\nface=ko,ngotb16\nsize=24\ncell=glyph\nalign=game\n");
 		Graphics::HiResFontSet set;
 		TS_ASSERT(r.build(0, set, 1, 16));
-		checkTtf(set, 0, 16, 16);
-		checkScale(set, 1, 1, 1);
+		// The SVF ascent 14 under the TTF's 15 makes the 1/1 line 15 + 2 = 17 rows: fitFactor takes 15/16 for both.
+		checkTtf(set, 0, 15, 15);
+		checkScale(set, 1, 15, 16);
 	}
 
 	// Per-face options: two names of one file are two faces with their own size.
@@ -288,5 +289,48 @@ public:
 		TS_ASSERT(r.build(1, bad));
 		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
 		TS_ASSERT(has(r.warnings, "face index 9"));
+	}
+
+	static bool note(const Graphics::HiResFontSet &set, const char *what) {
+		return has(set.getNotes(), what);
+	}
+
+	// The fit guard (step 6) under align=cell: the factor 13/8 -> fit 1/1 leaves P = 13 whose chosen ascent overruns the 11 px
+	// cell, so P steps down once: the final ascent fits and the note says so.
+	void test_guardStepsDownUnderAlignCell() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.px=8\n[font]\nface=ko\nsize=13\ncell=glyph\nalign=cell\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 1, 11));
+		checkTtf(set, 0, 12, 12);
+		TS_ASSERT(ttf(set, 0)->getAscent() <= 11);
+		TS_ASSERT(note(set, "font 0: face ko is 12 px, 1 below its rounded size, to fit the engine's 11 px cell"));
+		Rig two("[ttf]\nko.px=8\n[font]\nface=ko\nsize=21\ncell=glyph\nalign=cell\n");
+		Graphics::HiResFontSet b;
+		TS_ASSERT(two.build(0, b, 1, 18));
+		checkTtf(b, 0, 19, 19);	// two steps
+		TS_ASSERT(ttf(b, 0)->getAscent() <= 18);
+		TS_ASSERT(note(b, "font 0: face ko is 19 px, 2 below its rounded size, to fit the engine's 18 px cell"));
+	}
+
+	// Under align=game the whole line is the rule, and the ceiling of the fit already covers it: no step is taken.
+	void test_guardUnderAlignGameTakesNoStep() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.px=8\n[font]\nface=ko\nsize=13\ncell=glyph\nalign=game\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 1, 11));
+		TS_ASSERT(ttf(set, 0)->getCellHeight() <= 11);
+		TS_ASSERT(!note(set, "below its rounded size"));
+	}
+
+	// A guard step keeps the explicit ascent in proportion: h and a follow P/P0.
+	void test_guardKeepsAnExplicitAscentProportional() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.px=8\nko.ascent=7\n[font]\nface=ko\nsize=13\ncell=glyph\nalign=cell\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 1, 11));
+		const Graphics::TtfSizedFace *f = ttf(set, 0);
+		TS_ASSERT(f && f->getAscent() <= 11);
+		TS_ASSERT(f && f->getPixelSize() <= 13);
 	}
 };

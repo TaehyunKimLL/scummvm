@@ -197,6 +197,19 @@ void HiResFaceCache::warm(SvfFace *face, const HiResFaceRef &ref, const HiResMap
 	}
 }
 
+namespace {
+
+/** round(v x num / den), half up, in integer arithmetic (3.4 item 3, step 5). */
+int roundScaled(int v, uint num, uint den) {
+	return (int)((2 * (uint)v * num + den) / (2 * den));
+}
+
+int clampSize(int v, int lo, int hi) {
+	return v < lo ? lo : (v > hi ? hi : v);
+}
+
+} // End of anonymous namespace
+
 HiResFontSet::HiResFontSet() {
 }
 
@@ -241,13 +254,15 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 	for (uint c = 0; c < plan.chains.size(); ++c) {
 		// The faces in order: consecutive SVF faces are one run (one SvfChain), each TrueType face is a source of its own.
 		struct Segment {
-			Segment() : run(nullptr), ttf(nullptr) {}
+			Segment() : run(nullptr), ttf(nullptr), px0(0), h0(0), a0(0), hinting(kHiResHintNormal) {}
 			SvfChain *run;
 			TtfFace *ttf;
+			int px0, h0, a0;	// [ttf] px/height/ascent resolved at the face's own size (3.4 item 3, steps 1-2)
+			HiResHinting hinting;
 		};
 		Common::Array<Segment> segments;
 		Common::Array<HiResPlacement::FaceBox> boxes;
-		int tallest = 0;
+		int tallest = 0;	// the tallest SVF cell
 		for (uint f = 0; f < plan.chains[c].faces.size(); ++f) {
 			const HiResFaceRef &ref = plan.chains[c].faces[f];
 			if (hiResHasFontExtension(ref.path.baseName())) {
@@ -262,6 +277,14 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				if (ttf) {
 					Segment s;
 					s.ttf = ttf;
+					if (map.ttf.contains(ref.name)) {
+						const HiResTtfOptions &o = map.ttf[ref.name];
+						s.px0 = o.px;
+						s.h0 = o.height;
+						s.a0 = o.ascent;
+						if (o.hintingSet)
+							s.hinting = o.hinting;
+					}
 					segments.push_back(s);
 				}
 				continue;
@@ -278,13 +301,45 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				boxes.push_back(HiResPlacement::FaceBox(face->getAscent(), face->getCellHeight(), face->getCellWidth()));
 			}
 		}
-		// size= (text px) times the face multiplier of scale=; then cell=glyph fits the chain to a cell that cannot grow.
-		uint num, den;
-		if (!HiResPlacement::chainFactor(plan.size, tallest, params.multiplier, num, den))
-			warnings.push_back(Common::String::format("font %d: size=%d cannot scale %d px cells (num and den 1..16)",
-			                                          plan.id, plan.size, tallest));
+
+		// 3.4 item 3, steps 1-2: each TrueType face's own size P0 (px=, else the tallest SVF cell, else 16) and cell height h0
+		// (height=, else P0); T is the tallest of every SVF cell and every h0. A TrueType box is measured at P0.
+		int T = tallest;
+		bool haveTtf = false;
+		for (uint i = 0; i < segments.size(); ++i) {
+			Segment &sg = segments[i];
+			if (!sg.ttf)
+				continue;
+			if (!sg.px0)
+				sg.px0 = tallest ? tallest : 16;
+			if (!sg.h0)
+				sg.h0 = sg.px0;
+			haveTtf = true;
+			T = MAX(T, sg.h0);
+			const TtfSizedFace *own = faces.getTtfLibrary()->sizedFace(sg.ttf, sg.px0, sg.hinting, sg.h0, sg.a0);
+			if (own)
+				boxes.push_back(HiResPlacement::FaceBox(own->getAscent(), own->getCellHeight(), own->getMaxCellWidth()));
+		}
+
+		// Step 3: the factor r = num/den. size=0 is m/1; a chain with SVF faces uses chainFactor (failure: m/1, for the TrueType
+		// faces too, so the chain stays consistent); TrueType only is exactly size x m / T.
+		const int m = MAX(1, params.multiplier);
+		uint num = m, den = 1;
+		if (plan.size > 0 && tallest) {
+			if (!HiResPlacement::chainFactor(plan.size, T, params.multiplier, num, den))
+				warnings.push_back(Common::String::format("font %d: size=%d cannot scale %d px cells (num and den 1..16)",
+				                                          plan.id, plan.size, T));
+		} else if (plan.size > 0 && haveTtf) {
+			const int want = plan.size * m;
+			const int g = Common::gcd(want, T);
+			num = want / g;
+			den = T / g;
+		}
+
+		// Step 4: cell=glyph in a cell the engine cannot grow.
 		const uint wantNum = num, wantDen = den;
-		if (tallest && params.fitLine > 0 && plan.cell == kHiResCellGlyph &&
+		const bool fitting = params.fitLine > 0 && plan.cell == kHiResCellGlyph;
+		if (!boxes.empty() && fitting &&
 		    HiResPlacement::needsFit(boxes, num, den, params.fitLine, params.fitWidth, plan.align) &&
 		    HiResPlacement::fitFactor(boxes, params.fitLine, params.fitWidth, num, den)) {
 			int line, width;
@@ -297,14 +352,6 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 			if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
 				_notes.push_back(note);
 		}
-
-		// The pixel size of a TrueType source: the chain's text size times the multiplier (a provisional rule, 3.4: P0 is the
-		// tallest SVF cell of the chain, 16 without one; a chain with SVF faces follows their scale).
-		int px;
-		if (tallest)
-			px = (int)(((uint)tallest * num + den / 2) / den);
-		else
-			px = (plan.size > 0 ? plan.size : 16) * MAX(1, params.multiplier);
 
 		HiResSourceChain *sources = new HiResSourceChain();
 		for (uint i = 0; i < segments.size(); ++i) {
@@ -319,12 +366,45 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				run->setSyllableCache(kSyllableCacheSlots);
 				sources->addSource(new SvfRunSource(run, DisposeAfterUse::YES), DisposeAfterUse::YES);
 			} else {
-				TtfSizedFace *sized = faces.getTtfLibrary()->sizedFace(segments[i].ttf, px, kHiResHintNormal);
-				if (!sized)
+				const Segment &sg = segments[i];
+				// Step 5: P = round(P0 r), h = round(h0 r) (half up, at least 4 and 1), a = round(a0 r) when given. Step 6: if the
+				// final box still overruns the engine's cell by the needsFit rule of the map's align, P steps down by 1 px
+				// (h and a follow P), at most 8 steps.
+				int P = clampSize(roundScaled(sg.px0, num, den), 4, 255);
+				uint rn = num, rd = den;	// the factor h and a follow: r, then P/P0 after a step down
+				TtfSizedFace *sized = nullptr;
+				int steps = 0;
+				for (;;) {
+					const int h = clampSize(roundScaled(sg.h0, rn, rd), 1, 1024);
+					const int a = sg.a0 ? clampSize(roundScaled(sg.a0, rn, rd), 1, h) : 0;
+					sized = faces.getTtfLibrary()->sizedFace(sg.ttf, P, sg.hinting, h, a);
+					if (!sized || !fitting || steps == 8 || P <= 4)
+						break;
+					Common::Array<HiResPlacement::FaceBox> one;
+					one.push_back(HiResPlacement::FaceBox(sized->getAscent(), sized->getCellHeight(), sized->getMaxCellWidth()));
+					if (!HiResPlacement::needsFit(one, 1, 1, params.fitLine, params.fitWidth, plan.align))
+						break;
+					--P;
+					++steps;
+					rn = P;
+					rd = sg.px0;
+				}
+				if (!sized) {
 					warnings.push_back(Common::String::format("font %d: face %s cannot be sized at %d px", plan.id,
-					                                          segments[i].ttf->getName().c_str(), px));
-				else
-					sources->addSource(new TtfGlyphSource(sized), DisposeAfterUse::YES);
+					                                          sg.ttf->getName().c_str(), P));
+					continue;
+				}
+				if (steps) {
+					Common::Array<HiResPlacement::FaceBox> one;
+					one.push_back(HiResPlacement::FaceBox(sized->getAscent(), sized->getCellHeight(), sized->getMaxCellWidth()));
+					const bool still = HiResPlacement::needsFit(one, 1, 1, params.fitLine, params.fitWidth, plan.align);
+					const Common::String note = Common::String::format("font %d: face %s is %d px, %d below its rounded size, to fit "
+					                                                   "the engine's %d px cell%s", plan.id, sg.ttf->getName().c_str(),
+					                                                   P, steps, params.fitLine, still ? "; it still overruns" : "");
+					if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
+						_notes.push_back(note);
+				}
+				sources->addSource(new TtfGlyphSource(sized), DisposeAfterUse::YES);
 			}
 		}
 		addChain(sources, plan.chains[c].original);
