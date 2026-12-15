@@ -336,3 +336,6 @@ Red log: `~/work/tmp/p10-impl-ttf/t3a/red-review.log` (only the two tests for th
 | M3 always warn on a name made SVF | new | caught (font_map) |
 | M4 no build-time ascent warning | new | caught (sizing) |
 | X02, X08 guard cap / floor | survived | unobservable, left |
+- Review round gates (code of the M3/M4 commit): host runner FreeType rc=0 (0 GOLDEN-SKIPPED), `--disable-freetype2` rc=0 (3 expected); ASan on sizing, font-map, ttf, wiring, id-plan 0 sanitizer lines;
+  `-O2` dump md5 706162fe9674796a24996ac003816680, diff against base c95649b761c exit 0; AGI golden 18 OK; mapcheck 57 maps 0 warnings; `mk_test_ttf.py --check` matches;
+  DJGPP sci 7,968,818 B, agi 6,204,357 B, scumm 8,569,775 B, rc=0.
