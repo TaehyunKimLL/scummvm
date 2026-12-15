@@ -249,7 +249,7 @@ Red logs: `~/work/tmp/p10-impl-ttf/t3a/red-*.log`.
    and `fitLine > 0` (the plan's wording is "if fitLine > 0"; cell=game never fits, so a guard there would shrink faces the SVF path leaves alone). The note text:
    `font N: face NAME is P px, K below its rounded size, to fit the engine's L px cell`, plus `; it still overruns` after 8 steps.
 4. TrueType box for the fit = `(a, h, maxCellWidth)` of the sized face at P0/h0/a0 (a = chosen ascent when unset). This opens one extra sized face per TTF (cached).
-5. The guard under `align=game`/`font` cannot trigger with this fixture or by argument: `fitFactor` already fits the whole line with ceiling rounding, and the final `h = round(h0 r)` is never above that
+5. (Corrected after the review, see "T3a review round" below: the HEIGHT/LINE part of the guard cannot trigger under `align=game`/`font`, the WIDTH part can.) The guard under `align=game`/`font` cannot trigger on the height with this fixture or by argument: `fitFactor` already fits the whole line with ceiling rounding, and the final `h = round(h0 r)` is never above that
    ceiling; a scan of px 8..20, fit 8..30, size 8..40, fitWidth 8..40 found no case. Tested as "takes no step" (test_guardUnderAlignGameTakesNoStep). Only `align=cell` (ascent rule) triggers it:
    px=8, size=13, fit=11 -> 12 px (1 step); size=21, fit=18 -> 19 px (2 steps). The 8-step cap and the "still overruns" note are not reachable with HRTEST (max 2 steps seen).
 6. Worked case K/L in a mixed chain (`ko,ngotb16`, align=game) gives 15/16, not 1/1: the TTF ascent 15 over the SVF ascent 14 makes the 1/1 line 17 rows (test_mixedChainFitsTogether). Not a plan error; case K/L are TTF only.
@@ -301,3 +301,38 @@ Logs: `~/work/tmp/p10-impl-ttf/t3a/mutants*.log`.
 - DJGPP (no FreeType) sci 7,967,097 B, agi 6,203,148 B, scumm 8,568,054 B: exit 0, irqcheck passed.
 - Text-level dump on the `-O2` host build of 32d35683afa (same 57 maps, roots, code points): md5 706162fe9674796a24996ac003816680, `diff` against base c95649b761c exit 0: byte-identical
   (`~/work/tmp/p10-impl-dump/run-t3a/hires-dump/out.txt`).
+
+### T3a review round (Opus REVISE: tests only; opencode GO)
+Opus checked the code against an independent Python model on 7,652,664 cases with 0 differences; the revise was for tests that let reachable mutants through.
+Commits: 7217f2ab644 (HRWIDE.ttf fixture + the new tests; M3/M4 tests red), then the code commit for M3/M4 and this section.
+Red log: `~/work/tmp/p10-impl-ttf/t3a/red-review.log` (only the two tests for the new behaviour fail; the others test existing behaviour and are proven by mutants).
+- Fixture: `HRWIDE.ttf` (`mk_test_ttf.py` variant 4: 가 advances 1760 units = 1.1 em; the other fixtures are byte-unchanged, `--check` matches, two runs identical).
+- Tests added (sizing suite, 32 tests now): X04 (`ko.height=24` on `ko,ngotb16`, size 18: TTF 12/18, SVF 3/4), X09 (px 16 ascent 10 size 24 fitLine 16 align=cell: P 24, a 15, no note),
+  X07 (size 255, m=2: 255/510), X06 (`ko.px=4`, size 8 on `ko,ngotb16`: P 4, h 2), X22 (ascent 1 at size 4: a 1), X15 (guard notes compared with `==`),
+  the width guard (HRWIDE `wd.px=10`, size 20, fitWidth 16: P 15 -> 14, width 15, under align=cell AND align=game), M1 pinned as a known limitation, M4.
+- M3 (judged, small fix): a `[ttf]` name that the base `[fonts]` has as a font file is no warning when a target section makes it SVF; it still warns when it is an SVF face in the base too.
+  The options of such a name are not stored (the SVF face is untouched).
+- M4 (judged, small fix): at build time, an explicit ascent above the cell height (when parse time could not know it) gives the warning
+  `font N: face NAME: ascent A is above the cell height H; clamped`, once per set of warnings. The build messages now use the chain's name for the face (the review's nit 6c).
+- M1 (plan gap, no code change): under `align=game`/`font` the guard checks the TrueType face's own box, so a MIXED chain can end 1 px taller than the cell. Example: `ko.px=13 ko.height=17`,
+  `face=ko,ngotb16`, `cell=glyph`, `align=game`, fitLine 16: the fit takes 7/8; the SVF face is ascent 12 over a 14 row cell, the TrueType face P 11, h 15, a 10 (5 below):
+  the chain is 12 + 5 = 17 > 16. Known limitation; pinned by `test_knownLimitationMixedChainLineUnderAlignGame` (change that test if step 6 ever checks the chain box).
+  Never under `align=cell` (the ascent is a max). Opus found it in 0.7 % of its mixed fit cases; no shipped map has a mixed TrueType chain in SCUMM or AGI.
+- Item 5 above is corrected: the guard CANNOT trigger on the height/line under align=game/font, but it CAN on the width (a face whose 가 advance is above 1 em): see the width-guard test; M32 and X17 are not equivalent in general.
+- Not closed, with the reason: X02 (guard cap 8 -> 7) and X08 (floor `P <= 4` -> `P <= 5`) are unobservable: no reachable input needs more than 2 steps (grid of 7.65 M cases, my scans), and the floor needs a fit below 5 px.
+  The `; it still overruns` suffix is only tested for its absence (exact notes); producing it needs 9+ steps. M12 (ascent clamp upper bound) stays equivalent (`sizedFace` clips to the height).
+  M5 (sized faces are never freed) and nits 6a/6b are left for T4's RSS measurement; DOS is unaffected (no FreeType, `build()` skips TrueType refs before `getTtf`).
+
+| Mutant | Before | After |
+|---|---|---|
+| X04 T ignores h0 when SVF faces are present | survived | caught (sizing) |
+| X09 fit box ignores the explicit ascent | survived | caught (sizing) |
+| X07 h clamp 1024 -> 255 | survived | caught (sizing) |
+| X15 "still overruns" suffix inverted | survived | caught (exact notes) |
+| X06 P floor 4 -> 1 | survived | caught (sizing) |
+| X22 a floor 1 -> 0 | survived | caught (sizing) |
+| X17 own box width = P0 | survived (fixture) | caught (HRWIDE) |
+| M32 guard box width 0 | survived (fixture) | caught (HRWIDE, both aligns) |
+| M3 always warn on a name made SVF | new | caught (font_map) |
+| M4 no build-time ascent warning | new | caught (sizing) |
+| X02, X08 guard cap / floor | survived | unobservable, left |
