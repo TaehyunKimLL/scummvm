@@ -719,4 +719,22 @@ public:
 		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
 		TS_ASSERT(firstSourceIsTtf(t.getFontSet(0)));
 	}
+
+	// A chain with a 1 bpp alternative on a CLUT8 screen: the TrueType face is left out of the build (params.ttfDraws).
+	void test_ttfFaceInAChainIsLeftOutOnClut8() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		addTtfFace(files);
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\nneo=data:fixture/JAMO.SVF\n[font]\nface=ko,neo\n");
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1u << Graphics::kHiResTargetClut8, notes));
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(t.getFontSet(0)->getChain(0)->getSourceCount(), 1u);
+		TS_ASSERT(t.getFontSet(0)->getChain(0)->getSource(0)->getSvfRun() != nullptr);
+	}
 };
+

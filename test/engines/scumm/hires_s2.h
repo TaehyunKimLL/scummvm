@@ -1003,4 +1003,23 @@ public:
 		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
 		TS_ASSERT(t.getFontSet(0) && !firstSourceIsTtf(t.getFontSet(0)));
 	}
+
+	// The text layer with a chain that has a 1 bpp alternative: the TrueType face is left out of the build (params.ttfDraws).
+	void test_textLayerChainLeavesTheTtfFaceOut() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		files.addBytes("data/fx/HRTEST.ttf", kHrTestTTF, sizeof(kHrTestTTF));
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\nneo=data:fixture/JAMO.SVF\n[font]\nface=ko,neo\n");
+		Scumm::ScummHiResText t;
+		t.setTextLayer(true);
+		Common::Array<Common::String> notes;
+		const uint32 offered = (1 << Graphics::kHiResTargetClut8) | (1 << Graphics::kHiResTargetRgb565);
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", offered, notes));
+		TS_ASSERT_EQUALS(t.getFontSet(0)->getChain(0)->getSourceCount(), 1u);
+		TS_ASSERT(t.getFontSet(0)->getChain(0)->getSource(0)->getSvfRun() != nullptr);
+	}
 };
+
