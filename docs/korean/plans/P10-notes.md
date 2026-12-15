@@ -339,3 +339,25 @@ Red log: `~/work/tmp/p10-impl-ttf/t3a/red-review.log` (only the two tests for th
 - Review round gates (code of the M3/M4 commit): host runner FreeType rc=0 (0 GOLDEN-SKIPPED), `--disable-freetype2` rc=0 (3 expected); ASan on sizing, font-map, ttf, wiring, id-plan 0 sanitizer lines;
   `-O2` dump md5 706162fe9674796a24996ac003816680, diff against base c95649b761c exit 0; AGI golden 18 OK; mapcheck 57 maps 0 warnings; `mk_test_ttf.py --check` matches;
   DJGPP sci 7,968,818 B, agi 6,204,357 B, scumm 8,569,775 B, rc=0.
+
+## T3b: TrueType in the pick, the engines' re-pick
+
+Commits (ko-2026.4-ttf-impl, after 26988f65cbc): options 86ca0e186be/8d1b033ea9a, pick 8c453c73454/60c41b28692, SCI d070e5babe9/cdbdbf1ac4b,
+SCUMM b08c4e8a78b/ae60ae46c9a, AGI 1eb687b98d7/40128b21c44; each pair is tests (red) then implementation.
+
+Decisions:
+- `hiResTtfDraws(target, blend, textLayer)` = built && target != clut8 && blend != off && !textLayer; `hiResForceNoTtf()` can only force false.
+- The pick resolves target and blend on the untargeted map, reloads with the target's sections, then checks every font value has a usable
+  face; a TrueType-only value is refused with a "which this screen cannot draw (...)" note. AGI's query target (clut8) skips the probe.
+- `build()` still drops TrueType faces with a note when `params.ttfDraws` is false (safety net; covers chains with a 1 bpp alternative).
+- `setScreenFormat` re-picks with `options.target = got`, `offered = 1u << got`; if nothing is found the old map stays with a note.
+
+Open points (not decided silently):
+- Note wording for the refusal (`, blend off` / `, text layer` suffixes; the no-FreeType wording) is mine.
+- Plan T3b tasks 17 (archive lookup in `hires_files`) and 18 (hinting setting, defaults key, log lines) and `[preload]` for TrueType faces
+  are NOT done here; `warm()` still handles streamed SVF faces only.
+- `takeTtfWarnings` in AGI buildSet is not test-covered: library warnings arise at draw time, after build (mutant E5 survives).
+- "Shipped packs' pick unchanged" is covered only through the byte-identity dump, not a dedicated pick dump.
+
+Mutants (T3b logic; suites MapPick, Options, FontSet, Sci, Scumm, Agi): 15 of 17 caught at first run; E2 (SCI params.ttfDraws) and E4
+(SCUMM text layer in params) survived until the chain-with-alternative tests were added, then both caught; E5 survives (above).
