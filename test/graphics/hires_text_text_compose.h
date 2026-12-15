@@ -100,4 +100,54 @@ public:
 		TS_ASSERT_EQUALS(*(const byte *)s.getBasePtr(2, 1), 0);
 		s.free();
 	}
+
+	// T4 3.9: a plane that holds 8-bit coverage (not packed) is composed without the 2-byte table, and the result is
+	// blendPixel()'s, bit for bit, in every 2-byte format and over every background.
+	void test_hasFineCoverage() {
+		Graphics::TextPlane plane;
+		plane.create(8, 4, 1);
+		TS_ASSERT(!plane.hasFineCoverage());
+		plane.plot(1, 1, 170, 1);
+		TS_ASSERT(!plane.hasFineCoverage());
+		plane.plot(2, 1, 101, 1);
+		TS_ASSERT(plane.hasFineCoverage());
+	}
+
+	void test_directBlendIsBitIdentical() {
+		const Graphics::PixelFormat formats[3] = { kComposeRgb565, Graphics::PixelFormat(2, 5, 5, 5, 0, 10, 5, 0, 0),
+		                                           Graphics::PixelFormat(2, 4, 4, 4, 4, 8, 4, 0, 12) };
+		for (int f = 0; f < 3; ++f) {
+			for (int fine = 0; fine < 2; ++fine) {
+				Graphics::TextPlane plane;
+				plane.create(32, 4, 1);
+				if (fine)
+					plane.plot(0, 0, 1, 1);	// not a multiple of 17: the plane keeps 8-bit coverage
+				for (int x = 0; x < 32; ++x)
+					plane.plot(x, 1, (byte)(x * 8 + 1 - fine * 0), (byte)(x % 3));
+				Graphics::Surface a, b;
+				a.create(32, 4, formats[f]);
+				b.create(32, 4, formats[f]);
+				for (int y = 0; y < 4; ++y)
+					for (int x = 0; x < 32; ++x) {
+						const uint16 bg = (uint16)(x * 2111 + y * 977);
+						*(uint16 *)a.getBasePtr(x, y) = bg;
+						*(uint16 *)b.getBasePtr(x, y) = bg;
+					}
+				TS_ASSERT(Graphics::TextCompose::compositeRect(plane, Common::Rect(32, 4), a, kComposePalette, Graphics::TextCompose::kBlend));
+				for (int y = 0; y < 4; ++y)
+					for (int x = 0; x < 32; ++x) {
+						const byte cov = plane.getCoverage(x, y);
+						const byte *c = kComposePalette + 3 * (cov ? (x % 3) : 0);
+						uint32 px = *(uint16 *)b.getBasePtr(x, y);
+						if (cov == 255)
+							px = formats[f].RGBToColor(c[0], c[1], c[2]);
+						else if (cov)
+							px = Graphics::TextCompose::blendPixel(formats[f], px, c[0], c[1], c[2], cov);
+						TS_ASSERT_EQUALS(*(uint16 *)a.getBasePtr(x, y), (uint16)px);
+					}
+				a.free();
+				b.free();
+			}
+		}
+	}
 };
