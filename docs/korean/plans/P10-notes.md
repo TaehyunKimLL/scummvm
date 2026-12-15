@@ -226,3 +226,7 @@ Commits: f4bcf9b645d (red tests), 25aa00ab294 (code), 29004d67dfc (HRPART rows).
   directory before the run: then a missing font or FreeType fails the test itself. On a host without FreeType the three `GOLDEN-SKIPPED: ...: no FreeType` lines are the
   expected output. With the fonts present all three tests ran here: 8 ascent rows, every NG16P code point (more than 150 compared, 0 differing) and the 95 ASCII advances
   of GowunBatang-Bold 17 px, with no `GOLDEN-SKIPPED` line (and none in the whole-runner log).
+- After the review fixes: dump on the `-O2` host build of 29004d67dfc (the code of daca5e6350c; the later commit only changes this file): 9361 lines, md5 706162fe9674796a24996ac003816680, `diff` against base
+  c95649b761c exit 0 (`~/work/tmp/p10-impl-t0/dump-evidence/new-t2r-29004d67dfc.txt`). Host runner exit 0 on the FreeType build (0 `GOLDEN-SKIPPED`) and on `--disable-freetype2`
+  (3 expected `GOLDEN-SKIPPED ... no FreeType`); ASan on the TTF, wiring, font-set and real-font suites 0 sanitizer lines; AGI golden 18 OK; DJGPP sci 7,957,288 B, agi 6,189,624 B,
+  scumm 8,557,733 B, all linked without FreeType.
