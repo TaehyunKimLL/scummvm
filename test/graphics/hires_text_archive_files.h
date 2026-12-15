@@ -30,6 +30,12 @@
 #include "test/graphics/hires_support.h"
 #include "test/system/null_osystem.h"
 
+#ifdef POSIX
+// ScummVM poisons unlink()/rmdir() as function-like macros; the parentheses keep these two calls from expanding them.
+extern "C" int(unlink)(const char *path);
+extern "C" int(rmdir)(const char *path);
+#endif
+
 // P10 3.6: members of fonts.dat / fonts-cjk.dat through data: (font extensions only, lazy, independent archives).
 namespace {
 
@@ -83,6 +89,19 @@ void writeFile(const Common::Path &dir, const char *name, const byte *data, uint
 	out.close();
 }
 
+// The fixture folders of the tests, removed again when a test ends (nothing is left in the working directory).
+void removeFixtures() {
+#ifdef POSIX
+	static const char *const dirs[] = { "test/hrfiles-a", "test/hrfiles-cjk" };
+	static const char *const files[] = { "fonts.dat", "fonts-cjk.dat" };
+	for (uint d = 0; d < ARRAYSIZE(dirs); ++d) {
+		for (uint f = 0; f < ARRAYSIZE(files); ++f)
+			(unlink)((Common::String(dirs[d]) + "/" + files[f]).c_str());
+		(rmdir)(dirs[d]);
+	}
+#endif
+}
+
 Graphics::HiResFaceRef dataRef(const char *path) {
 	Graphics::HiResFaceRef r;
 	r.data = true;
@@ -110,6 +129,7 @@ public:
 		Scope() { Common::install_null_g_system(); }
 		~Scope() {
 			Graphics::hiResForceNoTtf(false);
+			removeFixtures();
 			Common::uninstall_null_g_system();
 		}
 	};
