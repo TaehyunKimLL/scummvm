@@ -21,13 +21,27 @@
 
 #include "graphics/hires_text/face_kind.h"
 
+#include "common/util.h"
+
 namespace Graphics {
 
 HiResFaceKind hiResFaceKindOfMagic(const byte *data, uint32 size) {
+	if (!data || size < 4)
+		return kHiResFaceUnknown;
+	if (data[0] == 'S' && data[1] == 'V' && data[2] == 'F' && data[3] == 'N')
+		return kHiResFaceSvf;
+	if (data[0] == 0 && data[1] == 1 && data[2] == 0 && data[3] == 0)	// 0x00010000: TrueType outlines
+		return kHiResFaceTtf;
+	if (!memcmp(data, "true", 4) || !memcmp(data, "OTTO", 4) || !memcmp(data, "ttcf", 4))
+		return kHiResFaceTtf;
 	return kHiResFaceUnknown;
 }
 
 bool hiResHasFontExtension(const Common::String &name) {
+	const char *const exts[] = { ".ttf", ".otf", ".ttc", ".otc" };
+	for (uint i = 0; i < ARRAYSIZE(exts); ++i)
+		if (name.hasSuffixIgnoreCase(exts[i]) && name.size() > 4)
+			return true;
 	return false;
 }
 
