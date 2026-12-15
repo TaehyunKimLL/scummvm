@@ -139,6 +139,12 @@ public:
 		const byte packedLevels[4] = { 0, 85, 170, 255 };
 		const byte fineLevels[8] = { 1, 7, 127, 128, 200, 254, 255, 0 };
 		const int W = 300, H = 4;
+		byte pal[256 * 3];
+		for (int i = 0; i < 256; ++i) {
+			pal[i * 3] = (byte)(i * 37 + 11);
+			pal[i * 3 + 1] = (byte)(i * 91 + 5);
+			pal[i * 3 + 2] = (byte)(i * 53 + 201);
+		}
 		for (int f = 0; f < 5; ++f) {
 			for (int fine = 0; fine < 2; ++fine) {
 				for (int m = 0; m < 2; ++m) {
@@ -149,7 +155,7 @@ public:
 						for (int x = 0; x < W; ++x) {
 							const byte cov = fine ? (byte)(fineLevels[(x + y * 3) % 8] + (x % 5 == 0 ? 0 : (x * 11 + y) % 97)) : packedLevels[(x * 7 + y) % 4];
 							if (cov)
-								plane.plot(x, y, cov, (byte)(x % 3));
+								plane.plot(x, y, cov, (byte)((x * 5 + y) % 251));
 						}
 					TS_ASSERT_EQUALS(plane.hasFineCoverage(), fine == 1);
 					Graphics::Surface s;
@@ -169,7 +175,7 @@ public:
 							before[y * W + x] = bpp == 2 ? *(uint16 *)s.getBasePtr(x, y) : *(uint32 *)s.getBasePtr(x, y);
 					const Common::Rect rect(-6, 1, W + 50, H + 9);	// clipped to the plane: rows 1..3, all columns
 					Graphics::TextCompose::composeRows(plane, rect, (byte *)s.getBasePtr(0, 0), s.pitch, 0, 0, formats[f],
-					                                   kComposePalette, mode);
+					                                   pal, mode);
 					const Graphics::PixelFormat &fm = formats[f];
 					const byte loss[3] = { fm.rLoss, fm.gLoss, fm.bLoss }, shift[3] = { fm.rShift, fm.gShift, fm.bShift };
 					const uint32 alpha = fm.aLoss < 8 ? (((1u << (8 - fm.aLoss)) - 1) << fm.aShift) : 0;
@@ -177,7 +183,7 @@ public:
 						for (int x = 0; x < W; ++x) {
 							const uint32 bg = before[y * W + x];
 							const byte cov = plane.getCoverage(x, y);
-							const byte *fg = kComposePalette + 3 * (x % 3);
+							const byte *fg = pal + 3 * ((x * 5 + y) % 251);
 							uint32 want = bg;
 							if (y >= 1 && cov) {
 								uint32 solid = alpha;

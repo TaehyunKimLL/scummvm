@@ -196,25 +196,21 @@ void UpscaledGfxDriver::compositeText(byte *&buff, int &pitch, int destX, int de
 		buff = _textScratch.data();
 		pitch = w * _pixelSize;
 	}
+	// RGB: TextCompose::composeRows(), the routine compositeRect() uses too (table or direct blend, T4 3.9); the screen format
+	// is known only after initScreen(): CLUT8 stamps, RGB blends or thresholds as the text's mode says.
+	if (_pixelSize != 1) {
+		Graphics::TextCompose::composeRows(*_textPlane, r, buff, pitch, destX, destY, _format, _currentPalette,
+		                                   _textMode == Graphics::TextCompose::kStamp ? Graphics::TextCompose::kThreshold
+		                                                                             : (Graphics::TextCompose::Mode)_textMode);
+		return;
+	}
 	byte indexRow[640 * 2], coverageRow[640 * 2];
-	// One blend table for the rectangle's rows, only on a 15/16-bit screen it can tabulate (1.5 KB: not built on others).
-	Common::ScopedPtr<Graphics::TextCompose::Blend16> table(
-		_pixelSize == 2 && Graphics::TextCompose::Blend16::supports(_format) ? new Graphics::TextCompose::Blend16(_format) : nullptr);
 	for (int y = r.top; y < r.bottom; ++y) {
 		const byte *index, *coverage;
 		const int n = MIN<int>(r.width(), ARRAYSIZE(indexRow));
 		if (!_textPlane->getRow(y, r.left, n, indexRow, coverageRow, index, coverage))
 			continue;
-		byte *dst = buff + (y - destY) * pitch + (r.left - destX) * _pixelSize;
-		// The screen format is known only after initScreen(): CLUT8 stamps,
-		// RGB blends or thresholds as the text's mode says.
-		if (_pixelSize == 1)
-			Graphics::TextCompose::stampSpan(dst, index, coverage, n);
-		else
-			Graphics::TextCompose::composeSpan(dst, _format, index, coverage, n, _currentPalette,
-			                                   _textMode == Graphics::TextCompose::kStamp ? Graphics::TextCompose::kThreshold
-			                                                                         : (Graphics::TextCompose::Mode)_textMode,
-			                                   table.get());
+		Graphics::TextCompose::stampSpan(buff + (y - destY) * pitch + (r.left - destX), index, coverage, n);
 	}
 }
 

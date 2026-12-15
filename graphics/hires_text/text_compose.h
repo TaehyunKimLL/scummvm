@@ -151,6 +151,20 @@ void convertSpan(byte *dst, const PixelFormat &fmt, const byte *frame, const byt
                  const byte *paletteRGB, Mode mode, Blend16 *table = nullptr);
 
 /**
+ * Whether composeRows()/compositeRect() blend this plane's rows pixel by pixel with blendPixel() instead of through the
+ * 2-byte table: 2-byte format, kBlend, 8-bit (not packed) coverage, and no MMX (T4 3.9: 4.7 vs 29 ns/px on 8-bit coverage).
+ */
+bool blendsDirectly(const TextPlane &plane, const PixelFormat &fmt, Mode mode);
+
+/**
+ * The rows of @p plane inside @p rect (clipped to the plane) over RGB pixels at @p dst, which is where plane pixel
+ * (@p originX, @p originY) lives, @p pitch bytes a row. One routine for compositeRect() and for the SCI driver, so that the
+ * direct/table choice cannot differ between them.
+ */
+void composeRows(const TextPlane &plane, const Common::Rect &rect, byte *dst, int pitch, int originX, int originY,
+                 const PixelFormat &fmt, const byte *paletteRGB, Mode mode);
+
+/**
  * @p plane over @p dst inside @p rect (hi-res, clipped to both): kStamp on a
  * CLUT8 @p dst, kThreshold or kBlend on a 2 or 4 byte one. false (nothing
  * drawn) for any other pairing.

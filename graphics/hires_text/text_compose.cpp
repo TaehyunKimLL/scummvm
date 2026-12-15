@@ -371,18 +371,20 @@ void convertSpan(byte *dst, const PixelFormat &fmt, const byte *frame, const byt
 	}
 }
 
-bool compositeRect(const TextPlane &plane, const Common::Rect &rect, Surface &dst, const byte *paletteRGB, Mode mode) {
-	if (!plane.exists() || !dst.getPixels())
-		return false;
-	const bool clut8 = dst.format.isCLUT8();
-	if ((mode == kStamp) != clut8 || (!clut8 && (!rgbFormat(dst.format) || !paletteRGB)))
-		return false;
+bool blendsDirectly(const TextPlane &plane, const PixelFormat &fmt, Mode mode) {
+	return mode == kBlend && fmt.bytesPerPixel == 2 && plane.hasFineCoverage() && !useMMX();
+}
+
+void composeRows(const TextPlane &plane, const Common::Rect &rect, byte *dst, int pitch, int originX, int originY,
+                 const PixelFormat &fmt, const byte *paletteRGB, Mode mode) {
 	Common::Rect r(rect);
-	r.clip(Common::Rect(MIN<int>(plane.getWidth(), dst.w), MIN<int>(plane.getHeight(), dst.h)));
+	r.clip(Common::Rect(plane.getWidth(), plane.getHeight()));
+	if (r.isEmpty())
+		return;
 	byte idxScratch[kChunk], covScratch[kChunk];
 	// Rows of 8-bit coverage: blendPixel() directly is faster than the table (T4 3.9), and the MMX path (DOS) stays as it is.
-	const bool direct = plane.hasFineCoverage() && !useMMX();
-	Common::ScopedPtr<Blend16> table(!direct && Blend16::supports(dst.format) && mode == kBlend ? new Blend16(dst.format) : nullptr);
+	const bool direct = blendsDirectly(plane, fmt, mode);
+	Common::ScopedPtr<Blend16> table(!direct && Blend16::supports(fmt) && mode == kBlend ? new Blend16(fmt) : nullptr);
 	for (int y = r.top; y < r.bottom; ++y) {
 		if (!plane.rowHasText(y))
 			continue;
@@ -391,11 +393,36 @@ bool compositeRect(const TextPlane &plane, const Common::Rect &rect, Surface &ds
 			const byte *index, *coverage;
 			if (!plane.getRow(y, x, n, idxScratch, covScratch, index, coverage))
 				break;
-			byte *p = (byte *)dst.getBasePtr(x, y);
-			if (clut8)
-				stampSpan(p, index, coverage, n);
-			else
-				composeSpan(p, dst.format, index, coverage, n, paletteRGB, mode, table.get(), direct);
+			composeSpan(dst + (y - originY) * pitch + (x - originX) * fmt.bytesPerPixel, fmt, index, coverage, n, paletteRGB,
+			            mode, table.get(), direct);
+		}
+	}
+}
+
+bool compositeRect(const TextPlane &plane, const Common::Rect &rect, Surface &dst, const byte *paletteRGB, Mode mode) {
+	if (!plane.exists() || !dst.getPixels())
+		return false;
+	const bool clut8 = dst.format.isCLUT8();
+	if ((mode == kStamp) != clut8 || (!clut8 && (!rgbFormat(dst.format) || !paletteRGB)))
+		return false;
+	if (!clut8) {
+		Common::Rect r(rect);
+		r.clip(Common::Rect(MIN<int>(plane.getWidth(), dst.w), MIN<int>(plane.getHeight(), dst.h)));
+		composeRows(plane, r, (byte *)dst.getPixels(), dst.pitch, 0, 0, dst.format, paletteRGB, mode);
+		return true;
+	}
+	Common::Rect r(rect);
+	r.clip(Common::Rect(MIN<int>(plane.getWidth(), dst.w), MIN<int>(plane.getHeight(), dst.h)));
+	byte idxScratch[kChunk], covScratch[kChunk];
+	for (int y = r.top; y < r.bottom; ++y) {
+		if (!plane.rowHasText(y))
+			continue;
+		for (int x = r.left; x < r.right; x += kChunk) {
+			const int n = MIN<int>(kChunk, r.right - x);
+			const byte *index, *coverage;
+			if (!plane.getRow(y, x, n, idxScratch, covScratch, index, coverage))
+				break;
+			stampSpan((byte *)dst.getBasePtr(x, y), index, coverage, n);
 		}
 	}
 	return true;
