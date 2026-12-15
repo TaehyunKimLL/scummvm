@@ -820,4 +820,47 @@ public:
 		const Graphics::HiResFontSet *set = t.getFontSet(0);
 		TS_ASSERT(set == nullptr || !firstSourceIsTtf(set));
 	}
+
+	// P10 8.3 / risk 9: a TrueType glyph overhangs its pen (negative left bearing: 'J' of the test font reaches 2 hi-res px left
+	// of it). With cell=glyph the box a game clears is the text rect plus the box's border of one low-res pixel, so the ink must
+	// stay inside that, and clearing it must leave no ghost pixel in the plane. A busy background is the game's: the plane holds
+	// only text, so "no ghost" is: nothing left in the plane, and no ink outside the cleared rect.
+	void test_ttfOverhangLeavesNoGhostPixelsAfterTheBoxIsCleared() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		addTtfFace(files);
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\n[font]\nface=ko\ncell=glyph\n");
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT(t.createPlane(320, 200));
+		Common::String drawn;
+		Sci::GfxFontHiRes font(new FakeFont(&drawn), *t.getFontSet(0), t.getPlane());
+		const int left = 10, top = 12;
+		int pen = left;
+		const uint32 text[] = { 'J', 'J', 0xAC00, 'J' };
+		for (uint i = 0; i < ARRAYSIZE(text); ++i) {
+			font.draw(text[i], top, pen, 15, false);
+			pen += font.getCharWidth(text[i]);
+		}
+		TS_ASSERT(!t.getPlane().isEmpty());
+		int minX = 1 << 20, maxX = -1, minY = 1 << 20, maxY = -1;
+		for (int y = 0; y < t.getPlane().getHeight(); ++y)
+			for (int x = 0; x < t.getPlane().getWidth(); ++x)
+				if (t.getPlane().getCoverage(x, y)) {
+					minX = MIN(minX, x);
+					maxX = MAX(maxX, x);
+					minY = MIN(minY, y);
+					maxY = MAX(maxY, y);
+				}
+		// the text rect in hi-res pixels, one low-res pixel of border on every side
+		const Common::Rect box((left - 1) * 2, (top - 1) * 2, (pen + 1) * 2, (top + font.getHeight() + 1) * 2);
+		TS_ASSERT(minX >= box.left && maxX < box.right && minY >= box.top && maxY < box.bottom);
+		TS_ASSERT(minX < left * 2);	// the overhang is real: ink left of the first pen (else this test proves nothing)
+		t.getPlane().clearLowresRect(Common::Rect(left - 1, top - 1, pen + 1, top + font.getHeight() + 1));
+		TS_ASSERT(t.getPlane().isEmpty());
+	}
 };
