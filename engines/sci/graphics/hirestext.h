@@ -106,9 +106,15 @@ public:
 	const Graphics::HiResFontSet *getFontSet(int fontId);
 
 private:
-	bool anyCoverageFace(Common::Array<Common::String> &notes);
-	/** Loads the pick's map again with the sections of _target ([font:clut8], [font:rgb]). */
-	void loadTargetSections(Common::Array<Common::String> &notes);
+	/**
+	 * The pick (kind order or hires_text_map, then the engine's map) for the screen @p offered: the same path at setup and at a
+	 * screen change (P10 3.5). The face cache exists before it, for the coverage probe.
+	 */
+	bool pickMap(const Graphics::HiResOptions &options, uint32 offered, Graphics::HiResPick &out, Common::Array<Common::String> &notes);
+
+	Graphics::HiResOptions _options;  ///< what setup() was given, for the re-pick on a screen change
+	Common::Path _gameDir;
+	Common::String _langFolder;
 
 	uint _coverageWarnings;
 	Common::HashMap<int, bool> _coverageWarned; ///< font ids the anti-aliased-face warning named

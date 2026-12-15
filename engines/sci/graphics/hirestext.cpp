@@ -66,29 +66,18 @@ bool SciHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
                          const Common::String &langFolder, uint32 offeredTargets, Common::Array<Common::String> &notes) {
 	_files = files;
 	_ownFiles = false;
-	Graphics::HiResMapQualifiers q;
-	q.engine = "sci";
-	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes)) {
-		if (!options.enabled || (options.mapSet && options.map.empty()))
-			return false;
-		// No map of the game's own: the engine's (DESIGN.md section 5.2, the
-		// last face of every chain is NEODG16A).
-		Graphics::HiResOptions fallback = options;
-		fallback.mapSet = true;
-		fallback.map = kDefaultMap;
-		if (!Graphics::pickHiResMap(fallback, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes))
-			return false;
-		notes.push_back(Common::String("using ") + kDefaultMap);
-	}
+	_options = options;
+	_gameDir = gameDir;
+	_langFolder = langFolder;
+	// The face cache comes first: the pick probes the faces' coverage through it (P10 3.8).
 	_faces = new Graphics::HiResFaceCache(*_files, (uint32)options.wholeKb * 1024);
+	if (!pickMap(options, offeredTargets, _pick, notes))
+		return false;
+	_target = _pick.target;
+	_blend = _pick.blend;
+	for (uint i = 0; i < _pick.map.warnings.size(); ++i)
+		notes.push_back(_pick.map.warnings[i]);
 
-	Common::String note;
-	_target = Graphics::resolveRenderTarget(options, &_pick.map, anyCoverageFace(notes), offeredTargets, note);
-	if (!note.empty())
-		notes.push_back(note);
-	_blend = Graphics::resolveBlend(options, &_pick.map);
-
-	loadTargetSections(notes);
 	// scale=: the plane is kScale times the game (the upscaled driver); a text scale of 1 draws each face pixel as a game pixel.
 	_textScale = CLIP<int>(Graphics::resolveScale(options, &_pick.map, 320, 200), 1, (int)kScale);
 	if (_textScale != kScale)
@@ -102,18 +91,26 @@ bool SciHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	return true;
 }
 
-void SciHiResText::loadTargetSections(Common::Array<Common::String> &notes) {
+bool SciHiResText::pickMap(const Graphics::HiResOptions &options, uint32 offered, Graphics::HiResPick &out,
+                           Common::Array<Common::String> &notes) {
 	Graphics::HiResMapQualifiers q;
 	q.engine = "sci";
-	q.target = _target;
-	Common::ScopedPtr<Common::SeekableReadStream> s(_files->open(_pick.path));
-	Graphics::HiResMap map;
-	if (s && Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map))
-		_pick.map = map;
-	else
-		notes.push_back("the map did not load again with the target's sections");
-	for (uint i = 0; i < _pick.map.warnings.size(); ++i)
-		notes.push_back(_pick.map.warnings[i]);
+	Graphics::HiResPickContext context;
+	context.offered = offered;
+	context.faces = _faces;
+	if (!Graphics::pickHiResMap(options, _gameDir, _langFolder, q, context, *_files, out, notes)) {
+		if (!options.enabled || (options.mapSet && options.map.empty()))
+			return false;
+		// No map of the game's own: the engine's (DESIGN.md section 5.2, the
+		// last face of every chain is NEODG16A).
+		Graphics::HiResOptions fallback = options;
+		fallback.mapSet = true;
+		fallback.map = kDefaultMap;
+		if (!Graphics::pickHiResMap(fallback, _gameDir, _langFolder, q, context, *_files, out, notes))
+			return false;
+		notes.push_back(Common::String("using ") + kDefaultMap);
+	}
+	return true;
 }
 
 void SciHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::Array<Common::String> &notes) {
@@ -127,6 +124,20 @@ void SciHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::
 		return;
 	notes.push_back(Common::String("the backend gave a ") + Graphics::HiResFontMap::targetName(got) + " screen, not " +
 	                Graphics::HiResFontMap::targetName(_target) + ": the text follows the screen");
+	// The pick runs again for the screen the driver got (P10 3.5): the same path as at setup (kind order or hires_text_map, then the
+	// engine's map), with the screen as the one offered target. A TrueType map gives way where it cannot draw there. The target is
+	// the screen's (an explicit render_target of the screen's own format), so the target sections of the old map are merged as before.
+	Graphics::HiResOptions again = _options;
+	again.target = got;
+	Graphics::HiResPick next;
+	if (pickMap(again, 1u << got, next, notes)) {
+		_pick = next;
+		_blend = next.blend;
+		for (uint i = 0; i < _pick.map.warnings.size(); ++i)
+			notes.push_back(_pick.map.warnings[i]);
+	} else {
+		notes.push_back("no map for the new screen; the old map stays");
+	}
 	_target = got;
 	// The old sets are kept: GfxFontHiRes objects of the font cache hold references to them. They are deleted with the object;
 	// the generation tells the cache that its fonts are stale.
@@ -135,19 +146,9 @@ void SciHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::
 			_retiredSets.push_back(it->_value);
 	_sets.clear();
 	++_generation;
-	loadTargetSections(notes);
 	_breakRules = _pick.map.layout.apply(Graphics::BreakRules());
 	if (_hangulBreakSet)
 		_breakRules.hangul = _hangulBreak;
-}
-
-bool SciHiResText::anyCoverageFace(Common::Array<Common::String> &notes) {
-	bool any = false;
-	for (Graphics::HiResFaceNames::const_iterator it = _pick.map.faces.begin(); it != _pick.map.faces.end(); ++it) {
-		Graphics::SvfFace *face = _faces->get(it->_value, _pick.map.loadModeFor(it->_value), notes);
-		any = any || (face && face->getBpp() > 1);
-	}
-	return any;
 }
 
 const Graphics::HiResFontSet *SciHiResText::getFontSet(int fontId) {
@@ -159,6 +160,7 @@ const Graphics::HiResFontSet *SciHiResText::getFontSet(int fontId) {
 	Graphics::HiResFontSet *set = new Graphics::HiResFontSet();
 	Graphics::HiResBuildParams params;
 	params.multiplier = (int)kScale / _textScale; // SCI's line grows with the face (cell=glyph): no fit
+	params.ttfDraws = Graphics::hiResTtfDraws(_target, _blend, false);
 	if (!set->build(Graphics::compileIdPlan(_pick.map, fontId, warnings), _pick.map, *_faces, warnings, params)) {
 		delete set;
 		set = nullptr;
@@ -171,6 +173,7 @@ const Graphics::HiResFontSet *SciHiResText::getFontSet(int fontId) {
 		warning("Hi-res text, font %d: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; "
 		        "give the map a [font:clut8] section with a 1 bpp face", fontId);
 	}
+	_faces->takeTtfWarnings(warnings);	// a glyph that failed to load or render, one line per face
 	for (uint i = 0; i < warnings.size(); ++i)
 		warning("Hi-res text, font %d: %s", fontId, warnings[i].c_str());
 	for (uint i = 0; set && i < set->getNotes().size(); ++i)

@@ -59,6 +59,11 @@ HiResFaceKind peekKind(Common::SeekableReadStream *stream) {
 
 } // End of anonymous namespace
 
+void HiResFaceCache::takeTtfWarnings(Common::Array<Common::String> &out) {
+	if (_ttf)
+		_ttf->takeWarnings(out);
+}
+
 TtfLibrary *HiResFaceCache::getTtfLibrary() {
 	if (!_ttf)
 		_ttf = new TtfLibrary();
@@ -270,9 +275,13 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 		for (uint f = 0; f < plan.chains[c].faces.size(); ++f) {
 			const HiResFaceRef &ref = plan.chains[c].faces[f];
 			if (hiResHasFontExtension(ref.path.baseName())) {
-				if (!TtfLibrary::isBuilt()) {
-					const Common::String note = Common::String::format("font %d: face %s is TrueType; this build has no FreeType",
-					                                                   plan.id, ref.name.c_str());
+				if (!hiResTtfBuilt() || !params.ttfDraws) {
+					// The safety net of 3.5: after the per-candidate pick a chain only loses TrueType faces when the map has a usable
+					// alternative in the same chain.
+					const Common::String note = hiResTtfBuilt() ?
+						Common::String::format("font %d: face %s is TrueType (anti-aliased only); not used on this screen",
+						                       plan.id, ref.name.c_str()) :
+						Common::String::format("font %d: face %s is TrueType; this build has no FreeType", plan.id, ref.name.c_str());
 					if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
 						_notes.push_back(note);
 					continue;

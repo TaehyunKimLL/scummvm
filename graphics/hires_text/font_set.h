@@ -91,6 +91,8 @@ public:
 	TtfFace *getTtf(const HiResFaceRef &ref, HiResLoadMode mode, Common::Array<Common::String> &warnings);
 	/** The FreeType library of this cache, made on first use. */
 	TtfLibrary *getTtfLibrary();
+	/** The warnings the sized faces gave since the last call (a glyph that failed): appended to @p out. No library is made for it. */
+	void takeTtfWarnings(Common::Array<Common::String> &out);
 	uint getCount() const { return _faces.size(); }
 	/**
 	 * The bits per pixel of the face @p ref names, read through a streamed open that is closed again: nothing is cached or
