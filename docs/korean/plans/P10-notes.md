@@ -435,3 +435,27 @@ availability check vacuously, so on CLUT8 SCI and SCUMM get null sets and AGI's 
   the copy), so LB2 sits just above the plan's "about 8 MB": the archive member dominates, FreeType face and sized faces the rest.
   Sized faces are never freed (2 for no-fit, 1-2 for fit).
 - Not done in this pass: native runs and screenshots (T4 item 20).
+
+### T4 follow-ups (coordinator answers) and native runs (8.3)
+
+- noft `EncodingTestSuite` (test_korean, test_chinese, test_japanese): fails the same way on the base c95649b761c built noft in a
+  scratch tree (`~/work/tmp/p10-impl-build/base-noft`, same configure flags): pre-existing, not from P10 (no change under `common/`).
+- LB2 +8.3-8.6 MB accepted (plan wording to follow: measured 8.3-8.6 MB, dominated by the 2.33 MB fonts-cjk.dat member, 4.8 MB RSS
+  while it is alive). Idea only, nothing done: the member is held twice while it is read (stream buffer plus the array handed to
+  FreeType); reading it straight into the final array would save about one copy (2.3 MB).
+- Native runs on Linux/Xvfb (surfacesdl; opengl for rgb888, which surfacesdl does not offer: `render target rgb888 is not offered
+  by this backend; using rgb565` is the pass-over note), game data local only; gallery `ko-screenshots/p10-ttf-*` with captions.
+  LB1: hires_text_font=ttf at rgb565/rgb555/rgb888 draws NanumGothic/GowunBatang (log: `face ko = NanumGothic-Bold.ttf #0 16 px
+  (normal hinting, ascent 14 ... FreeType 2.13.2)`), text complete, no clipping, baseline equal to SVF; Latin punctuation looser than
+  SVF and one line wraps one word earlier (wider advances). CLUT8 and `hires_text_blend=off`: note `face ko is TrueType, which this
+  screen cannot draw`, HIRESVF draws, frames equal the svf runs except the mouse cursor. Default (auto) = SVF, unchanged. Without
+  the ttf-ko1 pack: `face ko ... not found` warnings, Noto Sans KR from fonts-cjk.dat draws; without it too: `face ko is missing`,
+  HIRESTTF passed over, HIRESVF draws. No-FreeType native build with ttf: note `this build has no FreeType`, frames equal svf.
+  Scratch map with a TTF+SVF chain loads without warning. Loom (SCUMM, its shipped v3 HIRESTTF.MAP) draws AA TTF text; Hangul spacing
+  is wider than the SVF face.
+- FINDING (shipped Camelot HIRESTTF.MAP, not engine code): the game draws each intro line twice at the same position, colour 0 then
+  colour 15 through font 104; HIRESVF maps font 104 to the outline face GBATB17O.SVF (a hollow outline), HIRESTTF.MAP maps it to the
+  plain `batang` face, so the white pass covers the black text and the intro text is nearly invisible on the light sky. Needs a map
+  decision (draw 104 as an outline, or leave 104 off the TTF map so `auto`/svf draws it); P10 has no outline feature.
+- Not reachable natively: the forced RGB -> CLUT8 screen change (no game here changes format) and the no-map warning; both are covered by
+  the SCI/SCUMM tests of T3b.
