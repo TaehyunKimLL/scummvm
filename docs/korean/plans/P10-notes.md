@@ -381,3 +381,11 @@ New ambiguities (T3b part 2):
 - 3.5 says "nothing is preloaded" and a debug note; I put the note in the set's notes (visible in the log like the other build notes).
 - The archive path prefix and `TtfFace::getFileName()` are internal; `hires-map-v3.md` and `defaults.ini` were not edited (plan: documented later).
 - Mutant A5 (an archive that is missing is probed again on every miss) cannot be seen from the outputs; left as is.
+
+Mutants, round 1 (T3b pick/options/engines; first run 14 of 17 caught): D1 draws ignores clut8, D2 ignores blend off, D3 ignores text layer, D4 ignores
+`built`, D5 override ignored, P1 context textLayer ignored, P2 query target ignored, P3 blend not from the untargeted map, P4 no coverage probe,
+P5 availability always allows TTF, B1 probeBpp rule, B2 build() safety net, E1 AGI ttfDraws, E3 SCUMM context textLayer: all caught. E2 (SCI
+params.ttfDraws) and E4 (SCUMM params textLayer) survived until the chain-with-alternative tests; caught after. E5 (AGI takeTtfWarnings at build)
+survives: the library's warnings arise while text is drawn, not at build; they are now reported from `getFontSet()`/`glyph()` (above).
+Mutants, round 2 (`~/work/tmp/p10-impl-ttf/t3b/mutants3.log`): A1-A4, A6 archive lookup, H1-H5 hinting, L1-L2 log line, R1 preload note, R2-R3
+warning report: all caught; A5 (archive not negatively cached) survives, unobservable.
