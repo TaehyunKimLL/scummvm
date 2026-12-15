@@ -71,25 +71,17 @@ bool ScummHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOpt
                            const Common::String &langFolder, uint32 offeredTargets, Common::Array<Common::String> &notes) {
 	_files = files;
 	_ownFiles = false;
-	Graphics::HiResMapQualifiers q;
-	q.engine = "scumm";
-	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes)) {
-		if (!options.enabled || (options.mapSet && options.map.empty()))
-			return false;
-		// No map of the game's own: the engine's (the last face of every chain is NEODG16A).
-		Graphics::HiResOptions fallback = options;
-		fallback.mapSet = true;
-		fallback.map = kDefaultMap;
-		if (!Graphics::pickHiResMap(fallback, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes))
-			return false;
-		notes.push_back(Common::String("using ") + kDefaultMap);
-	}
+	_options = options;
+	_gameDir = gameDir;
+	_langFolder = langFolder;
+	// The face cache comes first: the pick probes the faces' coverage through it (P10 3.8).
 	_faces = new Graphics::HiResFaceCache(*_files, (uint32)options.wholeKb * 1024);
-	Common::String note;
-	_target = Graphics::resolveRenderTarget(options, &_pick.map, anyCoverageFace(notes), offeredTargets, note);
-	if (!note.empty())
-		notes.push_back(note);
-	loadTargetSections(notes);
+	if (!pickMap(options, offeredTargets, _pick, notes))
+		return false;
+	_target = _pick.target;
+	_blend = _pick.blend;
+	for (uint i = 0; i < _pick.map.warnings.size(); ++i)
+		notes.push_back(_pick.map.warnings[i]);
 	// scale=: S2 is 2x by construction (_textSurfaceMultiplier); the game's own 1x Korean text is hires_text=false.
 	if (Graphics::resolveScale(options, &_pick.map, 320, 200) != HiResS2::kScale) {
 		++_scaleWarnings;
@@ -102,18 +94,26 @@ bool ScummHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOpt
 	return true;
 }
 
-void ScummHiResText::loadTargetSections(Common::Array<Common::String> &notes) {
+bool ScummHiResText::pickMap(const Graphics::HiResOptions &options, uint32 offered, Graphics::HiResPick &out,
+                             Common::Array<Common::String> &notes) {
 	Graphics::HiResMapQualifiers q;
 	q.engine = "scumm";
-	q.target = _target;
-	Common::ScopedPtr<Common::SeekableReadStream> s(_files->open(_pick.path));
-	Graphics::HiResMap map;
-	if (s && Graphics::HiResFontMap::load(*s, _pick.path.baseName(), _pick.path.getParent(), q, map))
-		_pick.map = map;
-	else
-		notes.push_back("the map did not load again with the target's sections");
-	for (uint i = 0; i < _pick.map.warnings.size(); ++i)
-		notes.push_back(_pick.map.warnings[i]);
+	Graphics::HiResPickContext context;
+	context.offered = offered;
+	context.textLayer = _textLayer;
+	context.faces = _faces;
+	if (!Graphics::pickHiResMap(options, _gameDir, _langFolder, q, context, *_files, out, notes)) {
+		if (!options.enabled || (options.mapSet && options.map.empty()))
+			return false;
+		// No map of the game's own: the engine's (the last face of every chain is NEODG16A).
+		Graphics::HiResOptions fallback = options;
+		fallback.mapSet = true;
+		fallback.map = kDefaultMap;
+		if (!Graphics::pickHiResMap(fallback, _gameDir, _langFolder, q, context, *_files, out, notes))
+			return false;
+		notes.push_back(Common::String("using ") + kDefaultMap);
+	}
+	return true;
 }
 
 void ScummHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::Array<Common::String> &notes) {
@@ -125,18 +125,21 @@ void ScummHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common
 		return;
 	notes.push_back(Common::String("the backend gave a ") + Graphics::HiResFontMap::targetName(got) + " screen, not " +
 	                Graphics::HiResFontMap::targetName(_target) + ": the text follows the screen");
+	// The pick runs again for the screen the driver got (P10 3.5), through the same path as at setup, with that screen as the one
+	// offered target; a TrueType map gives way where it cannot draw there.
+	Graphics::HiResOptions again = _options;
+	again.target = got;
+	Graphics::HiResPick next;
+	if (pickMap(again, 1u << got, next, notes)) {
+		_pick = next;
+		_blend = next.blend;
+		for (uint i = 0; i < _pick.map.warnings.size(); ++i)
+			notes.push_back(_pick.map.warnings[i]);
+	} else {
+		notes.push_back("no map for the new screen; the old map stays");
+	}
 	_target = got;
 	dropSets();
-	loadTargetSections(notes);
-}
-
-bool ScummHiResText::anyCoverageFace(Common::Array<Common::String> &notes) {
-	bool any = false;
-	for (Graphics::HiResFaceNames::const_iterator it = _pick.map.faces.begin(); it != _pick.map.faces.end(); ++it) {
-		Graphics::SvfFace *face = _faces->get(it->_value, _pick.map.loadModeFor(it->_value), notes);
-		any = any || (face && face->getBpp() > 1);
-	}
-	return any;
 }
 
 const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
@@ -149,6 +152,7 @@ const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
 	_plans[id] = Graphics::compileIdPlan(_pick.map, id, warnings);
 	Graphics::HiResBuildParams params;
 	params.fitLine = _cellHeights.contains(id) ? _cellHeights[id] : 0; // cell=glyph: upstream's cell cannot grow
+	params.ttfDraws = Graphics::hiResTtfDraws(_target, _blend, _textLayer);
 	if (!set->build(_plans[id], _pick.map, *_faces, warnings, params)) {
 		delete set;
 		set = nullptr;
@@ -161,6 +165,7 @@ const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
 		warning("Hi-res text, charset %d: an anti-aliased face on a CLUT8 screen is stamped at coverage >= 128; "
 		        "give the map a [font:clut8] section with a 1 bpp face", id);
 	}
+	_faces->takeTtfWarnings(warnings);	// a glyph that failed to load or render, one line per face
 	for (uint i = 0; i < warnings.size(); ++i)
 		warning("Hi-res text, charset %d: %s", id, warnings[i].c_str());
 	for (uint i = 0; set && i < set->getNotes().size(); ++i)

@@ -140,9 +140,13 @@ public:
 	uint32 getCount(Destination d) const { return _counts[d]; }
 
 private:
-	bool anyCoverageFace(Common::Array<Common::String> &notes);
-	void loadTargetSections(Common::Array<Common::String> &notes);
+	/** The pick (kind order or hires_text_map, then the engine's map) for the screen @p offered: setup() and a screen change run it alike. */
+	bool pickMap(const Graphics::HiResOptions &options, uint32 offered, Graphics::HiResPick &out, Common::Array<Common::String> &notes);
 	void dropSets();
+
+	Graphics::HiResOptions _options;  ///< what setup() was given, for the re-pick on a screen change
+	Common::Path _gameDir;
+	Common::String _langFolder;
 
 	bool _active;
 	bool _textLayer;
