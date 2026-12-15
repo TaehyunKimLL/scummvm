@@ -35,7 +35,7 @@ namespace Graphics {
  * One face at one size, as the hi-res text draws it: a run of SVF faces (SvfRunSource) or, later, one TrueType face.
  * Code points, not UTF-8; lengths in plane pixels after scaling (docs/korean/plans/P10-truetype-opentype.md, 3.1).
  */
-class HiResGlyphSource {
+class HiResGlyphSource : Common::NonCopyable {
 public:
 	virtual ~HiResGlyphSource() {}
 
@@ -44,22 +44,26 @@ public:
 	virtual int getDescent() const = 0;
 	virtual int getCellHeight() const = 0;
 	virtual int getMaxCellWidth() const = 0;
-	/** advance=font for a code point this source has (0 for a combining mark). */
+	/**
+	 * advance=font of @p cp (0 for a combining mark). Any code point may be asked, also one this source does not have (a
+	 * single-source chain asks the source directly): that advances getMissingAdvance().
+	 */
 	virtual int getAdvance(uint32 cp) const = 0;
 	/** What a code point no source has advances when this source is the last of its chain. */
 	virtual int getMissingAdvance() const = 0;
 	/** Anti-aliased (bpp > 1) rather than 1 bpp. */
 	virtual bool isCoverage() const = 0;
+	/** Draws @p cp; a code point this source does not have draws nothing. */
 	virtual void drawCoverage(uint32 cp, int x, int yBaseline, int w, int h, SvfChain::PlotFunc plot, void *ctx,
 	                          const Common::Rect *clip) const = 0;
 
 	/**
 	 * Inspection for tests and engines (a source is not always made of SVF faces): the faces this source is made of, their
-	 * bits per pixel and their load status. A source that is one face of 8-bit coverage (TrueType) is the default.
+	 * bits per pixel and their load status. Every source answers for itself (a TrueType source is one face of 8-bit coverage).
 	 */
-	virtual uint getFaceCount() const { return 1; }
-	virtual uint getFaceBpp(uint face) const { return 8; }
-	virtual int getFaceStatus(uint face) const { return 0; }
+	virtual uint getFaceCount() const = 0;
+	virtual uint getFaceBpp(uint face) const = 0;
+	virtual int getFaceStatus(uint face) const = 0;
 	/** The SvfChain of an SVF run; nullptr for any other source. */
 	virtual const SvfChain *getSvfRun() const { return nullptr; }
 };

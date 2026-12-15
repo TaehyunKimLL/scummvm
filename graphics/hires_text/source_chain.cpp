@@ -120,6 +120,8 @@ bool HiResSourceChain::has(uint32 cp) const {
 int HiResSourceChain::getAdvance(uint32 cp) const {
 	if (_sources.empty())
 		return 0;
+	if (_sources.size() == 1)	// no other source to try: no has() pass
+		return _sources[0]->getAdvance(cp);
 	const HiResGlyphSource *s = sourceFor(cp);
 	return s ? s->getAdvance(cp) : _sources.back()->getMissingAdvance();
 }
@@ -161,6 +163,10 @@ bool HiResSourceChain::isCoverage() const {
 
 void HiResSourceChain::drawCoverage(uint32 cp, int x, int yBaseline, int w, int h, SvfChain::PlotFunc plot, void *ctx,
                                     const Common::Rect *clip) const {
+	if (_sources.size() == 1) {
+		_sources[0]->drawCoverage(cp, x, yBaseline, w, h, plot, ctx, clip);
+		return;
+	}
 	const HiResGlyphSource *s = sourceFor(cp);
 	if (s)
 		s->drawCoverage(cp, x, yBaseline, w, h, plot, ctx, clip);

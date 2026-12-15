@@ -50,14 +50,20 @@ public:
 	}
 	~FakeSource() override { --gFakeAlive; }
 
-	bool has(uint32 cp) const override { return cp >= _first && cp <= _last; }
+	bool has(uint32 cp) const override {
+		++hasCalls;
+		return cp >= _first && cp <= _last;
+	}
 	int getAscent() const override { return _ascent; }
 	int getDescent() const override { return _descent; }
 	int getCellHeight() const override { return _ascent + _descent; }
 	int getMaxCellWidth() const override { return _maxWidth; }
-	int getAdvance(uint32 cp) const override { return (int)(cp - _first) + 3; }
+	int getAdvance(uint32 cp) const override { return cp >= _first && cp <= _last ? (int)(cp - _first) + 3 : _missing; }
 	int getMissingAdvance() const override { return _missing; }
 	bool isCoverage() const override { return _coverage; }
+	uint getFaceCount() const override { return 1; }
+	uint getFaceBpp(uint face) const override { return _coverage ? 8 : 1; }
+	int getFaceStatus(uint face) const override { return 0; }
 	void drawCoverage(uint32 cp, int x, int yBaseline, int w, int h, Graphics::SvfChain::PlotFunc plot, void *ctx,
 	                  const Common::Rect *clip) const override {
 		drawn += Common::String::format("%s:%u@%d,%d ", _name, (unsigned)cp, x, yBaseline);
@@ -65,6 +71,7 @@ public:
 	}
 
 	mutable Common::String drawn;
+	mutable int hasCalls = 0;
 
 private:
 	const char *_name;
@@ -172,6 +179,23 @@ public:
 		PlotLog log;
 		chain.drawCoverage('a', 0, 0, 8, 8, PlotLog::plot, &log, nullptr);
 		TS_ASSERT_EQUALS(log.text, "");
+	}
+
+	// A chain of one source asks it directly: no has() pass (the source answers any code point itself).
+	void test_oneSourceChainAsksTheSourceDirectly() {
+		FakeSource *a = new FakeSource("a", 'a', 'm', 10, 2, 9, 4, false);
+		Graphics::HiResSourceChain chain;
+		chain.addSource(a, DisposeAfterUse::YES);
+		TS_ASSERT_EQUALS(chain.getAdvance('c'), 2 + 3);
+		TS_ASSERT_EQUALS(chain.getAdvance('Z'), 4);	// the source's own missing advance
+		PlotLog log;
+		chain.drawCoverage('z', 5, 9, 20, 20, PlotLog::plot, &log);
+		TS_ASSERT_EQUALS(a->drawn, "a:122@5,9 ");	// handed to the source, which decides what it does with it
+		TS_ASSERT_EQUALS(a->hasCalls, 0);
+		// Two sources do the search.
+		chain.addSource(new FakeSource("b", 'h', 'z', 8, 1, 7, 6, false), DisposeAfterUse::YES);
+		chain.getAdvance('c');
+		TS_ASSERT(a->hasCalls > 0);
 	}
 
 	void test_sourceForTakesTheFirstSourceThatHasTheCodePoint() {

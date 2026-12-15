@@ -259,6 +259,10 @@ uint32 HiResFontSet::substitute(uint32 cp, int chain) const {
 	const HiResSourceChain *c = _chains[chain];
 	if (!c->has(cp) && _plan.missing && c->has(_plan.missing))
 		return _plan.missing;
+	// What is not a Unicode scalar value (a surrogate, above U+10FFFF) draws U+FFFD where the chain has it, as the SVF walker
+	// did for the invalid UTF-8 the old path encoded it to.
+	if ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF)
+		return c->has(0xFFFD) ? 0xFFFD : cp;
 	return cp;
 }
 

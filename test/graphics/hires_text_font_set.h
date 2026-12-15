@@ -100,6 +100,61 @@ class HiResTextFontSetTestSuite : public CxxTest::TestSuite {
 	}
 
 public:
+	// What is not a Unicode scalar value (a surrogate, above U+10FFFF) is what the SVF walker made of the invalid UTF-8 the
+	// old path encoded it to: U+FFFD where a face has it, nothing (0) where none does.
+	void test_invalidCodePointsDrawTheReplacementLikeTheWalker() {
+		const uint32 bad[] = { 0xD800, 0xDBFF, 0xDFFF, 0x110000, 0x7FFFFFFF };
+		{
+			Graphics::HiResFontSet set;
+			set.addChain(SvfTest::makeChain(1, 1, 6), false, DisposeAfterUse::YES);
+			Graphics::SvfChain *twin = SvfTest::makeChain(1, 1, 6);
+			TS_ASSERT(twin->has(0xFFFD));
+			const int repl = set.getAdvance(0xFFFD);
+			TS_ASSERT(repl > 0);
+			Graphics::TextPlane want;
+			want.create(60, 30, 1);
+			set.drawChar(0xFFFD, 4, 20, want, 7);
+			TS_ASSERT(!want.isEmpty());
+			for (uint i = 0; i < ARRAYSIZE(bad); ++i) {
+				TS_ASSERT_EQUALS(set.getAdvance(bad[i]), repl);
+				TS_ASSERT_EQUALS(set.getAdvance(bad[i]), twin->getWidth("\xff", 1));
+				Graphics::TextPlane got;
+				got.create(60, 30, 1);
+				TS_ASSERT_EQUALS(set.drawChar(bad[i], 4, 20, got, 7), repl);
+				TS_ASSERT(HiResTest::coverageOf(got) == HiResTest::coverageOf(want));
+			}
+			delete twin;
+		}
+		{
+			// The AA faces have no U+FFFD: the walker skipped the byte, the set advances 0 and draws nothing.
+			Graphics::HiResFontSet set;
+			set.addChain(aaChainP(), false, DisposeAfterUse::YES);
+			Graphics::SvfChain *twin = aaChainP();
+			TS_ASSERT(!twin->has(0xFFFD));
+			for (uint i = 0; i < ARRAYSIZE(bad); ++i) {
+				TS_ASSERT_EQUALS(set.getAdvance(bad[i]), twin->getWidth("\xff", 1));
+				Graphics::TextPlane got;
+				got.create(60, 30, 1);
+				set.drawChar(bad[i], 4, 20, got, 7);
+				TS_ASSERT(got.isEmpty());
+			}
+			delete twin;
+		}
+	}
+
+	// The same over two sources (no single source to ask directly): the substitution to U+FFFD is the set's.
+	void test_invalidCodePointsAreTheReplacementOverTwoSources() {
+		Graphics::HiResSourceChain *chain = new Graphics::HiResSourceChain();
+		chain->addSource(new Graphics::SvfRunSource(aaChainP(), DisposeAfterUse::YES), DisposeAfterUse::YES);
+		chain->addSource(new Graphics::SvfRunSource(SvfTest::makeChain(1, 1, 6), DisposeAfterUse::YES), DisposeAfterUse::YES);
+		Graphics::HiResFontSet set;
+		set.addChain(chain, false);
+		const int repl = set.getAdvance(0xFFFD);
+		TS_ASSERT(repl > 0 && repl != 6);
+		TS_ASSERT_EQUALS(set.getAdvance(0xD800), repl);
+		TS_ASSERT_EQUALS(set.getAdvance(0x110000), repl);
+	}
+
 	// Drawn one code point at a time, the line is byte for byte the renderer's line (marks, U+FFFD rule, missing advance).
 	void test_perCodePointIsTheGoldenLine() {
 		Graphics::HiResFontSet set;
