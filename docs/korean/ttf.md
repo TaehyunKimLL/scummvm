@@ -10,7 +10,7 @@ Each statement names the code or the test that holds it. Tests are in `test/grap
 A face named in a map's `[fonts]` may be a `.ttf .otf .ttc .otc` file. It draws through the same chain as an SVF face: the chain asks each
 source for a character in order, the first one that has it wins (`graphics/hires_text/glyph_source.h`, `source_chain.cpp`,
 `test/graphics/hires_text_source_chain.h`). Nothing is enabled by default (owner decision O-8): `hires_text_font=auto` keeps SVF -> BIT -> TTF, no
-pack map, preset or `defaults.ini` row names TrueType (`hires_text_hires_defaults.h` `test_shippedFileIsTheBuiltinTable`). The two shipped
+defaults.ini row, preset or built-in default turns TrueType on (the shipped LB1 and Camelot `HIRESTTF.MAP` files name TrueType faces but are read only as below) (`hires_text_hires_defaults.h` `test_shippedFileIsTheBuiltinTable`). The two shipped
 `HIRESTTF.MAP` files (Laura Bow 1, Camelot) become live only with `hires_text_font=ttf`, or when a pack has no usable SVF or bitmap map.
 
 ## Where it draws, where it does not
@@ -20,7 +20,7 @@ not `clut8`, blend not `off`, not the SCUMM FM-Towns text layer. Anywhere else a
 anti-aliased face would be a 1 bpp face; those are SVF faces). The pick applies the rule to each candidate map with that map's own target and
 blend (`map_pick.cpp` `tryCandidate`); the build applies it again as a safety net (`font_set.cpp`). SCI and SCUMM re-run the pick when the screen
 format changes (`test_screenChangeToClut8RepicksTheEngineMap`, `test/engines/sci/hirestext.h`, `test/engines/scumm/hires_s2.h`); AGI keeps a
-CLUT8 chain and needs no TrueType (its pick is fixed to CLUT8, `test/engines/agi/hirestext.h`).
+CLUT8 chain: its pick is fixed to CLUT8, so a TrueType-only map is never AGI's, but a TrueType face in a chain with an SVF alternative draws on an RGB AGI screen and is left out on CLUT8 (`test_ttfFaceInAChainIsUsedOnRgbAndLeftOutOnClut8`, `test/engines/agi/hirestext.h`). No shipped AGI pack uses one.
 
 DOS and any build without FreeType (or with FreeType older than 2.9, a compile-time test in `ttfface.cpp`) compile the same classes as failing
 stubs: no face opens, `hiResTtfBuilt()` is false, TrueType maps are passed over with a note, mixed maps resolve as before. The tests run in both
@@ -34,7 +34,7 @@ print `TEST-SKIPPED-NOFT` where a no-FreeType build cannot run a test. DJGPP bui
 | `face_kind.{h,cpp}` | the file kind by magic bytes and by extension |
 | `glyph_source.h`, `source_chain.cpp` | the seam: a source gives coverage, advance and metrics; a chain picks the first source with the character |
 | `ttfface.{h,cpp}` | `TtfLibrary` (one private `FT_Library` per face cache: interpreter 40, CFF stem darkening off, the raster budget), `TtfFace` (one opened file or collection member), `TtfSizedFace` (a face at one size, hinting, height and ascent; advance map; raster LRU) |
-| `ttf_ascent.{h,cpp}` | `chooseAscent`, a port of mkfont's `choose_ascent` (`test_everyRowIsMkfonts` pins 18 rows dumped from mkfont `0a7f037`; `tools/korean/dump_ttf_ascent.py`, `gen_ttf_ascent_table.py`) |
+| `ttf_ascent.{h,cpp}` | `chooseAscent`, a port of mkfont's `choose_ascent` (`test_everyRowIsMkfonts` pins 68 rows dumped from mkfont `0a7f037` (5 font rows plus 9 per branch x 7 branches); `tools/korean/dump_ttf_ascent.py`, `gen_ttf_ascent_table.py`) |
 | `ttf_glyph_source.{h,cpp}` | adapts a sized face to a source |
 | `font_set.cpp`, `font_map.cpp`, `map_pick.cpp`, `hires_options.cpp`, `hires_files.cpp` | the `[ttf]` section and the size rule, the pick, the setting, the `fonts.dat`/`fonts-cjk.dat` member lookup |
 | `text_compose.cpp`, `text_plane.h` | `hasFineCoverage`, `blendsDirectly`, `composeRows`: direct blend for 8-bit coverage |
@@ -50,7 +50,7 @@ print `TEST-SKIPPED-NOFT` where a no-FreeType build cannot run a test. DJGPP bui
   by intensity only (the 8-bit against the 2 bpp coverage), at rgb565, rgb555 and rgb888 (P10-notes, T4 review M4).
 - Same FreeType, two versions: 2.13.2 and 2.13.3 gave 0 differing glyphs on 2,445 code points of four fonts (P10-notes 4). Other versions are not measured.
 - Unclipped ink: SCI `cell=glyph` repaints the box it grew, so an overhang leaves no ghost after the box is cleared
-  (`test/engines/sci/hirestext.h` `test_ttfOverhangLeavesNoGhostPixelsAfterTheBoxIsCleared`).
+  (`test/engines/sci/hirestext.h` `test_ttfOverhangLeavesNoGhostPixelsAfterTheBoxIsCleared`). SCUMM and AGI **cut** the ink at the glyph's box: SCUMM draws each glyph into a plane clipped to its box (`engines/scumm/hires_text.cpp`, `pclip`), AGI into its 16x16 cell (`engines/agi/hirestext.cpp`, `clip`). An overhang such as a large Latin side bearing is cut there, not ghosted. Read from the code; no test pins the cut.
 - No kerning, no ligatures, no shaping: one code point, one glyph, the advance of each added (non-goal of the plan).
 
 ## Cost
@@ -59,7 +59,7 @@ print `TEST-SKIPPED-NOFT` where a no-FreeType build cannot run a test. DJGPP bui
   the plan's 2 MB for Android and iOS was not built). Advance maps fill while measuring, without rasterising.
 - Planes: the first 8-bit coverage value unpacks a plane (4 -> 8 bits a pixel, at most +128 KB per 2x plane).
 - RSS, measured as a component (test runner, null OSystem; P10-notes T4): Laura Bow 1 and Camelot +3.6 MB after build, +4.3 MB after drawing every
-  glyph of the map; Laura Bow 2 (Noto Sans KR from `fonts-cjk.dat`) +8.2 MB after build and **+13.4 MB with the cache full**, of which the
+  glyph of the map; Laura Bow 2 (a scratch `hiresttf.map` using Noto Sans KR from `fonts-cjk.dat`; the harness ships no LB2 TrueType map, so this is a stress case, not a shipped map) +8.2 MB after build and **+13.4 MB with the cache full**, of which the
   2.33 MB archive member is read twice while it is opened (4.8 MB). Build of all sets 7-22 ms. Cold glyph 3.6-18 us (P10-notes 5).
 - Compose: for 8-bit coverage on 2-byte targets the table `Blend16` misses on almost every edge pixel; `composeRows` blends directly. rgb565,
   1920 x 20 px, SCI driver: 34.2 -> 6.5 ns/px; a 2 bpp plane is unchanged (2.5-2.7 ns/px), MMX paths are untouched

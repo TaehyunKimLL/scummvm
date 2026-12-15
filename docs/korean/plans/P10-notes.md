@@ -165,7 +165,7 @@ is at the base value. The plan's "one extra has() pass" (3.1) was already an und
    by the outlines' control boxes in whole pixels with the baseline in it (Pillow's `getbbox()` of that string) **and** `latin=true` (`hiResChooseAscentFrom(..., !hasBox, ...)`),
    i.e. mkfont `--latin`: when the ink is taller than the cell the capital top goes to the cell top. The first reading (mkfont without `--latin`, the `한글AQg` string box with
    `.notdef` for 한 and 글) is not implemented. **Decision wanted from the owner / plan author**: keep the Latin variant (what the plan's 3.3 third bullet and 3.2's "Latin-only
-   faces are baked with --latin" say), or port the string box. Pinned by `test_aFaceWithoutHangulUsesTheLatinRule` (18 rows dumped from mkfont `0a7f037`
+   faces are baked with --latin" say), or port the string box. Pinned by `test_aFaceWithoutHangulUsesTheLatinRule` (18 rows at T2; the whole table of `test_everyRowIsMkfonts` later grew to 68 rows; dumped from mkfont `0a7f037`
    `choose_ascent(font, cell, latin=True)` on HRLATIN.ttf).
 3. mkfont skips a character whose image equals `.notdef`'s; the engine skips glyph index 0 (`FT_Get_Char_Index() == 0`), as the plan says. A font that maps a real glyph that
    looks like its `.notdef` would differ; none of the faces measured does.
@@ -583,7 +583,7 @@ check in a real SCI game at rgb565 that the direct blend of `composeRows` equals
 
 ### Whole-branch check (HEAD at the time of the gates: `bf208c8309d`)
 
-- `git diff --stat ko-2026.4..HEAD`: 67 files, 9,299 insertions, 237 deletions, 81 commits (`git log ko-2026.4..HEAD`).
+- `git diff --stat ko-2026.4..HEAD`: 67 files, 9,299 insertions, 237 deletions, 83 commits at `bf208c8309d` (`git rev-list --count ko-2026.4..bf208c8309d`; no merges).
 - Trailers: `git log ko-2026.4..HEAD --format=%B | grep -c Co-Authored-By` = 0; every commit ends `Assisted-by: Claude Code`.
 - Leftover debug code and TODOs: none (grep of the added lines outside `docs/` and `test/` for TODO, FIXME, XXX, HACK, printf, `std::cerr`, `NOCOMMIT`; the same over `test/` and `tools/`). The only
   program output in tests is the deliberate `TEST-SKIPPED-NOFT`/`GOLDEN-SKIPPED` lines and the measurement tool's report (a no-op without `hires-measure/`).
