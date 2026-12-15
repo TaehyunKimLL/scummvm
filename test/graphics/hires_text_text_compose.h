@@ -101,8 +101,8 @@ public:
 		s.free();
 	}
 
-	// T4 3.9: a plane that holds 8-bit coverage (not packed) is composed without the 2-byte table, and the result is
-	// blendPixel()'s, bit for bit, in every 2-byte format and over every background.
+	// T4 3.9 (rev: review S1/S2). composeRows() is what compositeRect() and the SCI driver's compositeText() both call; it
+	// blends rows of 8-bit coverage directly and leaves packed 2 bpp planes (and MMX, and 4-byte formats) to the table.
 	void test_hasFineCoverage() {
 		Graphics::TextPlane plane;
 		plane.create(8, 4, 1);
@@ -113,40 +113,99 @@ public:
 		TS_ASSERT(plane.hasFineCoverage());
 	}
 
-	void test_directBlendIsBitIdentical() {
-		const Graphics::PixelFormat formats[3] = { kComposeRgb565, Graphics::PixelFormat(2, 5, 5, 5, 0, 10, 5, 0, 0),
-		                                           Graphics::PixelFormat(2, 4, 4, 4, 4, 8, 4, 0, 12) };
-		for (int f = 0; f < 3; ++f) {
+	void test_blendsDirectlyOnlyFor2ByteBlendOnFinePlanes() {
+		Graphics::TextPlane packed, fine;
+		packed.create(8, 2, 1);
+		packed.plot(0, 0, 85, 1);
+		fine.create(8, 2, 1);
+		fine.plot(0, 0, 101, 1);
+		TS_ASSERT(!packed.hasFineCoverage());
+		TS_ASSERT(fine.hasFineCoverage());
+		const bool mmx = Graphics::TextCompose::useMMX();
+		TS_ASSERT_EQUALS(Graphics::TextCompose::blendsDirectly(fine, kComposeRgb565, Graphics::TextCompose::kBlend), !mmx);
+		TS_ASSERT(!Graphics::TextCompose::blendsDirectly(packed, kComposeRgb565, Graphics::TextCompose::kBlend));
+		TS_ASSERT(!Graphics::TextCompose::blendsDirectly(fine, kComposeRgb565, Graphics::TextCompose::kThreshold));
+		TS_ASSERT(!Graphics::TextCompose::blendsDirectly(fine, kComposeXrgb8888, Graphics::TextCompose::kBlend));
+	}
+
+	// Every pixel of composeRows() against a per-channel formula written here (not blendPixel()), on 2-byte and 4-byte
+	// formats, both plane kinds (packed: only 0/85/170/255, and the test asserts the plane really is packed), coverage 0 and
+	// 255 between partial values, kBlend and kThreshold, a rectangle that is clipped to the plane, rows past the 256-pixel
+	// chunk, and pixels outside the rectangle (untouched).
+	void test_composeRowsEqualsAnIndependentReference() {
+		const Graphics::PixelFormat formats[5] = { kComposeRgb565, Graphics::PixelFormat(2, 5, 5, 5, 0, 10, 5, 0, 0),
+		                                           Graphics::PixelFormat(2, 4, 4, 4, 4, 8, 4, 0, 12), kComposeXrgb8888,
+		                                           Graphics::PixelFormat(4, 8, 8, 8, 8, 16, 8, 0, 24) };
+		const byte packedLevels[4] = { 0, 85, 170, 255 };
+		const byte fineLevels[8] = { 1, 7, 127, 128, 200, 254, 255, 0 };
+		const int W = 300, H = 4;
+		for (int f = 0; f < 5; ++f) {
 			for (int fine = 0; fine < 2; ++fine) {
-				Graphics::TextPlane plane;
-				plane.create(32, 4, 1);
-				if (fine)
-					plane.plot(0, 0, 1, 1);	// not a multiple of 17: the plane keeps 8-bit coverage
-				for (int x = 0; x < 32; ++x)
-					plane.plot(x, 1, (byte)(x * 8 + 1 - fine * 0), (byte)(x % 3));
-				Graphics::Surface a, b;
-				a.create(32, 4, formats[f]);
-				b.create(32, 4, formats[f]);
-				for (int y = 0; y < 4; ++y)
-					for (int x = 0; x < 32; ++x) {
-						const uint16 bg = (uint16)(x * 2111 + y * 977);
-						*(uint16 *)a.getBasePtr(x, y) = bg;
-						*(uint16 *)b.getBasePtr(x, y) = bg;
-					}
-				TS_ASSERT(Graphics::TextCompose::compositeRect(plane, Common::Rect(32, 4), a, kComposePalette, Graphics::TextCompose::kBlend));
-				for (int y = 0; y < 4; ++y)
-					for (int x = 0; x < 32; ++x) {
-						const byte cov = plane.getCoverage(x, y);
-						const byte *c = kComposePalette + 3 * (cov ? (x % 3) : 0);
-						uint32 px = *(uint16 *)b.getBasePtr(x, y);
-						if (cov == 255)
-							px = formats[f].RGBToColor(c[0], c[1], c[2]);
-						else if (cov)
-							px = Graphics::TextCompose::blendPixel(formats[f], px, c[0], c[1], c[2], cov);
-						TS_ASSERT_EQUALS(*(uint16 *)a.getBasePtr(x, y), (uint16)px);
-					}
-				a.free();
-				b.free();
+				for (int m = 0; m < 2; ++m) {
+					const Graphics::TextCompose::Mode mode = m ? Graphics::TextCompose::kThreshold : Graphics::TextCompose::kBlend;
+					Graphics::TextPlane plane;
+					plane.create(W, H, 1);
+					for (int y = 0; y < H; ++y)
+						for (int x = 0; x < W; ++x) {
+							const byte cov = fine ? (byte)(fineLevels[(x + y * 3) % 8] + (x % 5 == 0 ? 0 : (x * 11 + y) % 97)) : packedLevels[(x * 7 + y) % 4];
+							if (cov)
+								plane.plot(x, y, cov, (byte)(x % 3));
+						}
+					TS_ASSERT_EQUALS(plane.hasFineCoverage(), fine == 1);
+					Graphics::Surface s;
+					s.create(W, H, formats[f]);
+					const int bpp = formats[f].bytesPerPixel;
+					for (int y = 0; y < H; ++y)
+						for (int x = 0; x < W; ++x) {
+							const uint32 bg = (uint32)(x * 2111 + y * 977 + x * y * 31);
+							if (bpp == 2)
+								*(uint16 *)s.getBasePtr(x, y) = (uint16)bg;
+							else
+								*(uint32 *)s.getBasePtr(x, y) = bg * 2654435761u;
+						}
+					Common::Array<uint32> before(W * H);
+					for (int y = 0; y < H; ++y)
+						for (int x = 0; x < W; ++x)
+							before[y * W + x] = bpp == 2 ? *(uint16 *)s.getBasePtr(x, y) : *(uint32 *)s.getBasePtr(x, y);
+					const Common::Rect rect(-6, 1, W + 50, H + 9);	// clipped to the plane: rows 1..3, all columns
+					Graphics::TextCompose::composeRows(plane, rect, (byte *)s.getBasePtr(0, 0), s.pitch, 0, 0, formats[f],
+					                                   kComposePalette, mode);
+					const Graphics::PixelFormat &fm = formats[f];
+					const byte loss[3] = { fm.rLoss, fm.gLoss, fm.bLoss }, shift[3] = { fm.rShift, fm.gShift, fm.bShift };
+					const uint32 alpha = fm.aLoss < 8 ? (((1u << (8 - fm.aLoss)) - 1) << fm.aShift) : 0;
+					for (int y = 0; y < H; ++y)
+						for (int x = 0; x < W; ++x) {
+							const uint32 bg = before[y * W + x];
+							const byte cov = plane.getCoverage(x, y);
+							const byte *fg = kComposePalette + 3 * (x % 3);
+							uint32 want = bg;
+							if (y >= 1 && cov) {
+								uint32 solid = alpha;
+								for (int c = 0; c < 3; ++c)
+									solid |= (uint32)(fg[c] >> loss[c]) << shift[c];
+								if (mode == Graphics::TextCompose::kThreshold)
+									want = cov >= 128 ? solid : bg;
+								else if (cov == 255)
+									want = solid;
+								else {
+									want = alpha;
+									for (int c = 0; c < 3; ++c) {
+										const uint32 mask = (1u << (8 - loss[c])) - 1;
+										const uint32 b0 = (bg >> shift[c]) & mask, f0 = fg[c] >> loss[c];
+										const uint32 num = b0 * (255 - cov) + f0 * cov;
+										want |= ((num + 127) / 255) << shift[c];
+									}
+								}
+							}
+							const uint32 got = bpp == 2 ? *(uint16 *)s.getBasePtr(x, y) : *(uint32 *)s.getBasePtr(x, y);
+							if (got != (bpp == 2 ? (want & 0xFFFF) : want)) {
+								TS_ASSERT_EQUALS(got, want);
+								y = H;
+								break;
+							}
+						}
+					s.free();
+				}
 			}
 		}
 	}
