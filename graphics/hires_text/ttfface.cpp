@@ -729,7 +729,7 @@ TtfSizedFace *TtfLibrary::sizedFace(TtfFace *face, int px, HiResHinting hinting,
 		                                                   (face->getFileName().empty() ? face->getName() : face->getFileName()).c_str(),
 		                                                   (int)(ld->ft ? d->ft->face_index & 0xFFFF : 0), px, kHintNames[hinting],
 		                                                   (int)s->_ascent, height, ld->version.c_str());
-		debug("%s", line.c_str());
+		debug(1, "%s", line.c_str());
 		if (ld->keepLog && ld->logLines.size() < 256)	// only the tests ask for them
 			ld->logLines.push_back(line);
 	}
