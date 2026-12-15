@@ -1,11 +1,14 @@
 # P10: TrueType / OpenType faces for the hi-res text (desktop, anti-aliased only)
 
-Status: **plan only** (no engine code yet), revision 2. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`), from
-`ko-2026.4` at `b6f61152d46`. Revision 1 (`7bcbd940259`, 2026-12-08) was cross-reviewed by two lanes (Claude Fable:
+Status: **plan only** (no engine code yet), revision 3. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`),
+rebased onto `ko-2026.4` at **`c95649b761c`**. Revision 1 (2026-12-08) was cross-reviewed by two lanes (Claude Fable:
 `~/work/tmp/p10-review/claude-fable.md`; agy: `~/work/scratch/review-lanes/p10-agy/out-r1.md`, section "Ranked Findings"); both said
-approve-with-changes. Revision 2 (2026-12-09) addresses every finding; section 13 is the review log. The codex lane was unavailable
-(401). Every claim about the current code cites `file:line` at `b6f61152d46`. Lines in `docs/korean/hires-map-v3.md` were cited at
-an earlier commit and some have moved (`hiResFontKindBuilt` is now `hires_options.cpp:321-323`, not `:135`).
+approve-with-changes. Revision 2 (2026-12-09) addressed every finding (section 15 is the review log). **The owner accepted every
+proposal O-1..O-13 on 2026-12-15** (section 12 is the decided table). Revision 3 folds the decisions in and re-verifies every
+citation against `c95649b761c`, which added the AGI RGB path (`engines/agi/rgb_screen.*`), `HiResFaceCache::probeBpp`,
+`needsFit(..., align)` and the font-apply faces and maps (section 14 lists the changes). Every claim about the code cites
+`file:line` at `c95649b761c`. Lines in `docs/korean/hires-map-v3.md` were cited at an earlier commit and some have moved
+(`hiResFontKindBuilt` is now `hires_options.cpp:321-323`, not `:135`).
 
 Owner scoping (2026-12-08): the TrueType/OpenType path is for the **non-DOS ports** (Windows, Linux, macOS, and the other
 SDL/FreeType ports such as Android and iOS where it costs little), and it is **anti-aliased only**. DOS is out of scope: no DOS
@@ -15,9 +18,10 @@ are skipped, and the next face of the chain (or the next map) draws.
 Owner rules this plan follows:
 
 - A face derived from TrueType is **AA only**: it draws on the RGB targets (rgb565, rgb555, rgb888) **with blending on**. It never
-  draws as a 1 bpp face: not on CLUT8, not thresholded on RGB (`blend=off`), and not on the 1 bpp text layers (FM-Towns 4-bit layer,
-  `engines/scumm/hires_hooks.cpp:57-60`; AGI's EGA display, `engines/agi/hirestext.cpp:75`). CLUT8 uses native 조합형/bitmap sources
-  only. On desktop, 32-bit rgb888 is preferred where offered (`hires_options.cpp:402-409` already ranks rgb888 > rgb565 > rgb555).
+  draws as a 1 bpp face: not on CLUT8, not thresholded on RGB (`blend=off`, O-13), and not on the 1 bpp text layers (FM-Towns 4-bit
+  layer, `engines/scumm/hires_hooks.cpp:57-60`; AGI's CLUT8 cells, whose chain the AGI pick requires, `engines/agi/hirestext.cpp:83-86`).
+  CLUT8 uses native 조합형/bitmap sources only. On desktop, 32-bit rgb888 is preferred where offered (`hires_options.cpp:403-409`
+  already ranks rgb888 > rgb565 > rgb555).
 - **No change to the shipped font assignments or presets.** P10 ships no new `defaults.ini` row and changes no pack map. The
   `hires_text_font=auto` order stays SVF -> BIT -> TTF (DESIGN decision 2, `docs/korean/DESIGN.md:582`).
 - Font licences are not a selection criterion for the private packs, and game packs and data are private. The ScummVM tree itself
@@ -25,10 +29,10 @@ Owner rules this plan follows:
 - Which game platform gets hi-res is decided per patch. P10 adds no routing.
 - Native debugging must carry over to DOS: engines call the same `HiResFontSet` and pick API on every platform. There is **no
   `#ifdef USE_FREETYPE2` and no platform test in `engines/`**; the TTF code is compiled in or out inside `graphics/hires_text/`.
-  T1 does change code that DOS runs (`font_set.cpp`, the pick, the three engine files). T1 therefore has a DOS gate (section 6),
-  although P10 does no DOS TTF work.
+  T1 does change code that DOS runs (`font_set.cpp`, the pick, the three engine files). T1 therefore has a DOS gate (section 6,
+  O-11: DJGPP build + one DOS smoke run), although P10 does no DOS TTF work.
 
-## 1. What exists (ko-2026.4 at b6f61152d46)
+## 1. What exists (ko-2026.4 at c95649b761c)
 
 ### 1.1 The hi-res text core reads SVF only
 
@@ -38,28 +42,42 @@ Owner rules this plan follows:
   (`map_pick.cpp:101-102`). This is finding 4 of `hires-map-v3.md` (line 155).
 - **There is no glyph-source interface.** DESIGN 5.2 item 5 (`DESIGN.md:356-358`) planned one; the built code uses the concrete
   classes:
-  - `HiResFaceCache::get()` returns `SvfFace *`, keyed by `HiResFaceRef::key()` = the path (`font_set.h:80,91`,
+  - `HiResFaceCache::get()` returns `SvfFace *`, keyed by `HiResFaceRef::key()` = the path (`font_set.h:80,96`,
     `font_set.cpp:46-78`, `font_map.h:62`). A non-SVF file warns `not an SVF v3 face` (`font_set.cpp:67`).
-  - `HiResFontSet` holds `Common::Array<SvfChain *>` (`font_set.h:145`). `build()` makes one `SvfChain` per plan chain
-    (`font_set.cpp:153-197`). The C `svf_chain` does the per-code-point fallback, scaling, missing advance and syllable cache
+  - `HiResFaceCache::probeBpp(ref)` (new since rev 2, `font_set.h:82-86`, `font_set.cpp:80-89`) opens a face streamed, keeps
+    nothing and returns its bpp, or 0 when the file is missing or **not an SVF** (`:86-87`). A TTF therefore probes as 0 today.
+  - `HiResFontSet` holds `Common::Array<SvfChain *>` (`font_set.h:150`). `build()` makes one `SvfChain` per plan chain
+    (`font_set.cpp:164-208`). The C `svf_chain` does the per-code-point fallback, scaling, missing advance and syllable cache
     (`svfchain.h:34-100`, `graphics/svf/svf.h:297-320`).
   - Drawing is one code point at a time: `drawChar()` encodes the code point to UTF-8 and calls `SvfChain::drawCoverage()` into
-    `TextPlane::plot()` (`font_set.cpp:275-288`). Advances come from `SvfChain::getWidth()` of one code point (`:256-258`), so a
+    `TextPlane::plot()` (`font_set.cpp:286-299`). Advances come from `SvfChain::getWidth()` of one code point (`:267-269`), so a
     code point no face has advances the chain's `missing_advance` (0 in every build; only tests set another value,
     `test/graphics/svf_test_util.h:49`, `svf_aa.h:81`).
   - Engines reach into the SVF objects: `set->getChain(c)->getFace(f)->getBpp()` (SCI `engines/sci/graphics/hirestext.cpp:167-171`,
-    SCUMM `engines/scumm/hires_text.cpp:156-161`, AGI `engines/agi/hirestext.cpp:112-116`); `_faces->get(...)->getBpp()` in
-    `anyCoverageFace()` (SCI `:144-150`, SCUMM `:133-139`); `getChain(c)->has(cp)` (AGI `:157`, `:174`; SCUMM `:206`, `:270`).
-  - Tests reach in as well: `test/graphics/hires_text_font_set.h:291-292, 320` (`getChain(i)->getScaleNum()/getScaleDen()`),
-    `test/graphics/hires_text_shipped_maps.h:121-126` (`getChain(0)->getFace(0)->getStatus()`), `test/engines/sci/hirestext.h:90-96`
-    (`const SvfChain *c = set->getChain(...)`, `getFace(i)->getBpp()`).
+    SCUMM `engines/scumm/hires_text.cpp:156-161`, AGI `engines/agi/hirestext.cpp:220-222`); `_faces->get(...)->getBpp()` in
+    `anyCoverageFace()` (SCI `:144-150`, SCUMM `:133-139`); `_faces->probeBpp()` in AGI's `anyCoverageFace()` (`agi/hirestext.cpp:156-164`);
+    `getChain(c)->has(cp)` (AGI `:276`, `:297`; SCUMM `:206`, `:270`).
+  - Tests reach in as well: `test/graphics/hires_text_font_set.h:292, 320` (`getChain(i)->getScaleNum()/getScaleDen()`),
+    `test/graphics/hires_text_shipped_maps.h:124-126` (`getChain(0)->getFace(0)->getStatus()`), `test/engines/sci/hirestext.h:113-119`
+    and `test/engines/agi/hirestext.h:340-345` (both `chainBpps()`: `const SvfChain *c = set->getChain(...)`, `getFace(i)->getBpp()`).
 - **The name `HiResFaceChain` is taken**: `struct HiResFaceChain` (the plan's chain of face refs) is at `id_plan.h:34-39`, and
   `font_set.h:34` includes `id_plan.h`. The new runtime chain is therefore called **`HiResSourceChain`**.
-- **The target is resolved after the pick.** SCI and SCUMM call `pickHiResMap` with no target qualifier (SCI `hirestext.cpp:69-71`,
-  SCUMM `hires_text.cpp:74-76`), then `resolveRenderTarget(options, &_pick.map, anyCoverageFace(), offered)` (SCI `:86`), then
-  `loadTargetSections` (`:105-117`); the backend can later give a less capable screen (`setScreenFormat`, SCI `:119-142`, SCUMM
-  `:119-131`). `pickHiResMap` has no `offered` argument (`map_pick.cpp:69-71`). AGI sets `q.target = clut8` (`agi/hirestext.cpp:75`).
-  SCUMM never resolves or stores a blend mode (no `_blend` or `resolveBlend` in `engines/scumm/hires_text.*`).
+- **The target is resolved after the pick, against the map without target sections.**
+  - SCI and SCUMM call `pickHiResMap` with no target qualifier (SCI `hirestext.cpp:69-71`, SCUMM `hires_text.cpp:74-76`). Then
+    `resolveRenderTarget(options, &_pick.map, anyCoverageFace(), offered)` (SCI `:86`, SCUMM `:89`) and, in SCI,
+    `resolveBlend(options, &_pick.map)` (`:89`) run on that untargeted map, and `loadTargetSections` reloads it with the target's
+    sections (SCI `:91`, SCUMM `:92`). The backend can later give a less capable screen (`setScreenFormat`, SCI `:119-142`, SCUMM
+    `:119-131`). `pickHiResMap` has no `offered` argument (`map_pick.cpp:69-71`).
+  - `resolveRenderTarget` with `auto` already returns CLUT8 when the map has no coverage face **or the blend is off**
+    (`hires_options.cpp:405-406`). So `blend=off` reaches an RGB target only with an explicit `render_target`/`[render] target`.
+  - **AGI** (changed since rev 2) picks with `q.target = clut8` (`agi/hirestext.cpp:83-86`): a map whose CLUT8 chain is unusable is
+    not taken. It then reads the map again **without** target sections (`loadUntargeted`), resolves the target (`:105-106`,
+    `anyCoverageFace` with `probeBpp`, false when the backend offers no RGB, `:158-159`) and the blend (`:110`) on that map, as
+    SCI does, and builds the RGB chain with `rebuildFor` (`:111-118`, `:166-181`), keeping the CLUT8 chain if that fails. Its
+    `setScreenFormat` (`:232-252`) rebuilds for a less capable screen; a CLUT8 text never changes.
+  - `hires-map-v3.md:49` states the blend rule: resolved against the map without target sections by SCI and AGI alike; a
+    `[render:rgb] blend=` is not consulted.
+  - SCUMM never resolves or stores a blend mode (no `_blend` or `resolveBlend` in `engines/scumm/hires_text.*`).
 
 So "add a `TtfGlyphSource` behind the existing glyph-source interface" is not possible as stated. Phase T1 first builds the seam,
 changing no pixel.
@@ -113,19 +131,21 @@ Conclusion: P10 does not reuse `TTFFont`. It writes a small FreeType face class 
 
 ### 1.5 The shipped HIRESTTF.MAP files (harness, private)
 
-`~/work/scummvm/harness/dos/release/*/HIRESTTF.MAP` (harness `9ee72a5`): 9 packs have one.
+`~/work/scummvm/harness/dos/release/*/HIRESTTF.MAP` (harness `2c8ba56`): after the font-apply round, **only `lb1` and `camelot`**
+have one. Rev 2 counted 9 (harness `9ee72a5`); the font-apply builders dropped the others, because their new faces have no TrueType
+source in the ttf-ko1 pack (`build_sci_lsl2.py:57`, `build_sci_lsl1e.py:62`: `MAPS = ("HIRESVF.MAP", "HIRESBIT.MAP")   # no
+hiresttf.map: its faces are not in the TTF pack (font-apply D12)`; `game_maps.py:378` prints `no TrueType source for every face; no
+HIRESTTF.MAP`). AGI (`build_agi_lsl1.py:44`) and the S2/UTE packs ship no TTF map either.
 
-- `kq1` and `kq4` use the same SVF faces as `HIRESVF.MAP` (`kq1/HIRESTTF.MAP:3-6`).
-- `lb1`, `camelot`, `lsl1e`, `lsl2`, `pq2`, `qfg1e` and `qfg2` use `[fonts] ko=data:hires_text/fonts/nanumgothic/NanumGothic-Bold.ttf`,
-  `batang=data:hires_text/fonts/gowunbatang/GowunBatang-Bold.ttf` and `cjk=data:NotoSansKR-Bold.otf`. Their chains are `ko,cjk`
-  or `batang,cjk`, with `size=18` on the message ids.
+- `lb1` and `camelot` use `[fonts] ko=data:hires_text/fonts/nanumgothic/NanumGothic-Bold.ttf`,
+  `batang=data:hires_text/fonts/gowunbatang/GowunBatang-Bold.ttf` and `cjk=data:NotoSansKR-Bold.otf` (`lb1/HIRESTTF.MAP:19-23`). Their
+  chains are `ko,cjk` or `batang,cjk`, with `size=18` on the message ids.
   - The bare `[font]` and `[font.0]` have **no `size=`**.
-  - There is no `missing=`, and no `[load]` or `[preload]` (`game_maps.py:212` drops them).
+  - There is no `missing=`, and no `[load]` or `[preload]`.
   - They use `range.basic-latin=same` and `advance.basic-latin=font`.
-  - LB1 alone has five ids (1, 4, 8, 40, 41) with `batang,cjk` at 18.
-- They are generated by `game_maps.py ttf_map()` (`:206-`) from `TTF_FACES` (`:161-167`) and `ttf_spec()` (`:181-203`). The
-  **ttf-ko1** pack (`build_font_pack.py:77-79`, `:535-540`) copies svf-fonts-open `ttf/` (except `candidates`) to
-  `hires_text/fonts/<family>/`.
+  - LB1 has five ids (1, 4, 8, 40, 41) with `batang,cjk` at 18.
+- They are generated by `game_maps.py ttf_map()` (`:242-`) from `TTF_FACES` (`:194-`), skipping the faces of `NO_TTF` (`:206-209`).
+  The **ttf-ko1** pack (`build_font_pack.py`) copies svf-fonts-open `ttf/` (except `candidates`) to `hires_text/fonts/<family>/`.
 - File sizes: nanumgothic 4.0 MB (Bold 2.07 MB), gowunbatang 7.9 MB (one 8.2 MB file), galmuri 11 MB, nanummyeongjo 3.0 MB,
   nanumpenscript 3.1 MB, blackhansans 1.0 MB. Two are variable fonts: ebgaramond 0.8 MB (`EBGaramond-VF.ttf`) and caveat 0.4 MB
   (`Caveat-VF.ttf`). Also coustard 0.1 MB and neodgm 0.6 MB.
@@ -135,7 +155,7 @@ Two problems P10 must handle **without changing the maps**:
 1. `data:NotoSansKR-Bold.otf` is not a loose file. `HiResDiskFiles::locate()` searches the extrapaths, `DATA_PATH` and `SearchMan`
    (`hires_files.cpp:87-100`), and `fonts-cjk.dat` is a zip that is not in `SearchMan`. Today the `cjk` fallback is never found
    (section 3.6).
-2. Wherever TTF cannot draw (CLUT8, `blend=off`, the Towns layer, a build without FreeType), every chain of the seven ko/batang/cjk
+2. Wherever TTF cannot draw (CLUT8, `blend=off`, the Towns layer, a build without FreeType), every chain of the two ko/batang/cjk
    maps is TTF only. The pick must pass over such a map so that the next kind (svf) draws (section 3.5).
 
 ### 1.6 How the SVF AA faces relate to the TTF files
@@ -189,7 +209,7 @@ the golden test needs it checked out.
 - No run-time 1 bpp TTF (`--mono-hint` style); a 1 bpp face made from a TTF is an SVF baked offline, as today.
 - No text shaping: no HarfBuzz, no GSUB/GPOS. Korean game text is precomposed syllables, and the input path emits NFC (DESIGN 6,
   `DESIGN.md:402-405`). Conjoining jamo are drawn one code point at a time from the cmap, as the SVF path does
-  (`font_set.cpp:256-258, 282-285`). No pair kerning: `HiResFontSet` is per code point, and SVF has no kerning either. Unkerned
+  (`font_set.cpp:267-269, 293-296`). No pair kerning: `HiResFontSet` is per code point, and SVF has no kerning either. Unkerned
   Latin pairs from a Korean TTF ("To", "AV") will look loose in screenshots; that is expected.
 - No LCD rendering, colour fonts or synthetic bold/italic.
 - No larger plane than 2x for desktop DPI (O-9).
@@ -234,9 +254,9 @@ public:
     `getSvfRun(i)` (the `SvfChain` of a run, or null), and `getFaceBpp(f)`/`getFaceStatus(f)` (a TTF source reports bpp 8 and
     status 0).
 - `HiResFontSet::_chains` becomes `Common::Array<HiResSourceChain *>`. `route`, `substitute`, `getAdvance` and `drawChar` keep their
-  logic (`font_set.cpp:215-288`). `addChain(SvfChain*)` stays as a wrapper that makes a one-run chain. New:
+  logic (`font_set.cpp:226-299`). `addChain(SvfChain*)` stays as a wrapper that makes a one-run chain. New:
   `HiResFontSet::hasCoverage()`.
-- `missing=` is unchanged: it substitutes when **any** source of the chain has the replacement (`font_set.cpp:234-239`).
+- `missing=` is unchanged: it substitutes when **any** source of the chain has the replacement (`font_set.cpp:245-250`).
   `.notdef` is never drawn: `FT_Get_Char_Index() == 0` means `has() == false`.
 - Combining marks: a TTF source returns advance 0 for `Unicode::isCombining(cp)`, matching the SVF renderer, which does not
   advance the pen for a mark (`svf_draw.c:198-204`). It draws at the pen with FreeType's own `bitmap_left`, so a negative bearing
@@ -266,11 +286,11 @@ public:
   - `SVFN` means SVF.
   - Anything else gives `not an SVF v3 face or a TrueType/OpenType font`.
   - The checks that must not open files use the extension instead (`.ttf .otf .ttc .otc`, case-insensitive): the availability
-    check (`map_pick.cpp:31-36`) and `isCoverage`.
+    check (`map_pick.cpp:31-36`), `isCoverage` and `probeBpp` (3.5).
 - **Sizes.** One `FT_Face` serves several pixel sizes through `FT_New_Size`. **`FT_Activate_Size(size)` is called before every**
   `FT_Load_Glyph`, `FT_Render_Glyph` and metrics read. A face is never used from two threads; the engines draw on the main thread.
 - **Lifetime.** Every `FT_Size` is done before its `FT_Face`, and every face before the `FT_Library`, all in
-  `~HiResFaceCache`. Sets die before the cache (already the contract, `font_set.h:106-107`); SCI's retired sets are deleted with
+  `~HiResFaceCache`. Sets die before the cache (already the contract, `font_set.h:111-112`); SCI's retired sets are deleted with
   the text object before its face cache.
 - **Glyph errors.** If `FT_Load_Glyph` or `FT_Render_Glyph` fails for a code point the cmap maps (read error, bad glyph, out of
   memory), the glyph draws nothing and advances 0. The code point is remembered as failed and not retried, and one warning is given
@@ -321,8 +341,8 @@ apply; `TTFFont`'s point and DPI path is not used. Section 3.4 gives how P is de
     tests compare against Pillow-dumped values (8.1).
 - The descent is `h - a`.
 - The maximum cell width is `max(P, advance of U+AC00 if the face has it)`. It is **not** `size->metrics.max_advance`, which is
-  2-3x P in CJK fonts with wide dashes. That would wreck `advance=cell` (`font_set.cpp:252`) and the AGI width fit
-  (`placement.cpp:68`).
+  2-3x P in CJK fonts with wide dashes. That would wreck `advance=cell` (`font_set.cpp:263`) and the AGI width fit
+  (`placement.cpp:63-72`).
 - The advance (`advance=font`) is `round(advance.x / 64)` of the loaded glyph. It is integral in `normal`/`light`; in `none` it is
   the linear advance rounded half up, which can differ from Python's half-to-even. Equality with mkfont is tested in `normal` only.
 - Ink goes at `pen.x + bitmap_left`, `baseline - bitmap_top`, **not clipped to the cell** (8.2 and the risk in section 9).
@@ -379,20 +399,22 @@ Shipped maps do not use `[ttf]`.
    (1, or 2 at SCI `scale=1`); SVF faces with cells `c_i`; TTF faces `j`.
    1. Own size of each TTF: `P0_j` = `NAME.px`, else the tallest SVF cell of the chain, else **16** (O-5). `h0_j` = `NAME.height`,
       else `P0_j`. `a0_j` = `NAME.ascent` if given, else unset.
-   2. `T` = max over all `c_i` and `h0_j`. These are the same `FaceBox`es `build()` collects now (`font_set.cpp:160-169`), with TTF
+   2. `T` = max over all `c_i` and `h0_j`. These are the same `FaceBox`es `build()` collects now (`font_set.cpp:173-181`), with TTF
       boxes `(a0_j or chooseAscent(P0_j, h0_j), h0_j, max width at P0_j)`.
    3. Factor `r`:
       - If `S = 0`: `r = m/1`.
       - Else, if the chain has SVF faces: `chainFactor(S, T, m)` (`placement.cpp:35-49`). On failure it warns as today
-        (`font_set.cpp:173-175`) and gives `m/1`, and the TTFs use the same `m/1`, so the chain stays consistent.
+        (`font_set.cpp:184-186`) and gives `m/1`, and the TTFs use the same `m/1`, so the chain stays consistent.
       - Else (TTF only): exactly `S x m / T`, with no 1..16 cap, because the rasteriser can draw any integer size.
-   4. If `cell=glyph` and the engine's cell cannot grow (`fitLine > 0`), `fitFactor` runs as today on the boxes and may replace
-      `r` (`font_set.cpp:177-189`).
+   4. If `cell=glyph` and the engine's cell cannot grow (`fitLine > 0`), `needsFit(boxes, num, den, fitLine, fitWidth, align)` and
+      `fitFactor` run as today on the boxes and may replace `r` (`font_set.cpp:188-200`). `needsFit` takes the map's `align` since
+      rev 2 (`placement.cpp:63-72`): with `align=cell` only the ascent must fit, with `align=game`/`font` the whole line.
    5. Each TTF: `P_j = max(4, round(P0_j x r))`, `h_j = round(h0_j x r)`. `a_j = clamp(round(a0_j x r), 1, h_j)` when `NAME.ascent`
       is given, else `chooseAscent(P_j, h_j)` measured at the final size, as a bake at that size would be.
-   6. **Fit check** (the rounding guard): if `fitLine > 0`, `a_j > fitLine`, or a width check fails, then `P_j` steps down by 1 px
+   6. **Fit check** (the rounding guard): if `fitLine > 0` and the TTF's final box fails the **same `needsFit` rule** (with
+      `align=cell`, `a_j > fitLine`; with `align=game`/`font`, `h_j > fitLine`; or the width check), then `P_j` steps down by 1 px
       and step 5 repeats (at most 8 steps; then a note). This covers the case where the TTF's rounded metrics overrun the cell by a
-      pixel (SCUMM `hires_text.cpp:151`).
+      pixel (SCUMM `hires_text.cpp:151`, AGI `agi/hirestext.cpp:205-206`).
    7. The SVF runs use `r` as `setScale(num, den)`, as now.
 
    Worked cases (SVF face `ngotb16`: cell 16, ascent 14; TTF `ko` with no `[ttf]` keys unless stated; `m` = 1 unless stated):
@@ -409,7 +431,8 @@ Shipped maps do not use `[ttf]`.
    | H | `ko,ngotb16` | 17 | 16 | fail -> 1 | 16 / 16 | 1/1 + warning | consistent with the SVF |
    | I | `ko` only | 17 | 16 | 17/16 | 17 / 17 | - | no 1..16 cap for TTF only |
    | J | `ko(px=16, ascent=14)` | 24 | 16 | 3/2 | 24 / 24, a = 21 | - | ascent scaled |
-   | K | `ko`, SCUMM charset 8 px (fitLine 16), cell=glyph | 24 | 16 | fit: 2/3 | 16 / 16, then step-down if a > 16 | - | fit + guard |
+   | K | `ko`, SCUMM charset 8 px (fitLine 16), cell=glyph, align=cell | 24 | 16 | fit: 2/3 | 16 / 16, then step-down if a > 16 | - | fit + guard (ascent rule) |
+   | L | as K, align=game | 24 | 16 | fit: 2/3 | 16 / 16, then step-down if h > 16 | - | fit + guard (whole-line rule) |
 
 4. **Fallback chains with SVF faces** and per-range faces (`range.hangul-syllables=ko,...`) need nothing new
    (`id_plan.cpp:109-129`).
@@ -426,18 +449,23 @@ Shipped maps do not use `[ttf]`.
 ### 3.5 Where TTF cannot draw: one rule, applied in the pick and in the build
 
 The rule `hiResTtfDraws(target, blend, textLayer)`, a new function in `hires_options.cpp`, holds when the build has FreeType (via
-`hiResTtfBuilt()`, which has a run-time test override), `target != clut8`, `blend != off` and `!textLayer`. It is the only place
-this decision is made. Map pick, SCI and SCUMM all call it; AGI passes `textLayer = true`.
+`hiResTtfBuilt()`, which has a run-time test override), `target != clut8`, `blend != off` (O-13) and `!textLayer`. It is the only
+place this decision is made. The map pick, SCI, SCUMM and AGI all call it. `textLayer` is true only for the SCUMM FM-Towns layer;
+AGI's 1 bpp case is its CLUT8 target, which the rule already covers.
 
-**The pick resolves the target per candidate map** (instead of the engines doing it after the pick):
+**The pick resolves the target per candidate map** (instead of the engines doing it after the pick), with **today's rule**: the
+target and the blend come from the candidate map read **without** target sections (SCI `hirestext.cpp:86,89`, AGI `:105,110`,
+SCUMM `:89`; `hires-map-v3.md:49`), and only then is the map reloaded with the target's sections.
 
-- `pickHiResMap` gains a `HiResPickContext { uint32 offered; bool textLayer; HiResFaceCache *faces; }`. For each candidate map, in
-  kind order:
+- `pickHiResMap` gains a `HiResPickContext { uint32 offered; bool textLayer; HiResFaceCache *faces; }`. When the query already
+  carries a target (AGI's `q.target = clut8`, `agi/hirestext.cpp:86`), the pick uses that target for every candidate and steps 2-3
+  are skipped. Otherwise, for each candidate map, in kind order:
   1. Load without target sections (as now).
-  2. `anyCoverage` = any `[fonts]` face that is an SVF with bpp > 1, opened through the cache as today, or a TTF with
-     `hiResTtfBuilt() && located`.
-  3. `target = resolveRenderTarget(options, &map, anyCoverage, offered)` and `blend = resolveBlend(options, &map)`. This uses
-     the map's own `[render] target/blend` (`hires_options.cpp:399-405`) and the "not offered -> next" rule (`:412-422`).
+  2. `anyCoverage` = any `[fonts]` face for which `HiResFaceCache::isCoverage(ref)` holds (below).
+  3. `target = resolveRenderTarget(options, &map, anyCoverage, offered)` and `blend = resolveBlend(options, &map)` on that
+     untargeted map. This uses the map's own `[render] target/blend` (`hires_options.cpp:399-400`), the auto rule (no coverage or
+     blend off -> CLUT8, `:405-406`) and the "not offered -> next" rule (`:412-422`). A `[render:rgb] blend=` is not consulted, as
+     today.
   4. Reload with `q.target = target`, so `[font:clut8]` and `[fonts:clut8]` sections take part (agy finding 3a).
   5. `mapAvailable` with the predicate "a face is usable if it is located and (it is not a TTF, or `hiResTtfDraws(target, blend,
      textLayer)`)".
@@ -448,13 +476,20 @@ this decision is made. Map pick, SCI and SCUMM all call it; AGI passes `textLaye
   `loadTargetSections` is no longer needed after the pick (the pick's last load already has them). SCUMM gains a stored `_blend`.
   Its compose behaviour is unchanged: SCUMM blends AA SVF faces regardless of `blend` today, and P10 does not change that. It only
   uses `blend` for the TTF rule.
-- **`HiResFaceCache::isCoverage(ref)`**: SVF as today (bpp > 1). TTF: `hiResTtfBuilt() && located`. On DOS or without the file, a TTF
-  is **not** coverage. A mixed map `face=ko,neodg16a` therefore resolves to CLUT8 there, as today, where the TTF failed to open and
-  counted as not coverage (`font_set.cpp:67`).
+- **AGI keeps its own order** (3.8): the pick with `q.target = clut8` (so the predicate rejects TTF faces: a map whose CLUT8 chain is
+  TTF-only is never taken by AGI), then its own untargeted target/blend resolution (`:105-110`) and `rebuildFor(target)` with
+  `params.ttfDraws = hiResTtfDraws(_target, _blend, false)`. When the RGB chain cannot be built, the CLUT8 chain stays (`:111-115`).
+- **`HiResFaceCache::isCoverage(ref)`** and **`probeBpp(ref)`** follow one rule. SVF: as today (bpp > 1; `probeBpp` returns the bpp).
+  TTF (by extension, 3.2): `hiResTtfBuilt() && located` -> coverage, and `probeBpp` returns 8; otherwise not coverage and
+  `probeBpp` returns 0, as it does today for any non-SVF file (`font_set.cpp:86-87`). On DOS or without the file, a TTF is **not**
+  coverage. A mixed map `face=ko,neodg16a` therefore resolves to CLUT8 there, as today, where the TTF failed to open and counted as
+  not coverage (`font_set.cpp:67`). SCI and SCUMM's `anyCoverageFace()` move into the pick; AGI's (`agi/hirestext.cpp:156-164`)
+  gets the TTF rule through `probeBpp` with no engine change.
 - **Screen changes**: on `setScreenFormat` from RGB to CLUT8 (or to any target where `hiResTtfDraws` turns false), SCI and SCUMM
   **re-run the pick** with `offered` = the screen's mask. The old sets are retired as now (`sci/hirestext.cpp:131-136`). If the new
-  pick is another map (HIRESTTF -> HIRESVF), everything is rebuilt from it. Without this, the seven shipped TTF maps would fall to
-  the game font, which has no Hangul.
+  pick is another map (HIRESTTF -> HIRESVF), everything is rebuilt from it. Without this, the two shipped TTF maps (LB1, Camelot)
+  would fall to the game font, which has no Hangul. AGI needs no re-pick: its CLUT8 chain was required by its pick, and its
+  `setScreenFormat` already rebuilds for the screen it got (`:232-252`), with `ttfDraws` from the new target.
 - **Build**: `HiResBuildParams::ttfDraws` (from the same rule) makes `build()` leave TTF faces out, with one note per face per set
   (debug level 1, not `warning()`): `font N: face ko is TrueType (anti-aliased only); not used on this screen` /
   `...; this build has no FreeType`. This is a safety net: after the per-candidate pick, a chain only loses TTF faces when the map
@@ -478,9 +513,10 @@ this decision is made. Map pick, SCI and SCUMM all call it; AGI passes `textLaye
    - A zip member stream is decompressed in memory (2.3 MB for NotoSansKR-Bold), which is fine on desktop.
    - DOS has no archives and makes no extra lookups for `.SVF` names.
    - **Side effect** under `hires_text_font=auto`: a pack whose SVF and bitmap maps are unavailable now gets `HIRESTTF.MAP` drawn in
-     Noto Sans KR from `fonts-cjk.dat`, instead of the engine's default map. That is a visible change without any setting, listed
-     in O-7.
-3. **System fonts (`sys:`)**: not in v1 (O-6, optional T6). A fixed per-OS list, without fontconfig:
+     Noto Sans KR from `fonts-cjk.dat`, instead of the engine's default map. That is a visible change without any setting; the
+     owner accepted it (O-7). With today's packs it can only happen for LB1 and Camelot, the two packs that ship `HIRESTTF.MAP`.
+3. **System fonts (`sys:`)**: not in P10 (O-6); the optional T6 is not scheduled. The design, for later, is a fixed per-OS list,
+   without fontconfig:
    - Windows: `%WINDIR%\Fonts\malgunbd.ttf` / `malgun.ttf`.
    - macOS: `/System/Library/Fonts/AppleSDGothicNeo.ttc`, index by family/style name.
    - Linux: `/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc` and the Fedora/Arch paths, with the KR face picked by family
@@ -495,23 +531,38 @@ this decision is made. Map pick, SCI and SCUMM all call it; AGI passes `textLaye
 - `hires_text_font=ttf`: `HIRESTTF.MAP` first on FreeType builds. `auto` is unchanged.
 - New `hires_text_ttf_hinting = auto|normal|light|none` (auto = `normal`, overridden per face by `[ttf] NAME.hinting`). It is parsed
   by `parseHiResOptions`, accepted in `defaults.ini` rows (`hires_defaults.cpp` key list) and added to `kLoggedKeys`
-  (`hires_options.cpp:144-145`). The resolved-settings log prints `Hi-res text: hires_text_ttf_hinting=... (origin)`.
+  (`hires_options.cpp:144-145`). The resolved-settings log prints `Hi-res text: hires_text_ttf_hinting=... (origin)`. The key
+  comment of `defaults.ini` (`dists/engine-data/hires_text/defaults.ini:12-13`) is left as it is (no edit to that file); the key is
+  documented in `hires-map-v3.md`.
 - `render_target` is unchanged. Desktop `auto` with an AA map picks rgb888 where offered. The SDL surface mode does not offer it
   (`hires-map-v3.md:127`); T0 checks whether `gfx_mode=opengl` offers a 32-bit format to `hiResPickScreenFormat`.
 - One debug line **per sized face** (not per set) when it is created:
   `Hi-res text: face ko = NanumGothic-Bold.ttf #0 18 px (normal hinting, ascent 15, height 18, FreeType 2.13.2)`.
-- No `defaults.ini` change. A `[windows] hires_text_font=ttf` row is an owner decision (O-8).
+- No `defaults.ini` change. A `[windows]`/`[macos] hires_text_font=ttf` row is not part of P10 (O-8); it belongs to the owner's
+  all-at-once font change. The current rows (`[dos] render_target=clut8`, `hires_text_whole_kb=64`; `[dos:scumm:loomtwn]
+  render_target=rgb555`) are untouched.
 
 ### 3.8 Engines (no `#ifdef`)
 
-- **SCI** `hirestext.cpp`: the pick context (`offered`, `textLayer=false`, `_faces`) is passed in. `:83-90` takes `_pick.target` and
-  `_pick.blend`. `:144-150` `anyCoverageFace` moves into the pick. `:167-171` -> `set->hasCoverage()`. `params.ttfDraws` is set,
-  and `setScreenFormat` (`:119-142`) re-runs the pick when the rule turns false.
-- **SCUMM** `hires_text.cpp`: the same, with `textLayer` from `setTextLayer` (`hires_hooks.cpp:57-60`) and a stored `_blend`
-  (`:89`, `:133-139`, `:156-161`). `:206`, `:270` keep `getChain(c)->has(cp)` on `HiResSourceChain`.
-- **AGI** `hirestext.cpp`: the context `offered = clut8`, `textLayer = true`; `:112-116` -> `set->hasCoverage()`; `:157`, `:174`
-  unchanged.
+- **SCI** `hirestext.cpp`: the pick context (`offered`, `textLayer=false`, `_faces`) is passed in (`:71`). `:86-91` take
+  `_pick.target` and `_pick.blend`; `loadTargetSections` (`:91`, `:138`) goes. `:144-150` `anyCoverageFace` moves into the pick.
+  `:167-171` -> `set->hasCoverage()`. `params.ttfDraws` is set, and `setScreenFormat` (`:119-142`) re-runs the pick when the rule
+  turns false.
+- **SCUMM** `hires_text.cpp`: the same (`:76`, `:89-92`, `:119-131`, `:133-139`, `:156-161`), with `textLayer` from `setTextLayer`
+  (`hires_hooks.cpp:57-60`) and a stored `_blend`. `:206`, `:270` keep `getChain(c)->has(cp)` on `HiResSourceChain`.
+- **AGI** `hirestext.cpp`: the pick keeps `q.target = clut8` (`:86`) and passes the context (`offered`, `textLayer=false`,
+  `_faces`); `:105-110` stay (untargeted resolution; `anyCoverageFace` via the TTF-aware `probeBpp`); `buildSet` (`:199-207`) sets
+  `params.ttfDraws` from `_target`/`_blend`; `:220-222` -> `set->hasCoverage()`; `:276`, `:297` unchanged.
 - `SvfFont` (`graphics/fonts/svffont.*`) is untouched.
+
+**Does AGI need TrueType? No.** AGI draws one fixed 16x16 cell per character at one size (`kCell`, `agi/hirestext.cpp:128`,
+`:205-206`), so a run-time rasteriser buys nothing a baked face does not. Its RGB look is already served by SVF AA faces (the LSL1 AGI
+pair `[font:rgb] face=spoq16aq,spoqb16j,fb` / `[font:clut8] face=diygb16q,diygb16j,fb`, `docs/korean/agi-rgb.md:15`), no AGI pack ships
+`HIRESTTF.MAP` (`build_agi_lsl1.py:44`), and AGI's pick requires a usable CLUT8 chain (`:83-86`), so a TTF-only map could never be
+its map. P10 therefore does **no AGI-specific TTF work**. Because the rule is generic, a TTF face in an AGI `[font:rgb]` chain would
+still work at no extra code: the 16x16 `_cell` plane exports 8-bit coverage to the 256-byte RGB cells (`glyph(cp, rows, coverage)`, `:283`,
+`:301-306`), and the cell clip (`:294`) bounds any overhang. Only the AGI changes the seam forces (accessors, `ttfDraws`,
+`hasCoverage`) are in P10; an AGI TTF test is not.
 
 ### 3.9 Compose speed with 8-bit coverage
 
@@ -522,16 +573,19 @@ the 2 bpp row and against a direct `blendPixel()` loop. If the table is slower t
 - `composeSpan` uses the direct `blendPixel()` path for 2-byte formats when the flag is set. The output is bit-identical
   (`text_compose.h:75`).
 - DOS never sets the flag, so the DOS hot path (`g_mmxMode`, `composeBlend16Runs/MMX`) is untouched.
+- AGI's RGB path composes through its own `RgbBackBuffer`, which also uses `Blend16` for 2-byte formats
+  (`engines/agi/rgb_screen.cpp:48-49`). Since AGI needs no TTF (3.8), P10 leaves it as it is; should a map ever name a TTF face for
+  AGI, the same measurement and flag would apply there.
 
 ## 4. Per-platform availability (after P10)
 
 | Platform | TTF faces | Fonts | AA target | Tested in P10 |
 |---|---|---|---|---|
-| Linux (SDL) | yes | ttf-ko1, fonts-cjk.dat | rgb888 if offered, else rgb565 | unit, golden, game runs |
-| Windows (SDL) | yes | same (`sys:` Malgun Gothic only with O-6) | same | build + one game run (native; Wine only as a smoke run) |
+| Linux (SDL) | yes | ttf-ko1, fonts-cjk.dat | rgb888 if offered, else rgb565 | **required** (O-11): unit, golden, game runs |
+| Windows (SDL) | yes | same (no `sys:`, O-6) | same | **required** (O-11): build + one game run (native; Wine only as a smoke run) |
 | macOS | yes | same | same | build if a host exists, else listed untested |
 | Android, iOS, libretro | yes when built with FreeType | pack in the game folder / extrapath | rgb565 typical; 2 MB raster budget on mobile | not tested |
-| DOS and ports without FreeType | **no**: TTF faces skipped, TTF-only maps passed over, mixed maps resolve as today | SVF/bitmap | CLUT8 / rgb565 (DOS VBE) | T1 DOS gate; host tests with the run-time "no FreeType" override |
+| DOS and ports without FreeType | **no**: TTF faces skipped, TTF-only maps passed over, mixed maps resolve as today | SVF/bitmap | CLUT8 / rgb565 (DOS VBE; AGI RGB is opt-in on DOS, `docs/korean/agi-rgb.md`) | T1 DOS gate (O-11: DJGPP build + one DOS smoke run); host tests with the run-time "no FreeType" override |
 
 ## 5. File-by-file change list
 
@@ -556,8 +610,8 @@ Modified files:
 | File | Change |
 |---|---|
 | `graphics/module.mk` | new objects, listed literally (`create_project` reads `MODULE_OBJS` literally, `graphics/module.mk:101`); the FreeType `.cpp` bodies are guarded inside the files |
-| `graphics/hires_text/font_set.{h,cpp}` | cache holds SVF faces + `TtfFace` + `TtfSizedFace` (keys of 3.3/3.4), `isCoverage(ref)`, global raster budget; `build()` groups SVF runs, applies the size rule (3.4 item 3), skips TTF per `ttfDraws`; `_chains` -> `HiResSourceChain*`; `hasCoverage()`; `[preload]` for SVF only |
-| `graphics/hires_text/placement.{h,cpp}` | TTF box helper; the step-down fit guard |
+| `graphics/hires_text/font_set.{h,cpp}` | cache holds SVF faces + `TtfFace` + `TtfSizedFace` (keys of 3.3/3.4), `isCoverage(ref)`, `probeBpp` TTF rule (`font_set.cpp:80-89`, 3.5), global raster budget; `build()` groups SVF runs, applies the size rule (3.4 item 3), skips TTF per `ttfDraws`; `_chains` -> `HiResSourceChain*`; `hasCoverage()`; `[preload]` for SVF only |
+| `graphics/hires_text/placement.{h,cpp}` | TTF box helper; the step-down fit guard using `needsFit(..., align)` (`placement.cpp:63-72`) |
 | `graphics/hires_text/font_map.{h,cpp}` | `[ttf]` section parsed after `[fonts]`, `HiResTtfOptions`, `HiResFaceRef::variant` in `key()`, messages |
 | `graphics/hires_text/id_plan.cpp` | nothing beyond `key()` (it already compares `key()`, `:60-66`, `:126-137`); tests added for two options of one file |
 | `graphics/hires_text/map_pick.{h,cpp}` | `HiResPickContext`, per-candidate target/blend, reload with target sections, usable predicate, `out.target`/`out.blend`, notes |
@@ -565,18 +619,33 @@ Modified files:
 | `graphics/hires_text/hires_defaults.cpp` | new key accepted |
 | `graphics/hires_text/hires_files.{h,cpp}` | lazy `fonts.dat`/`fonts-cjk.dat` member lookup (font extensions only), `archive:` paths, archive cleanup |
 | `graphics/hires_text/text_plane.h`, `text_compose.cpp` | `fineCoverage` flag and the direct path (only if T0 shows the need, 3.9) |
-| `engines/sci/graphics/hirestext.{h,cpp}` | 3.8 (pick context, `_pick.target`, re-pick on screen change, `hasCoverage`) |
+| `engines/sci/graphics/hirestext.{h,cpp}` | 3.8 (pick context, `_pick.target`/`_pick.blend`, re-pick on screen change, `hasCoverage`) |
 | `engines/scumm/hires_text.{h,cpp}`, `hires_hooks.cpp` | 3.8 (`_blend`, pick context, re-pick) |
-| `engines/agi/hirestext.cpp` | 3.8 |
-| `test/graphics/hires_text_font_set.h` | `:291-292`, `:320` -> `getSvfRun(i)->getScaleNum/Den` (accessor lines only) |
-| `test/graphics/hires_text_shipped_maps.h` | `:121-126` -> `getFaceStatus(0)` |
-| `test/engines/sci/hirestext.h` | `:90-96` `chainBpps()` -> `getFaceBpp()` |
+| `engines/agi/hirestext.{h,cpp}` | 3.8 (pick context with the fixed CLUT8 target, `params.ttfDraws` in `buildSet`, `hasCoverage`); no TTF-specific code |
+| `test/graphics/hires_text_font_set.h` | `:292`, `:320` -> `getSvfRun(i)->getScaleNum/Den` (accessor lines only) |
+| `test/graphics/hires_text_shipped_maps.h` | `:124-126` -> `getFaceCount()`/`getFaceStatus(0)` |
+| `test/engines/sci/hirestext.h` | `:113-119` `chainBpps()` -> `getFaceBpp()` |
+| `test/engines/agi/hirestext.h` | `:340-345` `chainBpps()` -> `getFaceBpp()` |
 | `test/graphics/hires_text_hires_options.h` | `:137-144` `hiResFontOrder(ttf)` asserted for both values of the run-time override |
 | `test/graphics/hires_text_map_pick.h` | per-candidate target cases (B2) |
 | `docs/korean/hires-map-v3.md`, `docs/korean/DESIGN.md` 5.2, `docs/korean/plans/P10-notes.md` | docs, results |
 
-Not changed: `graphics/fonts/ttf.*`, `graphics/svf/*`, `backends/platform/dos/*`, `dists/engine-data/hires_text/defaults.ini`, every
-pack map, the harness builders. The harness `mapcheck` is rebuilt against the new parser.
+Not changed: `graphics/fonts/ttf.*`, `graphics/svf/*`, `backends/platform/dos/*`, `engines/agi/rgb_screen.*` (3.9),
+`dists/engine-data/hires_text/defaults.ini`, every pack map, the harness builders. The harness `mapcheck` is rebuilt against the new
+parser. `test/module.mk` needs no change: the new suites are named `hires_text_*.h` and match its glob (`test/module.mk:19`); the
+generated fixture is named `hires_ttf_fixture.h` on purpose so that the glob does not take it as a suite.
+
+**`docs/korean/PATCHES.md`.** Its rule (`PATCHES.md:3`): "New files never conflict and are not listed"; a row names the topic, the
+**upstream** file, the change and why. The SCI, SCUMM and AGI hi-res files (`engines/sci/graphics/hirestext.*`,
+`engines/scumm/hires_text.*`, `hires_hooks.cpp`, `engines/agi/hirestext.*`) and all of `graphics/hires_text/` are Korean-topic files,
+not upstream files, so they get no row. P10 adds **one** row, in the style of the P8/P9 rows (`PATCHES.md:108`, `:112`):
+
+| Topic | Upstream file | Change | Why |
+|---|---|---|---|
+| `ko/01-core` | `graphics/module.mk` | (P10) `hires_text/source_chain.o`, `face_kind.o`, `ttf_ascent.o`, `ttfface.o`, `ttf_glyph_source.o` | TrueType/OpenType faces for the hi-res text (`docs/korean/plans/P10-truetype-opentype.md`) |
+
+If T0 finds that a port needs a build change for FreeType (none is expected: `USE_FREETYPE2` exists, `configure:187`), that upstream
+file gets its own row then.
 
 ## 6. Phases, sizes, review gates
 
@@ -590,17 +659,18 @@ Every phase ends with:
 
 | Phase | Content | Days | Gate |
 |---|---|---|---|
-| T0 | Spike, no engine commit. Checks: FreeType per build; whether OpenGL offers rgb888 to SCI; Pillow 10.2.0 load flags, `PIXEL` rounding, raqm effect on the probe box, strikes; system vs Pillow FreeType build options (`ftoption.h`); a measured version pair for the golden tolerance; cold-glyph time; `Blend16` vs direct blend on 8-bit rows | 1 | facts in P10-notes; tolerance numbers fixed; owner answers O-1..O-13 |
-| T1 | Seam (`HiResSourceChain`, `SvfRunSource`, accessors), `HiResFontSet` and engines moved, `hasCoverage`; no TTF | 2.5-3.5 | test sources change **only at the listed accessor lines**; goldens and expected strings unchanged; P8 golden dump and native frame diffs (KQ1, LB1, MI1 at clut8 and rgb565) byte-identical; **DJGPP build compiles and links**, one QEMU smoke run of a Korean pack, text-draw timing before/after on DOS within noise |
+| T0 | Spike, no engine commit. Checks: FreeType per build (Linux, Windows; macOS/Android/iOS where cheap); whether OpenGL offers rgb888 to SCI; Pillow 10.2.0 load flags, `PIXEL` rounding, raqm effect on the probe box, strikes; system vs Pillow FreeType build options (`ftoption.h`); a measured version pair for the golden tolerance; cold-glyph time at P and 2P (O-12); `Blend16` vs direct blend on 8-bit rows; test count before T1 | 1 | facts in P10-notes; tolerance numbers fixed (the owner decisions O-1..O-13 are already in, section 12) |
+| T1 | Seam (`HiResSourceChain`, `SvfRunSource`, accessors), `HiResFontSet` and the SCI, SCUMM and AGI engines moved, `hasCoverage`; no TTF | 3-4 | test sources change **only at the listed accessor lines** (four files, section 5); goldens and expected strings unchanged; P8 golden dump and native frame diffs (KQ1, LB1, MI1 at clut8 and rgb565; LSL1 AGI at clut8 and rgb565) byte-identical; **DJGPP build compiles and links**, one QEMU smoke run of a Korean pack (O-11), text-draw timing before/after on DOS within noise |
 | T2 | `face_kind`, `ttf_ascent`, `TtfFace`/`TtfSizedFace`/`TtfGlyphSource`, error paths, shared cache, test font + fixture, unit tests | 3-4 | units green; ASan clean; no-FreeType build skips |
-| T3a | Map: `[ttf]` keys and rules, `variant` keying, size rule (3.4 item 3) with the worked-case table as tests, mixed chains | 2 | parser tests (each message exact); every worked case A-K a test; mapcheck over the 9 shipped HIRESTTF.MAP files with no warning |
-| T3b | Pick: context, per-candidate target, reload with target sections, usable predicate, `ttfDraws`, `isCoverage`, re-pick on screen change, archive lookup, hinting setting + log | 2-2.5 | pick tests: TTF-only map passed over on CLUT8 / `blend=off` / Towns layer / no FreeType; mixed map on no-FreeType resolves to CLUT8; `[font:clut8]` alternative accepted; map `[render] target=clut8` passed over; unoffered rgb -> clut8 passed over; RGB -> CLUT8 screen change re-picks |
+| T3a | Map: `[ttf]` keys and rules, `variant` keying, size rule (3.4 item 3) with the worked-case table as tests, the fit guard with both `align` rules, mixed chains | 2 | parser tests (each message exact); every worked case A-L a test; mapcheck over the 2 shipped HIRESTTF.MAP files (LB1, Camelot) and every other shipped map with no new warning |
+| T3b | Pick: context, per-candidate target/blend from the untargeted map, reload with target sections, usable predicate, AGI's fixed CLUT8 target, `ttfDraws`, `isCoverage`/`probeBpp`, re-pick on screen change, archive lookup, hinting setting + log | 2.5-3 | pick tests: TTF-only map passed over on CLUT8 / `blend=off` / Towns layer / no FreeType; mixed map on no-FreeType resolves to CLUT8; `[font:clut8]` alternative accepted; map `[render] target=clut8` passed over; `[render:rgb] blend=off` not consulted; unoffered rgb -> clut8 passed over; RGB -> CLUT8 screen change re-picks; AGI never picks a map whose CLUT8 chain is TTF-only; every shipped pack's pick and target unchanged |
 | T4 | Golden comparisons (8.2), compose speed fix if T0 asked for it, native runs, screenshots, RSS, timing | 2-3 | owner views screenshots beside the SVF AA runs; golden ran (not skipped); measurements in P10-notes |
-| T5 | Windows build + run; macOS build if possible; docs | 1.5-2 | docs review |
-| T6 (optional, O-6) | `sys:` system fonts | 1.5-2 | owner decision first |
-| T7 (optional, O-10) | variable fonts: `instance`, axes, `HRTESTVF` tests | 1.5-2 | owner decision first |
+| T5 | Windows build + run (required, O-11); macOS build if a host exists; docs | 1.5-2 | Windows run passed; docs review |
+| T6 (not scheduled, O-6) | `sys:` system fonts | 1.5-2 | only if the owner asks later |
+| T7 (optional, O-10) | variable fonts: `instance`, axes, `HRTESTVF` tests | 1.5-2 | starts when the owner calls it; same gates |
 
-Total without T6/T7: **13-18 days**.
+Total T0-T5: **15-19 days** (rev 2 stated 13-18, though its rows summed to 14-18). The extra day is the AGI side of T1 (its RGB
+path and its tests arrived after rev 2) and the AGI and `probeBpp` cases of T3b. With T7: 16.5-21 days.
 
 ## 7. Ordered task list (for sonnet implementers)
 
@@ -615,9 +685,11 @@ host builds (with and without FreeType).
 2. `SvfRunSource` + `HiResSourceChain` (`source_chain.cpp`). Test: a one-run chain equals the bare `SvfChain` (width, ascent, descent,
    drawn coverage, missing advance) for the `svf_aa.h` ChainPJ/ChainLPJ strings and the golden line of
    `test_perCodePointIsTheGoldenLine` (`hires_text_font_set.h:94-99`, non-zero missing advance).
-3. `HiResFontSet` on `HiResSourceChain` + accessors; change the three test files at the listed lines only; all suites unchanged.
-4. `hasCoverage()`, `HiResFaceCache::isCoverage(ref)`; move SCI/SCUMM/AGI off `getFace()->getBpp()`. Native frame diff; DJGPP build +
-   QEMU smoke + timing.
+3. `HiResFontSet` on `HiResSourceChain` + accessors; change the four test files at the listed lines only (section 5:
+   `hires_text_font_set.h`, `hires_text_shipped_maps.h`, `test/engines/sci/hirestext.h`, `test/engines/agi/hirestext.h`); all
+   suites unchanged, including the AGI `rgb_screen.h` suite.
+4. `hasCoverage()`, `HiResFaceCache::isCoverage(ref)`; move SCI (`:167-171`), SCUMM (`:156-161`) and AGI (`:220-222`) off
+   `getFace()->getBpp()`. Native frame diff (with LSL1 AGI at clut8 and rgb565); DJGPP build + QEMU smoke + timing (O-11).
 
 **T2: TTF faces**
 
@@ -639,16 +711,19 @@ host builds (with and without FreeType).
 
 12. `[ttf]` parse: keys, ranges, clamp warnings, tags, T7 keys reserved, inline faces untouched; `variant` in `key()`; two options
     of one `.ttc` are two faces in cache, `sameChain` and the duplicate warning.
-13. Size rule in `build()`: every worked case A-K of 3.4 as a test (fixture TTF + NG16 SVF fixtures); `scale=1` (`m = 2`);
-    `chainFactor` failure; the fit guard.
+13. Size rule in `build()`: every worked case A-L of 3.4 as a test (fixture TTF + NG16 SVF fixtures); `scale=1` (`m = 2`,
+    rasterised at 2P, O-12); `chainFactor` failure; the fit guard under `align=cell` and `align=game`.
 
 **T3b: pick and build rules**
 
-14. `hiResTtfBuilt()` with its run-time override, `hiResTtfDraws()`, `hiResFontKindBuilt(ttf)`; `hires_text_hires_options.h` order
-    tests for both override values.
-15. `pickHiResMap` context: per-candidate target/blend, reload with target sections, usable predicate, notes; the T3b gate cases.
-16. Engines: `_pick.target/_pick.blend`, SCUMM `_blend`, `ttfDraws` into build params, re-pick on `setScreenFormat`; engine suite
-    cases for the re-pick.
+14. `hiResTtfBuilt()` with its run-time override, `hiResTtfDraws()` (including `blend=off` on RGB, O-13), `hiResFontKindBuilt(ttf)`;
+    `hires_text_hires_options.h` order tests for both override values; `probeBpp`/`isCoverage` TTF rule (8 when built and located,
+    else 0) in both override states.
+15. `pickHiResMap` context: per-candidate target/blend from the untargeted map, reload with target sections, usable predicate, a
+    query that already carries a target (AGI), notes; the T3b gate cases; every shipped pack's pick and target unchanged.
+16. Engines: SCI/SCUMM `_pick.target/_pick.blend`, SCUMM `_blend`, re-pick on `setScreenFormat`; AGI `params.ttfDraws` in
+    `buildSet` from `_target`/`_blend`; engine suite cases for the re-pick (SCI, SCUMM) and for an AGI map whose CLUT8 chain is
+    TTF-only (not picked).
 17. Archive lookup in `hires_files` (font extensions only, lazy, independent archives, cleanup, `isSafeDataPath`) with a tiny zip
     fixture; `fonts-cjk.dat` without `fonts.dat`.
 18. `hires_text_ttf_hinting` + defaults key + log line; per-sized-face debug line.
@@ -660,7 +735,14 @@ host builds (with and without FreeType).
 
 **T5: ports and docs**
 
-21. Windows build + run; macOS build if possible; `hires-map-v3.md` and DESIGN 5.2.
+21. Windows build + run (required, O-11); macOS build if a host exists; `hires-map-v3.md` (finding 4 at `:155` rewritten, the
+    `[ttf]` section, the `hires_text_ttf_hinting` key, the `hires_text_font` row at `:102`) and DESIGN 5.2; the `PATCHES.md` row of
+    section 5.
+
+**T7 (optional, O-10): variable fonts**
+
+22. `NAME.instance` and the axis keys (3.2, 3.4 item 2) with `HRTESTVF.ttf`: named instance, axis override, the 32767 limit, GX
+    missing -> default instance with one warning, `FT_Done_MM_Var`; `variant` keying of two instances of one file.
 
 ## 8. Testing
 
@@ -696,7 +778,7 @@ a raw pixel count.
 
 ### 8.3 Game runs (native Linux, then Windows)
 
-- LB1, Camelot, QFG2 with `hires_text_font=ttf` at rgb888 (OpenGL if offered), rgb565 and rgb555, side by side with
+- LB1 and Camelot (the two packs with `HIRESTTF.MAP`) with `hires_text_font=ttf` at rgb888 (OpenGL if offered), rgb565 and rgb555, side by side with
   `hires_text_font=svf`. Screenshots go to `~/work/tmp/ko-screenshots/ttf-*.png` and are shared as soon as they exist.
   `hires_text_log=true` in these runs (characters no face has draw nothing).
 - `render_target=clut8` and `hires_text_blend=off` with `hires_text_font=ttf`: the log shows the pass-over note, and HIRESVF draws.
@@ -714,10 +796,10 @@ a raw pixel count.
 | Risk | Effect | Mitigation |
 |---|---|---|
 | T1 changes SVF pixels, advances or speed | regression everywhere, DOS included | one run per pure-SVF chain; byte-identical gate; DJGPP build + QEMU smoke + timing in T1 |
-| The pick change (per-candidate target) changes which map or target a game gets today | different look without a setting | T3b tests: every shipped pack's pick and target on clut8/rgb565/rgb888 unchanged for svf/bitmap maps (only TTF decisions are new); native frame diffs |
+| The pick change (per-candidate target) changes which map or target a game gets today | different look without a setting | the target and blend stay resolved from the untargeted map, as today; T3b tests: every shipped pack's pick and target on clut8/rgb565/rgb888 unchanged for svf/bitmap maps (only TTF decisions are new), AGI's CLUT8-targeted pick unchanged; native frame diffs |
 | FreeType versions differ per platform | TTF pixels differ between builds | version in the log; tolerance goldens; owner judges screenshots; SVF stays the reproducible path |
 | Pillow flags or metrics ≠ assumptions | "equal to SVF" fails | T0 measures before T2; the end-to-end `chooseAscent` table |
-| `size=0` default (16) wrong for some ids | wrong size in `[font]`/`[font.0]` of 7 packs | O-5; `[ttf] NAME.px` lets the owner fix it in the later font round |
+| `size=0` default (16) wrong for some ids | wrong size in `[font]`/`[font.0]` of the 2 TTF packs (LB1, Camelot) | O-5; `[ttf] NAME.px` lets the owner fix it in the later font round |
 | TTF line box ≠ the SVF it replaces | SCI boxes grow (`cell=glyph`) | mkfont's ascent rule; `NAME.ascent`/`NAME.height`; goldens check the box |
 | Unclipped TTF overhang in SCI `cell=glyph` (`sci/hirestext.cpp:252`, clip `nullptr`) | ghost pixels outside the cleared box | T4 check; if seen, pass the line's box as clip for TTF sources only |
 | `Blend16` misses on 8-bit coverage | slow 16-bit compose on desktop SDL surface and mobile | T0 measurement; `fineCoverage` direct path (3.9), DOS untouched |
@@ -728,32 +810,62 @@ a raw pixel count.
 | Embedded bitmaps ignored | pixel fonts blurred | deliberate (AA-only); such fonts are SVF faces |
 | Upstream merge conflicts | low | `graphics/fonts/ttf.*` untouched |
 
-## 10. Notes
+## 10. Interplay with the font-apply result
+
+The harness font-apply round (`~/work/scummvm/harness/dos/release/FONT-APPLY-PLAN.md`, faces in `fontapply/FACES.tsv`) gave each
+pack new SVF faces, baked offline from TrueType where the role is AA. It says the packs have no TrueType path
+(`FONT-APPLY-PLAN.md:315`), and its builders write `HIRESTTF.MAP` only where every face has a TTF in ttf-ko1
+(`FONT-APPLY-PLAN.md:325`; "font-apply D12" in `build_sci_lsl2.py:57`). P10 **changes none of it** and **ships nothing by
+default** (O-8): no pack map, preset or `defaults.ini` row changes, and `auto` keeps SVF -> BIT -> TTF, so every font-apply pack
+draws exactly as it does now.
+
+What P10 makes possible later, map by map (a later font round decides; none of this is P10 work):
+
+| Games (font-apply choice) | Today | What a later `HIRESTTF.MAP` could name | Needs |
+|---|---|---|---|
+| LB1, Camelot (keep) | `HIRESTTF.MAP` ships: `ko`/`batang`/`cjk` (1.5) | as shipped | nothing: live with `hires_text_font=ttf` on FreeType builds; `cjk` found in `fonts-cjk.dat` (O-7). `auto` still takes HIRESVF first |
+| KQ1, LSL1 EGA/VGA, LSL2, PQ2, QFG1, QFG1 EGA, QFG2, SQ4 (t1); KQ4 (dos-lean) | SVF only; the AA roles are Spoqa Han Sans Neo Bold 16 (`SPOQ16AQ`), Pretendard Medium 17/22 (`PRET17AQ`, `PRET22AQ`), MaruBuri SemiBold 20/17 (`MARU20AQ`, `MARU17AQ`) | `[font.N:rgb] face=spoq,...` with the same TTF and the bake's numbers, e.g. `[ttf] spoq.px=16 spoq.height=16 spoq.ascent=14`, `pret.px=17 pret.height=18 pret.ascent=14`, `maru.px=20 maru.height=24 maru.ascent=18` (`FACES.tsv` size, cell and ascent) | the four TTF families in a pack (an extended ttf-ko1 or a new pack: today svf-fonts-open `ttf/` has none of them) and `game_maps.py` `TTF_FACES` (`:194`) entries for them |
+| MI1, MI2, Indy4, DOTT, Loom (S2, jua) | SVF only (`JUAnnAQ`, `JUAnnJA`) | `BMJUA.ttf` with the bake's size, which is the cell + 1 or + 2 px: `[ttf] jua.px=17 jua.height=16 jua.ascent=13` for the 16 px role (`JUA16AQ`) | BM JUA in a pack; the S2 fit (`scumm/hires_text.cpp:151`) and the 3.4 guard apply |
+| LSL1 AGI (iyagi; RGB pair with Spoqa, `agi-rgb.md:15`) | SVF only | nothing: AGI needs no TTF (3.8) | - |
+
+Notes for that later round:
+
+- Some mkfont options have no `[ttf]` counterpart and would make the TTF face differ from the shipped SVF: `--space-advance 7`
+  (`SPOQ16AQ`), `--width` (a fixed cell width) and `--clip-cell` (ink cut to the cell). A TTF face draws the font's own space advance
+  and unclipped ink (3.3). If any of these matters on screen, the later round either keeps the SVF face for that role or asks for a
+  new `[ttf]` key then (not designed in P10).
+- The `*AQ` faces are subsets baked from these TTFs at known sizes; they are the natural yardstick for golden tests of such a map
+  (8.2), in the same way as `NG16P`/`NG16P8` are for NanumGothic now.
+- The fallback jamo faces (`SPOQB16J`, `PRETM17J`, `MARUS20J`, `JUAnnJA`) are SVF composition sets. A TTF face covers all 11,172
+  syllables itself, so a TTF chain would not need them; a mixed chain (`face=spoq,spoqb16j,fb`) still works (3.1).
+- CLUT8 keeps the native 1 bpp faces through `[font.N:clut8]` sections in every case; a TTF face never reaches CLUT8.
+
+## 11. Notes
 
 - Pixel-grid TTFs (neodgm, Galmuri) are native sources only where a bitmap original exists. Maps should use their SVF faces.
-- The old `jamo` TTF source's `gamma=` curve and line-fit search are not carried over unless O-3 asks for them.
+- The old `jamo` TTF source's `gamma=` curve and line-fit search are not carried over (O-3: no gamma in P10).
 
-## 11. Open decisions for the owner
+## 12. Decided (owner, 2026-12-15)
 
-Both review lanes agreed with the proposals; the column gives the agreed proposal.
+The owner accepted every proposal of revision 2 as written. The body above already follows them.
 
-| # | Question | Proposal |
-|---|---|---|
-| O-1 | FreeType library and minimum version | one private `FT_Library` per face cache with pinned properties (interpreter 40, CFF no stem darkening); minimum 2.9.0; variable-font code under a version + GX-support check |
-| O-2 | Default hinting | `normal` (the only mode the SVF comparison can validate); revisit `light` for serif faces after the T4 screenshots |
-| O-3 | Gamma on TTF coverage | none in P10 (it would break SVF equivalence); revisit only with screenshots |
-| O-4 | Bundled rasteriser for builds without FreeType | no |
-| O-5 | `size=0` with a TTF face | `NAME.px`, else the tallest SVF cell of the chain, else 16 (algorithm 3.4 item 3) |
-| O-6 | System fonts (`sys:`) | not in v1 (T6 later if wanted) |
-| O-7 | `fonts.dat`/`fonts-cjk.dat` members through `data:` | yes, lazy, font extensions only; accept the `auto` side effect (a pack without SVF/bitmap maps draws HIRESTTF in Noto Sans KR instead of the engine map) |
-| O-8 | When to make TTF a default somewhere (`[windows]`/`[macos]` rows) | not in P10; part of the owner's all-at-once font change |
-| O-9 | Desktop DPI: 2x plane or 3x/4x later | keep 2x |
-| O-10 | Collections and variable fonts | `.ttc` index now (with the keying fix of 3.4 item 6); variable-font axes and instances deferred to optional T7 |
-| O-11 | Platforms required before merge | Linux + Windows; DJGPP build + one DOS smoke run in T1; macOS/Android/iOS build only if a host exists, listed untested |
-| O-12 (new) | SCI `scale=1` with a TTF: rasterise at 2P (sharp, larger) or draw the P raster pixel-doubled (the chunky look `scale=1` means for SVF, `sci/hirestext.cpp:91-95`) | rasterise at 2P |
-| O-13 (new) | `blend=off` on an RGB target: does it skip TTF faces like CLUT8 (thresholded AA would be a 1 bpp TTF)? | yes |
+| # | Question | Decision | Where it applies |
+|---|---|---|---|
+| O-1 | FreeType library and minimum version | one private `FT_Library` per face cache with pinned properties (interpreter 40, CFF no stem darkening); minimum 2.9.0; variable-font code under a version + GX-support check | 3.2 |
+| O-2 | Default hinting | `normal` (the only mode the SVF comparison can validate); revisit `light` for serif faces after the T4 screenshots | 3.3, 3.7 |
+| O-3 | Gamma on TTF coverage | none in P10 (it would break SVF equivalence); revisit only with screenshots | 3.3, 11 |
+| O-4 | Bundled rasteriser for builds without FreeType | no | 2 |
+| O-5 | `size=0` with a TTF face | `NAME.px`, else the tallest SVF cell of the chain, else 16 | 3.4 item 3 |
+| O-6 | System fonts (`sys:`) | not in P10; T6 not scheduled | 3.6, 6 |
+| O-7 | `fonts.dat`/`fonts-cjk.dat` members through `data:` | yes, lazy, font extensions only, **including** the `auto` side effect (a pack without usable SVF/bitmap maps draws HIRESTTF in Noto Sans KR instead of the engine map) | 3.6 |
+| O-8 | When to make TTF a default somewhere (`[windows]`/`[macos]` rows) | not in P10; part of the owner's all-at-once font change | 3.7, 10 |
+| O-9 | Desktop DPI: 2x plane or 3x/4x later | keep 2x | 2 |
+| O-10 | Collections and variable fonts | `.ttc` index now (with the keying of 3.4 item 6); variable-font instances and axes in the optional T7 | 3.2, 3.4, 6, 7 |
+| O-11 | Platforms required before merge | Linux + Windows required; DJGPP build + one DOS smoke run in T1; macOS/Android/iOS build only if a host exists, listed untested | 4, 6 |
+| O-12 | SCI `scale=1` with a TTF | rasterise at 2P (sharp, larger), not the P raster pixel-doubled | 3.4 case C |
+| O-13 | `blend=off` on an RGB target | skips TTF faces, like CLUT8 (thresholded AA would be a 1 bpp TTF) | 3.5 |
 
-## 12. Changes from revision 1
+## 13. Changes from revision 1
 
 The changes are: the rename to `HiResSourceChain`; the per-candidate target in the pick and the re-pick on screen change; the
 `isCoverage` rule; the size algorithm and its worked cases; tests compiled in every build with run-time skip; face `variant` keying;
@@ -763,10 +875,42 @@ lifetime rules; the `[ttf]` key rules (`px`/`height`, tags, precedence); the arc
 compose-speed check; citation fixes; test font coverage; new risks; O-10 narrowed; O-12/O-13 added; estimate 13-18 days with T3
 split.
 
-## 13. Review log
+## 14. Changes in revision 3
+
+- **Decisions.** Section 11 "Open decisions" became section 12 "Decided (owner, 2026-12-15)"; the body no longer says proposal or
+  open: T0 no longer waits for owner answers, T6 is not scheduled, T7 is optional, Linux and Windows are required, the DOS gate is a
+  DJGPP build plus one smoke run, O-12/O-13 are cited where they apply.
+- **Rebased onto `c95649b761c`** and every citation of sections 1, 3 and 5 re-checked: `font_set.cpp` lines moved by +11 after the new
+  `probeBpp` (`:80-89`) and `font_set.h` by +5 (`:82-86`); `placement.cpp:63-72` `needsFit` now takes `align`; AGI `hirestext.cpp` was
+  rewritten (pick `:83-86`, untargeted target/blend `:105-110`, `anyCoverageFace` with `probeBpp` `:156-164`, `buildSet` `:199-207`,
+  aa loop `:220-222`, `setScreenFormat` `:232-252`, `has` at `:276`, `:297`); test reach-ins moved (`test/engines/sci/hirestext.h:113-119`)
+  or are new (`test/engines/agi/hirestext.h:340-345`). SCI, SCUMM, `map_pick`, `hires_options`, `hires_files`, `font_map`,
+  `id_plan`, `text_compose`, `graphics/fonts`, `defaults.ini`, `configure` and `build-dos.sh` did not change, so their citations
+  stand.
+- **Target and blend rule (3.5).** The per-candidate pick now states today's rule explicitly: target and blend from the map without
+  target sections (SCI, SCUMM, AGI), then reload with the target's sections; `resolveRenderTarget`'s auto rule already turns
+  `blend=off` into CLUT8. AGI keeps its CLUT8-targeted pick, so the pick context accepts a query with a fixed target; AGI's
+  `textLayer` is false (rev 2 said true), its 1 bpp case being its CLUT8 target.
+- **`probeBpp`.** One TTF rule for `isCoverage` and `probeBpp` (8 when built and located, else 0), which gives AGI's target rule TTF
+  awareness with no engine change.
+- **Fit guard** uses the `needsFit` `align` rule (ascent for `align=cell`, whole line for `game`/`font`); new worked case L.
+- **AGI and TTF (3.8):** AGI needs no TTF; the generic rule lets a TTF face work in an AGI RGB chain without AGI-specific code;
+  `RgbBackBuffer`'s `Blend16` (`rgb_screen.cpp:48-49`) noted in 3.9 and left alone.
+- **Shipped maps (1.5):** only LB1 and Camelot still ship `HIRESTTF.MAP` (harness `2c8ba56`); rev 2's nine became two (font-apply
+  D12). Test runs, the mapcheck gate and the risk table follow.
+- **New section 10** "Interplay with the font-apply result".
+- **Section 5:** the AGI engine and test files; `test/module.mk` unchanged (glob); the `PATCHES.md` rule and the one new row
+  (`graphics/module.mk`); `rgb_screen.*` listed as not changed; `defaults.ini` (including its key comment) not edited.
+- **Estimate:** 15-19 days for T0-T5 (T1 3-4, T3b 2.5-3); T7 task 22 added.
+
+Citations that could not be verified from this host: FreeType presence and version in the Windows, Android and iOS dependency sets
+(left to T0, as in rev 2); Pillow 10.2.0's `_imagingft.c` load flags and `PIXEL` rounding (T0); whether `gfx_mode=opengl` offers a
+32-bit format (T0).
+
+## 15. Review log
 
 Lanes: **F** = Claude Fable (`~/work/tmp/p10-review/claude-fable.md`), **A** = agy (`out-r1.md`, "Ranked Findings"). Every
-finding was checked against the code at `b6f61152d46` before deciding. Codex: unavailable (401).
+finding was checked against the code at `b6f61152d46` before deciding (the line numbers in this table are at that commit; section 14 lists what moved). Codex: unavailable (401).
 
 | Finding | Lane | Checked against | Decision |
 |---|---|---|---|
@@ -800,5 +944,5 @@ finding was checked against the code at `b6f61152d46` before deciding. Codex: un
 | F citations (`map_pick.cpp:31-36`; `TTFLibrary::loadFont` takes `face_index`; stem darkening since 2.6.2; "DOS code is not touched") | F | `map_pick.cpp:31-36`, `ttf.cpp:133,292` | accepted, fixed (1.3, 3.2, owner-rules paragraph) |
 | A-17 test font reproducibility and coverage | A, F | `svf_draw.c:198-204` | accepted (section 5, `mk_test_ttf.py` row; mark advance 0 in 3.1) |
 | A-18 extra risks (ghost pixels, `Blend16`, caches, Windows, `create_project`) | A | `sci/hirestext.cpp:252`, `graphics/module.mk:101` | accepted (section 9, section 5) |
-| O-1..O-11 recommendations | F, A | - | adopted as the proposals in section 11; O-10 narrowed to `.ttc` index now, variable fonts in optional T7 |
+| O-1..O-11 recommendations | F, A | - | adopted as the proposals (now decided, section 12); O-10 narrowed to `.ttc` index now, variable fonts in optional T7 |
 | Rejected | - | - | none rejected outright. Partly not adopted: A-2's rename/`filter-out` alternative (the run-time skip covers it); A-7's slowdown figure (kept as "to measure") |
