@@ -25,9 +25,13 @@
 #include "common/ptr.h"
 #include "common/stream.h"
 
+#include "graphics/surface.h"
+
 #include "graphics/hires_text/glyph_source.h"
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/svfface.h"
+#include "graphics/hires_text/text_compose.h"
+#include "graphics/hires_text/text_plane.h"
 #include "graphics/hires_text/ttf_glyph_source.h"
 #include "graphics/hires_text/ttfface.h"
 
@@ -202,5 +206,111 @@ public:
 
 	void test_ttfCoverageThroughQuantize2EqualsNg16p() {
 		run("ttfCoverageThroughQuantize2EqualsNg16p", kSvfAaNG16P, sizeof(kSvfAaNG16P), true);
+	}
+
+	// Plan 8.2, the one-line composite: the ChainPJ glyphs ("가한글 똑쏙뷁 Ab9,.!") drawn as the 2 bpp NG16P face and as the
+	// TrueType source, each composed over a background at rgb565, rgb555 and rgb888 (composeRows, the text colour from a
+	// palette), and the differing pixels classified by the kind of difference of the glyph's ink (not a raw count):
+	// levels (the same ink pixels, other intensities: the 8-bit AA against the 2 bpp one), shift (same shape, moved), width
+	// (other ink width or height), stray (one to three pixels of ink on one side only), topology (the rest).
+	void test_lineCompositeClassified() {
+		Graphics::TtfLibrary lib;
+		Graphics::TtfFace *face = open(lib, "NanumGothic-Bold.ttf", "lineCompositeClassified");
+		if (!face)
+			return;
+		Graphics::TtfSizedFace *sz = lib.sizedFace(face, 16, Graphics::kHiResHintNormal, 16, 14);
+		TS_ASSERT(sz != nullptr);
+		if (!sz)
+			return;
+		Common::ScopedPtr<Graphics::SvfRunSource> svf(svfSource(kSvfAaNG16P, sizeof(kSvfAaNG16P)));
+		Graphics::TtfGlyphSource ttf(sz);
+		const uint32 text[] = { 0xAC00, 0xD55C, 0xAE00, 0xB620, 0xC3CD, 0xBDC1, 'A', 'b', '9', ',', '.', '!' };
+		const Graphics::PixelFormat formats[3] = { Graphics::PixelFormat(2, 5, 6, 5, 0, 11, 5, 0, 0), Graphics::PixelFormat(2, 5, 5, 5, 0, 10, 5, 0, 0),
+		                                           Graphics::PixelFormat(4, 8, 8, 8, 0, 16, 8, 0, 0) };
+		const char *const fmtName[3] = { "rgb565", "rgb555", "rgb888" };
+		const byte pal[6] = { 0, 0, 0, 240, 224, 64 };	// index 1 = the text colour
+		uint pixels[3][5] = {};	// per format: differing screen pixels by class (levels, shift, width, stray, topology)
+		uint glyphs[5] = {};
+		for (uint t = 0; t < ARRAYSIZE(text); ++t) {
+			if (!svf->has(text[t]) || !ttf.has(text[t]))
+				continue;
+			Image a, b;
+			svf->drawCoverage(text[t], kPenX, kBase, kBuf, kBuf, Image::plot, &a, nullptr);
+			ttf.drawCoverage(text[t], kPenX, kBase, kBuf, kBuf, Image::plot, &b, nullptr);
+			// The ink of the TrueType side is what the 2 bpp face would keep (mkfont's quantize2): faint pixels below that level are
+			// not a difference of kind, only of intensity.
+			Image q = b;
+			for (int i = 0; i < kBuf * kBuf; ++i)
+				q.v[i] = (byte)(((b.v[i] * 3 + 127) / 255) ? 1 : 0);
+			a.box();
+			b.box();
+			q.box();
+			uint onlyA = 0, onlyB = 0;
+			for (int i = 0; i < kBuf * kBuf; ++i) {
+				onlyA += a.v[i] && !q.v[i];
+				onlyB += !a.v[i] && q.v[i];
+			}
+			bool sameShape = !a.empty() && !q.empty() && a.x1 - a.x0 == q.x1 - q.x0 && a.y1 - a.y0 == q.y1 - q.y0;
+			for (int y = 0; sameShape && y < a.y1 - a.y0; ++y)
+				for (int x = 0; sameShape && x < a.x1 - a.x0; ++x)
+					sameShape = (a.v[(a.y0 + y) * kBuf + a.x0 + x] != 0) == (q.v[(q.y0 + y) * kBuf + q.x0 + x] != 0);
+			int cls;
+			if (!onlyA && !onlyB)
+				cls = 0;	// levels
+			else if (sameShape)
+				cls = 1;	// shift
+			else if (a.empty() || q.empty() || a.x1 - a.x0 != q.x1 - q.x0 || a.y1 - a.y0 != q.y1 - q.y0)
+				cls = 2;	// width
+			else if (onlyA + onlyB <= 3)
+				cls = 3;	// stray
+			else
+				cls = 4;	// topology
+			++glyphs[cls];
+			for (int f = 0; f < 3; ++f) {
+				Graphics::TextPlane pa, pb;
+				pa.create(kBuf, kBuf, 1);
+				pb.create(kBuf, kBuf, 1);
+				for (int y = 0; y < kBuf; ++y)
+					for (int x = 0; x < kBuf; ++x) {
+						pa.plot(x, y, a.v[y * kBuf + x], 1);
+						pb.plot(x, y, b.v[y * kBuf + x], 1);
+					}
+				Graphics::Surface sa, sb;
+				sa.create(kBuf, kBuf, formats[f]);
+				sb.create(kBuf, kBuf, formats[f]);
+				sa.fillRect(Common::Rect(kBuf, kBuf), formats[f].RGBToColor(pal[0], pal[1], pal[2]));
+				sb.fillRect(Common::Rect(kBuf, kBuf), formats[f].RGBToColor(pal[0], pal[1], pal[2]));
+				Graphics::TextCompose::composeRows(pa, Common::Rect(kBuf, kBuf), (byte *)sa.getPixels(), sa.pitch, 0, 0, formats[f], pal, Graphics::TextCompose::kBlend);
+				Graphics::TextCompose::composeRows(pb, Common::Rect(kBuf, kBuf), (byte *)sb.getPixels(), sb.pitch, 0, 0, formats[f], pal, Graphics::TextCompose::kBlend);
+				uint covDiff = 0, screenDiff = 0;
+				for (int y = 0; y < kBuf; ++y)
+					for (int x = 0; x < kBuf; ++x) {
+						covDiff += a.v[y * kBuf + x] != b.v[y * kBuf + x];
+						const bool d = f == 2 ? *(const uint32 *)sa.getBasePtr(x, y) != *(const uint32 *)sb.getBasePtr(x, y)
+						                      : *(const uint16 *)sa.getBasePtr(x, y) != *(const uint16 *)sb.getBasePtr(x, y);
+						screenDiff += d;
+					}
+				// The text colour has a different value from the background in every format, so a screen pixel differs only where
+				// the coverage does; formats that keep fewer bits can merge two coverages into one colour, never the reverse.
+				TSM_ASSERT_LESS_THAN_EQUALS(Common::String::format("U+%04X %s", text[t], fmtName[f]).c_str(), screenDiff, covDiff);
+				pixels[f][cls] += screenDiff;
+				sa.free();
+				sb.free();
+			}
+		}
+		if (lib.getVersion().hasPrefix("2.13.")) {
+			TS_ASSERT_EQUALS(glyphs[0], 9u);	// the 9 glyphs both faces have differ in intensity only
+			TS_ASSERT_EQUALS(glyphs[1] + glyphs[2] + glyphs[3] + glyphs[4], 0u);
+		}
+		const char *const clsName[5] = { "levels", "shift", "width", "stray", "topology" };
+		Common::String rep;
+		for (int c = 0; c < 5; ++c)
+			rep += Common::String::format(" %s: %u glyphs", clsName[c], glyphs[c]);
+		for (int f = 0; f < 3; ++f) {
+			rep += Common::String::format("; %s differing pixels", fmtName[f]);
+			for (int c = 0; c < 5; ++c)
+				rep += Common::String::format(" %s %u", clsName[c], pixels[f][c]);
+		}
+		TS_WARN(("GOLDEN-INFO lineComposite (FreeType " + lib.getVersion() + "): glyphs by kind:" + rep).c_str());
 	}
 };
