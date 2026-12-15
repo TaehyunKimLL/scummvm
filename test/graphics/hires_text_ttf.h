@@ -657,6 +657,148 @@ public:
 		delete lib;
 	}
 
+
+	// --- review round (T2 review, Opus and opencode): the rules the first suite could not tell apart ---
+
+	// Pillow's metrics at sizes where the line is not a whole number of pixels (1400 * 13 / 1600 = 11.375): choose_ascent() of
+	// mkfont 0a7f037 on HRTEST.ttf/.otf (tools/korean/dump_ttf_ascent.py ascent).
+	void test_chosenAscentAtSizesWithAFractionalLine() {
+		NEEDS_FREETYPE();
+		struct Row { int px, cell, ttf, otf; };
+		const Row rows[] = { { 13, 13, 12, 13 }, { 13, 15, 12, 13 }, { 15, 13, 13, 13 }, { 15, 15, 14, 15 } };
+		Lib t, o;
+		TS_ASSERT(t.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		TS_ASSERT(o.open(kHrTestOTF, sizeof(kHrTestOTF)));
+		for (uint i = 0; i < ARRAYSIZE(rows); ++i) {
+			const Common::String what = Common::String::format("%d px, cell %d", rows[i].px, rows[i].cell);
+			TSM_ASSERT_EQUALS(("ttf " + what).c_str(), t.lib.sizedFace(t.face, rows[i].px, Graphics::kHiResHintNormal, rows[i].cell)->getAscent(), rows[i].ttf);
+			TSM_ASSERT_EQUALS(("otf " + what).c_str(), o.lib.sizedFace(o.face, rows[i].px, Graphics::kHiResHintNormal, rows[i].cell)->getAscent(), rows[i].otf);
+		}
+	}
+
+	// A face with none of the Hangul probes is a Latin face: mkfont --latin, choose_ascent(font, cell, latin=True): when the ink
+	// of AQgjy is taller than the cell the capital top goes to the cell top (and the cell is not cut at the font's descent).
+	void test_aFaceWithoutHangulUsesTheLatinRule() {
+		NEEDS_FREETYPE();
+		struct Row { int px, cell, want; };
+		const Row rows[] = {
+			{ 12, 8, 8 }, { 12, 12, 9 }, { 12, 14, 10 }, { 12, 16, 11 }, { 12, 18, 11 }, { 12, 24, 11 },
+			{ 16, 8, 8 }, { 16, 12, 12 }, { 16, 14, 12 }, { 16, 16, 12 }, { 16, 18, 13 }, { 16, 24, 14 },
+			{ 20, 8, 8 }, { 20, 12, 12 }, { 20, 14, 14 }, { 20, 16, 15 }, { 20, 18, 15 }, { 20, 24, 17 },
+		};
+		Lib l;
+		TS_ASSERT(l.open(kHrLatinTTF, sizeof(kHrLatinTTF)));
+		for (uint i = 0; i < ARRAYSIZE(rows); ++i) {
+			const Common::String what = Common::String::format("%d px, cell %d", rows[i].px, rows[i].cell);
+			TSM_ASSERT_EQUALS(what.c_str(), l.lib.sizedFace(l.face, rows[i].px, Graphics::kHiResHintNormal, rows[i].cell)->getAscent(), rows[i].want);
+		}
+	}
+
+	// HRPART lacks two probe syllables and has a .notdef taller and deeper than every glyph: a probe that drew glyph 0 for them
+	// would count it. Its 'g' is deeper than any syllable, so the CJK probe's ink is not the Hangul box. (mkfont 0a7f037,
+	// choose_ascent(font, cell), non-latin: the font has a Hangul box.)
+	void test_theProbesSkipNotdefAndMeasureTheCjkInk() {
+		NEEDS_FREETYPE();
+		struct Row { int px, cell, want; };
+		const Row rows[] = {
+			{ 16, 12, 12 }, { 16, 14, 14 }, { 16, 16, 15 }, { 16, 20, 14 }, { 16, 24, 14 },
+			{ 20, 12, 12 }, { 20, 14, 14 }, { 20, 16, 16 }, { 20, 20, 19 }, { 20, 24, 19 },
+		};
+		Lib l;
+		TS_ASSERT(l.open(kHrPartTTF, sizeof(kHrPartTTF)));
+		for (uint i = 0; i < ARRAYSIZE(rows); ++i) {
+			const Common::String what = Common::String::format("%d px, cell %d", rows[i].px, rows[i].cell);
+			TSM_ASSERT_EQUALS(what.c_str(), l.lib.sizedFace(l.face, rows[i].px, Graphics::kHiResHintNormal, rows[i].cell)->getAscent(), rows[i].want);
+		}
+	}
+
+	// FT_Activate_Size before every load (3.2): another size of the same face was used last.
+	void test_aSizedFaceDrawsAtItsOwnSizeAfterAnotherWasUsed() {
+		NEEDS_FREETYPE();
+		Lib l;
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		Graphics::TtfSizedFace *a = sized(l, 16), *b = sized(l, 32);	// b is the active size now
+		Plots big, small;
+		TS_ASSERT(b->draw('A', 10, 60, 128, 128, Plots::plot, &big, nullptr));
+		TS_ASSERT(a->draw('A', 10, 30, 64, 64, Plots::plot, &small, nullptr));
+		TS_ASSERT(small.isExactly(11, 18, 17, 30, 255));	// x 100..700 units at 16 px: columns 1-6, 12 rows
+		TS_ASSERT_EQUALS(big.dots.size(), 24u * 12u);
+		// and the other way round, with a glyph not drawn yet
+		Plots again;
+		TS_ASSERT(b->draw('I', 10, 60, 128, 128, Plots::plot, &again, nullptr));
+		Plots smallI;
+		TS_ASSERT(a->draw('I', 10, 30, 64, 64, Plots::plot, &smallI, nullptr));
+		TS_ASSERT(smallI.isExactly(12, 18, 14, 30, 255));
+		TS_ASSERT_EQUALS(again.dots.size(), 4u * 24u);
+	}
+
+	void test_anAdvanceIsAskedAtTheFacesOwnSizeAfterAnotherWasUsed() {
+		NEEDS_FREETYPE();
+		Lib l;
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		Graphics::TtfSizedFace *a = sized(l, 16), *b = sized(l, 32);
+		TS_ASSERT_EQUALS(b->getAdvance('f'), 15);	// 7.5 px at 16: 15 px at 32
+		TS_ASSERT_EQUALS(a->getAdvance('f'), 8);
+		TS_ASSERT_EQUALS(b->getAdvance('h'), 17);
+		TS_ASSERT_EQUALS(a->getAdvance('h'), 8);
+		TS_ASSERT_EQUALS(a->getAdvance('A'), 8);
+		TS_ASSERT_EQUALS(b->getAdvance('A'), 16);
+	}
+
+	// A cache hit makes the glyph the most recently used: the budget then drops the one nobody asked for.
+	void test_aCacheHitIsTheMostRecentlyUsed() {
+		NEEDS_FREETYPE();
+		Lib l(400);
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		Graphics::TtfSizedFace *s = sized(l, 16);
+		Plots p;
+		s->draw('A', 10, 30, 64, 64, Plots::plot, &p, nullptr);	// 120 bytes
+		s->draw('Q', 10, 30, 64, 64, Plots::plot, &p, nullptr);	// 132
+		s->draw('g', 10, 30, 64, 64, Plots::plot, &p, nullptr);	// 103: 355 in all
+		TS_ASSERT_EQUALS(s->getRenderCount(), 3u);
+		s->draw('A', 10, 30, 64, 64, Plots::plot, &p, nullptr);	// a hit: A is the newest, Q the oldest
+		TS_ASSERT_EQUALS(s->getRenderCount(), 3u);
+		s->draw('j', 10, 30, 64, 64, Plots::plot, &p, nullptr);	// 78 more: one glyph has to go
+		TS_ASSERT_EQUALS(s->getRenderCount(), 4u);
+		s->draw('A', 10, 30, 64, 64, Plots::plot, &p, nullptr);
+		TS_ASSERT_EQUALS(s->getRenderCount(), 4u);	// A stayed
+		s->draw('Q', 10, 30, 64, 64, Plots::plot, &p, nullptr);
+		TS_ASSERT_EQUALS(s->getRenderCount(), 5u);	// Q went
+	}
+
+	// `light` is FT_LOAD_TARGET_LIGHT, not the default: 'k' has stem edges off the pixel grid (x 130..370 units, y 0..1250 at 16 px)
+	// that the light hinter moves and normal hinting does not (or not the same way).
+	void test_lightHintingLoadsDifferentlyFromNormal() {
+		NEEDS_FREETYPE();
+		Lib l;
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		Plots n, li;
+		sized(l, 16, Graphics::kHiResHintNormal)->draw('k', 10, 30, 64, 64, Plots::plot, &n, nullptr);
+		sized(l, 16, Graphics::kHiResHintLight)->draw('k', 10, 30, 64, 64, Plots::plot, &li, nullptr);
+		bool same = n.dots.size() == li.dots.size();
+		for (uint i = 0; same && i < n.dots.size(); ++i)
+			same = n.dots[i].x == li.dots[i].x && n.dots[i].y == li.dots[i].y && n.dots[i].c == li.dots[i].c;
+		TS_ASSERT(!same);
+	}
+
+	// A hostile outline (a 320 px square at 16 px) is a failed glyph, not an allocation of its size.
+	void test_aGlyphBitmapBeyondTheCapIsAFailedGlyph() {
+		NEEDS_FREETYPE();
+		Lib l;
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		Graphics::TtfSizedFace *s = sized(l, 16);
+		Plots p;
+		TS_ASSERT(!s->draw('Z', 10, 30, 64, 64, Plots::plot, &p, nullptr));
+		TS_ASSERT(p.dots.empty());
+		TS_ASSERT_EQUALS(s->getFailedCount(), 1u);
+		TS_ASSERT_EQUALS(s->getRenderCount(), 1u);
+		TS_ASSERT_EQUALS(l.lib.getRasterBytes(), 0u);
+		Common::Array<Common::String> w;
+		l.lib.takeWarnings(w);
+		TS_ASSERT_EQUALS(w.size(), 1u);
+		TS_ASSERT(s->draw('I', 10, 30, 64, 64, Plots::plot, &p, nullptr));
+	}
+
 	// --- TtfGlyphSource: the source contract ---
 
 	void test_sourceMetricsAreTheSizedFaces() {

@@ -39,22 +39,40 @@
 // not in the repository: a folder hires-test-fonts/ in the working directory holds NanumGothic-Bold.ttf, GowunBatang-Bold.ttf,
 // NotoSansKR-Bold.otf and BMJUA_ttf.ttf. A test whose font is absent warns and returns (the T4 gate requires that they ran).
 class HiResTextTtfFontsTestSuite : public CxxTest::TestSuite {
-	// The font @p name of hires-test-fonts/ opened into @p lib; nullptr (with a warning) when FreeType or the font is absent.
-	Graphics::TtfFace *open(Graphics::TtfLibrary &lib, const char *name) {
+	Common::Array<Common::String> _said;
+
+	// The font @p name of hires-test-fonts/ opened into @p lib; nullptr when FreeType or the font is absent. A test that does not
+	// run says so with one line "GOLDEN-SKIPPED: <test>: <why>" (TS_WARN), which a gate greps for (docs/korean/plans/P10-notes.md,
+	// "T4 gate"); with a file or folder hires-test-fonts-required in the working directory a missing font or FreeType fails the test instead
+	// (a build has no getenv in its tests).
+	Graphics::TtfFace *open(Graphics::TtfLibrary &lib, const char *name, const char *test) {
+		const bool required = Common::FSNode(Common::Path("hires-test-fonts-required")).exists();
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_WARN("no FreeType: the real-font tests did not run");
+			skipped(test, "no FreeType", required);
 			return nullptr;
 		}
 		const Common::FSNode file = Common::FSNode(Common::Path("hires-test-fonts")).getChild(name);
 		Common::SeekableReadStream *stream = file.isReadable() ? file.createReadStream() : nullptr;
 		if (!stream) {
-			TS_WARN((Common::String("hires-test-fonts/") + name + " is not in the working directory: its test did not run").c_str());
+			skipped(test, (Common::String("hires-test-fonts/") + name + " is not in the working directory").c_str(), required);
 			return nullptr;
 		}
 		Common::String error;
 		Graphics::TtfFace *face = lib.openFace(stream, name, 0, false, error);
 		TSM_ASSERT(error.c_str(), face != nullptr);
 		return face;
+	}
+
+	void skipped(const char *test, const char *why, bool required) {
+		const Common::String line = Common::String::format("GOLDEN-SKIPPED: %s: %s", test, why);
+		for (uint i = 0; i < _said.size(); ++i)
+			if (_said[i] == line)
+				return;	// once per test and reason
+		_said.push_back(line);
+		if (required)
+			TS_FAIL(line.c_str());
+		else
+			TS_WARN(line.c_str());
 	}
 
 public:
@@ -80,7 +98,7 @@ public:
 		};
 		for (uint i = 0; i < ARRAYSIZE(rows); ++i) {
 			Graphics::TtfLibrary lib;
-			Graphics::TtfFace *face = open(lib, rows[i].font);
+			Graphics::TtfFace *face = open(lib, rows[i].font, "chosenAscentIsMkfontsOnRealFonts");
 			if (!face)
 				continue;
 			Graphics::TtfSizedFace *s = lib.sizedFace(face, rows[i].px, Graphics::kHiResHintNormal, rows[i].cell);
@@ -96,7 +114,7 @@ public:
 	// Every code point of NG16P (baked from NanumGothic-Bold at 16 px by mkfont) advances the same in the TrueType source.
 	void test_nanumAdvancesEqualNg16p() {
 		Graphics::TtfLibrary lib;
-		Graphics::TtfFace *face = open(lib, "NanumGothic-Bold.ttf");
+		Graphics::TtfFace *face = open(lib, "NanumGothic-Bold.ttf", "nanumAdvancesEqualNg16p");
 		if (!face)
 			return;
 		Graphics::TtfSizedFace *s = lib.sizedFace(face, 16, Graphics::kHiResHintNormal, 16);
@@ -127,7 +145,7 @@ public:
 	void test_gowunAsciiAdvancesAt17AreMkfonts() {
 		static const int want[] = { 5, 5, 6, 11, 10, 15, 15, 4, 7, 7, 9, 11, 5, 8, 5, 8, 10, 8, 10, 10, 10, 10, 10, 10, 10, 10, 5, 5, 11, 11, 11, 9, 15, 12, 10, 12, 12, 10, 9, 13, 13, 6, 6, 11, 10, 15, 12, 14, 10, 14, 11, 9, 11, 12, 12, 16, 11, 11, 10, 7, 8, 7, 8, 11, 10, 8, 10, 8, 10, 8, 6, 9, 10, 5, 5, 9, 5, 15, 10, 9, 10, 10, 7, 7, 6, 10, 9, 13, 8, 9, 7, 7, 7, 7, 11 };
 		Graphics::TtfLibrary lib;
-		Graphics::TtfFace *face = open(lib, "GowunBatang-Bold.ttf");
+		Graphics::TtfFace *face = open(lib, "GowunBatang-Bold.ttf", "gowunAsciiAdvancesAt17AreMkfonts");
 		if (!face)
 			return;
 		Graphics::TtfSizedFace *s = lib.sizedFace(face, 17, Graphics::kHiResHintNormal, 16);

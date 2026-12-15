@@ -38,7 +38,7 @@ namespace {
 const char kWiringMap[] =
 	"[map]\nversion=3\n"
 	"[fonts]\nttf=data:fx/HRTEST.ttf\nng16p=data:fx/NG16P.SVF\nnoext=data:fx/HRFONT\nfake=data:fx/FAKE.ttf\njunk=data:fx/JUNK.ttf\n"
-	"gone=data:fx/GONE.ttf\n"
+	"gone=data:fx/GONE.ttf\nwoff=data:fx/WOFF.ttf\npfa=data:fx/TYPE1.ttf\n"
 	"[font]\nface=ttf,ng16p\n"
 	"[font.2]\nface=ttf\n"
 	"[font.3]\nface=ttf\nsize=24\n"
@@ -47,7 +47,9 @@ const char kWiringMap[] =
 	"[font.6]\nface=fake\n"
 	"[font.7]\nface=junk,ttf\n"
 	"[font.8]\nface=gone\n"
-	"[font.9]\nface=ng16p\n";
+	"[font.9]\nface=ng16p\n"
+	"[font.10]\nface=woff\n"
+	"[font.11]\nface=pfa,ttf\n";
 
 }
 
@@ -63,6 +65,8 @@ class HiResTextTtfWiringTestSuite : public CxxTest::TestSuite {
 			files.addBytes("data/fx/HRFONT", kHrTestTTF, sizeof(kHrTestTTF));	// a TrueType file with no font extension
 			files.addBytes("data/fx/FAKE.ttf", kSvfAaNG16P, sizeof(kSvfAaNG16P));	// an SVF file named .ttf
 			files.addText("data/fx/JUNK.ttf", "this is not a font at all");
+			files.addText("data/fx/WOFF.ttf", "wOFF\0\1\0\0 a web font, not an sfnt");
+			files.addText("data/fx/TYPE1.ttf", "%!PS-AdobeFont-1.0: Test 1.0\n a Type 1 font, which FreeType would open");
 			Common::MemoryReadStream s((const byte *)kWiringMap, strlen(kWiringMap));
 			TS_ASSERT(Graphics::HiResFontMap::load(s, "WIRING.MAP", Common::Path("game"), Graphics::HiResMapQualifiers(), map));
 			cache = new Graphics::HiResFaceCache(files);
@@ -187,11 +191,31 @@ public:
 		TS_ASSERT(r.build(7, set));	// junk.ttf is refused, ttf draws
 		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
 		TS_ASSERT(r.warned("junk"));
+		TS_ASSERT(r.warned("not an SVF v3 face or a TrueType/OpenType font"));
 		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 1u);
 		TS_ASSERT_EQUALS(set.getAdvance('A'), 8);
 		TS_ASSERT(!r.build(8, gone));
 		TS_ASSERT(r.warned("gone"));
 		TS_ASSERT(r.warned("not found"));
+	}
+
+	// Only 0x00010000, "true", "OTTO" and "ttcf" are TrueType/OpenType (3.2): a WOFF or a Type 1 font named .ttf is refused with the
+	// plan's message, not handed to FreeType (which opens Type 1 and makes a Unicode cmap of its glyph names).
+	void test_aWoffOrType1FileNamedTtfIsRefused() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet woff, pfa;
+		TS_ASSERT(!r.build(10, woff));
+		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
+		TS_ASSERT(r.warned("woff"));
+		TS_ASSERT(r.warned("not an SVF v3 face or a TrueType/OpenType font"));
+		TS_ASSERT_EQUALS(woff.getChain(0)->getSourceCount(), 0u);
+		TS_ASSERT(r.build(11, pfa));	// the Type 1 face is refused, the TrueType face after it draws
+		TS_ASSERT_EQUALS(r.warnings.size(), 2u);
+		TS_ASSERT_EQUALS(pfa.getChain(0)->getSourceCount(), 1u);
 	}
 
 	void test_withoutFreeTypeATtfFaceIsOneNoteAndNoSource() {

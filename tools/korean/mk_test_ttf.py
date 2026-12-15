@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mk_test_ttf.py: the test fonts of the hi-res TrueType/OpenType source (docs/korean/plans/P10-truetype-opentype.md, T2 task 5).
 
-    python3 tools/korean/mk_test_ttf.py --out DIR          # write HRTEST.ttf, HRTEST.otf, HRTEST.ttc
+    python3 tools/korean/mk_test_ttf.py --out DIR          # write HRTEST.ttf/.otf/.ttc, HRLATIN.ttf, HRPART.ttf
     python3 tools/korean/mk_test_ttf.py --header FILE      # write test/graphics/hires_ttf_fixture.h (the bytes of the three files)
     python3 tools/korean/mk_test_ttf.py --check FILE       # regenerate and compare with an existing header (exit 1 when it differs)
 
@@ -36,7 +36,11 @@ Glyphs (name: code point; advance in units; ink as x0 y0 x1 y1 in units, y up fr
   ◌́      U+0301         advance 0     -300 1300 200 1500   (a combining mark)
   U+FFFD                advance 1600  100 0 1500 1400
   —      U+2014         advance 3200  0 500 3200 700    (twice the em: max_advance must not be the cell width)
+  k      U+006B         advance 800   130 0 370 1250   (stem edges off the pixel grid at 16 px: `light` hinting moves them, `normal` does not)
+  Z      U+005A         advance 800   -16000 -16000 16000 16000   (a 320 px square at 16 px: a failed glyph, never drawn)
 HRTEST.ttc holds two faces whose 'A' differs (face 1: x 100..300), so that a face index can be told apart.
+HRLATIN.ttf is HRTEST.ttf without the Hangul glyphs (the Latin ascent rule), and HRPART.ttf lacks 꽃 and 읾 of the Hangul probe, has a
+tall and deep .notdef (a probe must skip it) and a 'g' deeper than any probe syllable (the CJK probe ink differs from the Hangul box).
 """
 import argparse
 import hashlib
@@ -79,7 +83,11 @@ GLYPHS = [
     ("uni0301", 0x0301, 0, [(-300, 1300, 200, 1500)]),
     ("uniFFFD", 0xFFFD, 1600, [(100, 0, 1500, 1400)]),
     ("uni2014", 0x2014, 3200, [(0, 500, 3200, 700)]),
+    ("k", 0x6B, 800, [(130, 0, 370, 1250)]),
+    ("Z", 0x5A, 800, [(-16000, -16000, 16000, 16000)]),
 ]
+
+HANGUL_PROBES = {0xD55C, 0xAE00, 0xBDC1, 0xAF43, 0xD759, 0xC77E, 0xAC00}
 
 
 def rect_contour(pen, r):
@@ -98,6 +106,15 @@ def build(kind, variant=0):
         for g in glyphs:
             if g[0] == "A":
                 g[3] = [(100, 0, 300, 1200)]
+    if variant == 2:   # no Hangul at all
+        glyphs = [g for g in glyphs if g[1] not in HANGUL_PROBES]
+    if variant == 3:   # lacks 꽃 and 읾; a tall, deep .notdef; a deep 'g'
+        glyphs = [g for g in glyphs if g[1] not in (0xAF43, 0xC77E)]
+        for g in glyphs:
+            if g[0] == ".notdef":
+                g[3] = [(100, -400, 700, 1600)]
+            if g[0] == "g":
+                g[3] = [(100, -500, 600, 800)]
     order = [g[0] for g in glyphs]
     cmap = {g[1]: g[0] for g in glyphs if g[1] is not None}
     fb = FontBuilder(UPM, isTTF=(kind == "ttf"))
@@ -127,7 +144,7 @@ def build(kind, variant=0):
         fb.setupCFF("HRTest-Regular", {"FullName": "HR Test"}, charstrings, {})
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=ASCENDER, descent=DESCENDER)
-    fb.setupNameTable({"familyName": "HR Test", "styleName": "Regular" if variant == 0 else "Second"})
+    fb.setupNameTable({"familyName": "HR Test", "styleName": "Regular" if variant != 1 else "Second"})
     fb.setupOS2(sTypoAscender=ASCENDER, sTypoDescender=DESCENDER, sTypoLineGap=0, usWinAscent=ASCENDER, usWinDescent=-DESCENDER)
     fb.setupPost(keepGlyphNames=False)   # format 3: no glyph names, so FreeType cannot synthesise a Unicode charmap from them
     fb.setupHead(unitsPerEm=UPM, created=CREATED, modified=CREATED)
@@ -149,7 +166,8 @@ def make_all():
     coll.fonts = [build("ttf", 0), build("ttf", 1)]
     buf = io.BytesIO()
     coll.save(buf)
-    return {"HRTEST.ttf": ttf, "HRTEST.otf": otf, "HRTEST.ttc": buf.getvalue()}
+    return {"HRTEST.ttf": ttf, "HRTEST.otf": otf, "HRTEST.ttc": buf.getvalue(), "HRLATIN.ttf": to_bytes(build("ttf", 2)),
+            "HRPART.ttf": to_bytes(build("ttf", 3))}
 
 
 def header_text(files):
@@ -158,7 +176,8 @@ def header_text(files):
            "// Named hires_ttf_fixture.h (not hires_text_*.h) so that test/module.mk's glob does not take it for a suite.",
            "#ifndef TEST_GRAPHICS_HIRES_TTF_FIXTURE_H", "#define TEST_GRAPHICS_HIRES_TTF_FIXTURE_H", ""]
     for name, data in files.items():
-        ident = "kHrTest" + name.split(".")[1].upper()
+        stem, ext = name.split(".")
+        ident = "kHr" + stem[2:].capitalize() + ext.upper()   # kHrTestTTF, kHrLatinTTF, kHrPartTTF
         out.append("// %s: %d bytes, sha256 %s" % (name, len(data), hashlib.sha256(data).hexdigest()))
         out.append("static const unsigned char %s[] = {" % ident)
         for i in range(0, len(data), 16):

@@ -2,6 +2,7 @@
 """dump_ttf_ascent.py: the expected values of the end-to-end tests of graphics/hires_text/ttf_glyph_source.cpp.
 
     python3 tools/korean/dump_ttf_ascent.py ascent FONT PX CELL...   # choose_ascent() of svf-fonts-open's mkfont.py for each CELL
+    python3 tools/korean/dump_ttf_ascent.py ascentlatin FONT PX CELL...   # the same with choose_ascent(..., latin=True), the rule for a face without Hangul
     python3 tools/korean/dump_ttf_ascent.py advances FONT PX         # int(round(getlength(ch))) for U+0020..U+007E, as mkfont's font_advance()
 
 mkfont.py is the one of dists/svf-fonts-open (0a7f037, the commit the font-apply faces were baked with); the measurements are
@@ -25,5 +26,8 @@ print("// Pillow %s, FreeType %s, mkfont tools/mkfont.py of dists/svf-fonts-open
 if what == "ascent":
     for cell in sys.argv[4:]:
         print("{ %d, %s, %d },  // getmetrics %s" % (px, cell, m.choose_ascent(font, int(cell)), font.getmetrics()))
+elif what == "ascentlatin":
+    for cell in sys.argv[4:]:
+        print("{ %d, %s, %d },  // getmetrics %s" % (px, cell, m.choose_ascent(font, int(cell), latin=True), font.getmetrics()))
 elif what == "advances":
     print(", ".join(str(int(round(font.getlength(chr(c))))) for c in range(0x20, 0x7F)))
