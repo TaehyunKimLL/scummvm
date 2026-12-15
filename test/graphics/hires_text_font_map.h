@@ -312,4 +312,20 @@ public:
 		TS_ASSERT(m.ttf.empty());
 		TS_ASSERT_EQUALS(m.font.face.faces[0].variant, "");
 	}
+
+	// M3 of the T3a review: [ttf] on a name that a target section turns into an SVF face is meant (the base [fonts] has a font file);
+	// no warning on that target's load. A name that is an SVF face in the base [fonts] still warns.
+	void test_ttfOnANameATargetMakesSvfDoesNotWarn() {
+		Graphics::HiResMap m;
+		const char *text = "[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[fonts:clut8]\nko=K.SVF\n[ttf]\nko.px=16\n";
+		TS_ASSERT(load(text, m, "", Graphics::kHiResTargetClut8));
+		TS_ASSERT(m.warnings.empty());
+		TS_ASSERT(!m.ttf.contains("ko"));
+		TS_ASSERT(load(text, m, "", Graphics::kHiResTargetRgb565));
+		TS_ASSERT(m.warnings.empty());
+		TS_ASSERT_EQUALS(m.ttf["ko"].px, 16);
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=K.SVF\n[fonts:rgb]\nko=data:K.ttf\n[ttf]\nko.px=16\n", m, "", Graphics::kHiResTargetClut8));
+		TS_ASSERT_EQUALS(m.warnings.size(), 1u);
+		TS_ASSERT_EQUALS(m.warnings[0], "T.MAP:8: [ttf] names 'ko', which is not a TrueType or OpenType face");
+	}
 };

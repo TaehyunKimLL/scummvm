@@ -39,6 +39,7 @@ Glyphs (name: code point; advance in units; ink as x0 y0 x1 y1 in units, y up fr
   k      U+006B         advance 800   130 0 370 1250   (stem edges off the pixel grid at 16 px: `light` hinting moves them, `normal` does not)
   Z      U+005A         advance 800   -16000 -16000 16000 16000   (a 320 px square at 16 px: a failed glyph, never drawn)
 HRTEST.ttc holds two faces whose 'A' differs (face 1: x 100..300), so that a face index can be told apart.
+HRWIDE.ttf is HRTEST.ttf with 가 (U+AC00) advancing 1760 units, 1.1 em (the cell width is above the pixel size).
 HRLATIN.ttf is HRTEST.ttf without the Hangul glyphs (the Latin ascent rule), and HRPART.ttf lacks 꽃 and 읾 of the Hangul probe, has a
 tall and deep .notdef (a probe must skip it), a 'Q' taller than any probe syllable (the CJK probe ink differs from the
 Hangul box) and a line of 20 + 6 px.
@@ -117,6 +118,10 @@ def build(kind, variant=0):
                 g[3] = [(100, -400, 700, 1600)]
             if g[0] == "Q":
                 g[3] = [(100, -200, 700, 1700)]   # taller than every syllable: the CJK probe ink is not the Hangul box
+    if variant == 4:   # 가 advances 1.1 em (1760 units): the widest cell of the face is above its pixel size
+        for g in glyphs:
+            if g[0] == "uniAC00":
+                g[2] = 1760
     order = [g[0] for g in glyphs]
     cmap = {g[1]: g[0] for g in glyphs if g[1] is not None}
     fb = FontBuilder(UPM, isTTF=(kind == "ttf"))
@@ -169,7 +174,7 @@ def make_all():
     buf = io.BytesIO()
     coll.save(buf)
     return {"HRTEST.ttf": ttf, "HRTEST.otf": otf, "HRTEST.ttc": buf.getvalue(), "HRLATIN.ttf": to_bytes(build("ttf", 2)),
-            "HRPART.ttf": to_bytes(build("ttf", 3))}
+            "HRPART.ttf": to_bytes(build("ttf", 3)), "HRWIDE.ttf": to_bytes(build("ttf", 4))}
 
 
 def header_text(files):

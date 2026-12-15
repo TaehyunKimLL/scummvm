@@ -33,7 +33,7 @@
 #include "test/graphics/svf_fixture_aa.h"
 
 // Task 13 of the P10 plan (3.4 item 3): the size rule of a plan chain, every worked case A-L, and the fit guard.
-// `ko` is HRTEST.ttf, `cjk` HRTEST.otf, `ngotb16` NG16P (cell 16, ascent 14).
+// `ko` is HRTEST.ttf, `cjk` HRTEST.otf, `wd` HRWIDE.ttf (가 advances 1.1 em), `ngotb16` NG16P (cell 16, ascent 14).
 class HiResTextTtfSizingTestSuite : public CxxTest::TestSuite {
 	struct Rig {
 		HiResTest::MemoryFiles files;
@@ -45,9 +45,10 @@ class HiResTextTtfSizingTestSuite : public CxxTest::TestSuite {
 		explicit Rig(const Common::String &body) : cache(nullptr) {
 			files.addBytes("data/fx/HRTEST.ttf", kHrTestTTF, sizeof(kHrTestTTF));
 			files.addBytes("data/fx/HRTEST.otf", kHrTestOTF, sizeof(kHrTestOTF));
+			files.addBytes("data/fx/HRWIDE.ttf", kHrWideTTF, sizeof(kHrWideTTF));
 			files.addBytes("data/fx/NG16P.SVF", kSvfAaNG16P, sizeof(kSvfAaNG16P));
 			const Common::String text = "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\ncjk=data:fx/HRTEST.otf\n"
-			                            "ngotb16=data:fx/NG16P.SVF\n" + body;
+			                            "ngotb16=data:fx/NG16P.SVF\nwd=data:fx/HRWIDE.ttf\n" + body;
 			Common::MemoryReadStream s((const byte *)text.c_str(), text.size());
 			TS_ASSERT(Graphics::HiResFontMap::load(s, "SIZE.MAP", Common::Path("game"), Graphics::HiResMapQualifiers(), map));
 			TS_ASSERT(map.warnings.empty());
@@ -295,6 +296,14 @@ public:
 		return has(set.getNotes(), what);
 	}
 
+	// An exact note: a guard note is one whole line (a suffix such as "; it still overruns" must not pass as a prefix match).
+	static bool noteIs(const Graphics::HiResFontSet &set, const char *exact) {
+		for (uint i = 0; i < set.getNotes().size(); ++i)
+			if (set.getNotes()[i] == exact)
+				return true;
+		return false;
+	}
+
 	// The fit guard (step 6) under align=cell: the factor 13/8 -> fit 1/1 leaves P = 13 whose chosen ascent overruns the 11 px
 	// cell, so P steps down once: the final ascent fits and the note says so.
 	void test_guardStepsDownUnderAlignCell() {
@@ -304,13 +313,13 @@ public:
 		TS_ASSERT(r.build(0, set, 1, 11));
 		checkTtf(set, 0, 12, 12);
 		TS_ASSERT(ttf(set, 0)->getAscent() <= 11);
-		TS_ASSERT(note(set, "font 0: face ko is 12 px, 1 below its rounded size, to fit the engine's 11 px cell"));
+		TS_ASSERT(noteIs(set, "font 0: face ko is 12 px, 1 below its rounded size, to fit the engine's 11 px cell"));
 		Rig two("[ttf]\nko.px=8\n[font]\nface=ko\nsize=21\ncell=glyph\nalign=cell\n");
 		Graphics::HiResFontSet b;
 		TS_ASSERT(two.build(0, b, 1, 18));
 		checkTtf(b, 0, 19, 19);	// two steps
 		TS_ASSERT(ttf(b, 0)->getAscent() <= 18);
-		TS_ASSERT(note(b, "font 0: face ko is 19 px, 2 below its rounded size, to fit the engine's 18 px cell"));
+		TS_ASSERT(noteIs(b, "font 0: face ko is 19 px, 2 below its rounded size, to fit the engine's 18 px cell"));
 	}
 
 	// Under align=game the whole line is the rule, and the ceiling of the fit already covers it: no step is taken.
@@ -379,5 +388,113 @@ public:
 		TS_ASSERT(r.build(0, set, 1, 40, 16));
 		checkTtf(set, 0, 16, 16);
 		TS_ASSERT(ttf(set, 0)->getMaxCellWidth() <= 16);
+	}
+
+	// --- the Opus review of T3a: mutants of the size rule that the first tests let through ---
+
+	// X04: T takes h0 into account when the chain has SVF faces: ko.height=24 on ko,ngotb16 at size 18 is T = 24, r = 3/4.
+	void test_heightOfATtfSetsTInAMixedChain() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.height=24\n[font]\nface=ko,ngotb16\nsize=18\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set));
+		checkTtf(set, 0, 12, 18);
+		checkScale(set, 1, 3, 4);
+		TS_ASSERT(r.warnings.empty());
+	}
+
+	// X09: the own-size fit box carries the explicit ascent: px 16, ascent 10, size 24 (3/2): the ascent 15 fits a 16 px cell.
+	void test_explicitAscentIsInTheFitBox() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.px=16\nko.ascent=10\n[font]\nface=ko\nsize=24\ncell=glyph\nalign=cell\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 1, 16));
+		checkTtf(set, 0, 24, 24);
+		TS_ASSERT_EQUALS(ttf(set, 0)->getAscent(), 15);
+		TS_ASSERT(set.getNotes().empty());
+	}
+
+	// X07: a scaled cell may be taller than 255 (plan 3.3): size 255 at multiplier 2 is P 255 (clamped), h 510.
+	void test_cellHeightClampIs1024() {
+		NEEDS_FT();
+		Rig r("[font]\nface=ko\nsize=255\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 2));
+		checkTtf(set, 0, 255, 510);
+		TS_ASSERT(r.warnings.empty());
+	}
+
+	// X06: P never goes below 4: px=4 at 1/2 would be 2 (a size the library refuses and the face would be lost).
+	void test_pixelSizeFloorIs4() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.px=4\n[font]\nface=ko,ngotb16\nsize=8\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set));
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 2u);
+		checkTtf(set, 0, 4, 2);
+		TS_ASSERT(r.warnings.empty());
+	}
+
+	// X22: an explicit ascent never rounds to 0 (0 would mean "choose"): ascent 1 at 1/4 is 1.
+	void test_explicitAscentFloorIs1() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.ascent=1\n[font]\nface=ko\nsize=4\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set));
+		checkTtf(set, 0, 4, 4);
+		TS_ASSERT_EQUALS(ttf(set, 0)->getAscent(), 1);
+	}
+
+	// M2 of the review (X17, M32): the guard's width check. HRWIDE's 가 is 1.1 em wide, so a face at P is round(1.1 P) wide. At P0 10
+	// the box is 11 wide; a 16 px wide cell takes 16/11, so P = round(14.5) = 15, which is 17 wide: the guard steps to 14 (15 wide).
+	// Under align=cell and align=game alike: the width rule does not depend on the align.
+	void test_widthGuardStepsUnderBothAligns() {
+		NEEDS_FT();
+		for (int g = 0; g < 2; ++g) {
+			Rig r(Common::String::format("[ttf]\nwd.px=10\n[font]\nface=wd\nsize=20\ncell=glyph\nalign=%s\n", g ? "game" : "cell"));
+			Graphics::HiResFontSet set;
+			TS_ASSERT(r.build(0, set, 1, 60, 16));
+			checkTtf(set, 0, 14, 14);
+			TS_ASSERT_EQUALS(ttf(set, 0)->getMaxCellWidth(), 15);
+			TS_ASSERT(noteIs(set, "font 0: face wd is 14 px, 1 below its rounded size, to fit the engine's 60 px cell"));
+		}
+		// Without the cell width limit the rounded size stays.
+		Rig r("[ttf]\nwd.px=10\n[font]\nface=wd\nsize=20\ncell=glyph\nalign=game\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 1, 60, 0));
+		checkTtf(set, 0, 20, 20);
+	}
+
+	// M1 of the review, a KNOWN LIMITATION of plan 3.4 step 6 (see P10-notes.md): the guard checks the TrueType face's own box, so under
+	// align=game a mixed chain can end one row taller than the cell. ko.px=13 ko.height=17 with ngotb16 at fitLine 16: the fit takes 7/8,
+	// the SVF face is ascent 12 over a 14 row cell, the TrueType face P 11, h 15, ascent 10: the chain is 12 above and 5 below = 17.
+	// This test pins today's behaviour; if step 6 ever checks the chain box, it is the one to change.
+	void test_knownLimitationMixedChainLineUnderAlignGame() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.px=13\nko.height=17\n[font]\nface=ko,ngotb16\ncell=glyph\nalign=game\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 1, 16));
+		checkTtf(set, 0, 11, 15);
+		checkScale(set, 1, 7, 8);
+		TS_ASSERT_EQUALS(ttf(set, 0)->getAscent(), 10);
+		TS_ASSERT_EQUALS(set.getAscent(), 12);
+		TS_ASSERT_EQUALS(set.getAscent() + set.getDescent(), 17);	// above fitLine 16: the known limitation
+	}
+
+	// M4 of the review: an ascent above the cell that parse time could not judge (neither px nor height set) is told at build time too.
+	void test_ascentAboveTheCellIsToldAtBuild() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.ascent=20\n[font]\nface=ko\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set));
+		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
+		TS_ASSERT(has(r.warnings, "font 0: face ko: ascent 20 is above the cell height 16; clamped"));
+		Graphics::HiResFontSet again;
+		TS_ASSERT(r.build(0, again));
+		TS_ASSERT_EQUALS(r.warnings.size(), 1u);	// once
+		Rig fine("[ttf]\nko.ascent=16\n[font]\nface=ko\n");
+		Graphics::HiResFontSet ok;
+		TS_ASSERT(fine.build(0, ok));
+		TS_ASSERT(fine.warnings.empty());
 	}
 };
