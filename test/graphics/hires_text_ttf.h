@@ -695,14 +695,14 @@ public:
 	}
 
 	// HRPART lacks two probe syllables and has a .notdef taller and deeper than every glyph: a probe that drew glyph 0 for them
-	// would count it. Its 'g' is deeper than any syllable, so the CJK probe's ink is not the Hangul box. (mkfont 0a7f037,
+	// would count it. Its 'Q' is taller than any syllable and its line is 26 px, so the CJK probe's ink is not the Hangul box (rows 16/20 and up). (mkfont 0a7f037,
 	// choose_ascent(font, cell), non-latin: the font has a Hangul box.)
 	void test_theProbesSkipNotdefAndMeasureTheCjkInk() {
 		NEEDS_FREETYPE();
 		struct Row { int px, cell, want; };
 		const Row rows[] = {
-			{ 16, 12, 12 }, { 16, 14, 14 }, { 16, 16, 15 }, { 16, 20, 14 }, { 16, 24, 14 },
-			{ 20, 12, 12 }, { 20, 14, 14 }, { 20, 16, 16 }, { 20, 20, 19 }, { 20, 24, 19 },
+			{ 16, 12, 12 }, { 16, 14, 14 }, { 16, 16, 15 }, { 16, 18, 15 }, { 16, 20, 17 }, { 16, 22, 18 }, { 16, 24, 19 },
+			{ 20, 14, 14 }, { 20, 20, 19 }, { 20, 26, 22 }, { 20, 28, 23 }, { 20, 32, 25 },
 		};
 		Lib l;
 		TS_ASSERT(l.open(kHrPartTTF, sizeof(kHrPartTTF)));
