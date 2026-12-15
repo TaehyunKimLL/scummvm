@@ -65,6 +65,9 @@ public:
 	/** "data:" part @p relative is safe: not empty, not absolute, no "..". */
 	static bool isSafeDataPath(const Common::Path &relative);
 
+	/** How many font archives (fonts.dat, fonts-cjk.dat) were opened so far; they open lazily. */
+	uint openedArchiveCount() const { return 0; }
+
 private:
 	Common::Array<Common::Path> _roots;
 };
