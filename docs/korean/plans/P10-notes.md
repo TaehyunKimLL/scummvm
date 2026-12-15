@@ -299,3 +299,5 @@ Logs: `~/work/tmp/p10-impl-ttf/t3a/mutants*.log`.
 - ASan (debug host, `allocator_may_return_null=1`): sizing, TTF, wiring, font-map, id-plan, font-set suites exit 0, 0 sanitizer lines.
 - AGI golden `python3 -I tools/korean/test_agi_golden.py`: 18 OK. mapcheck over the 57 maps of the dump set (incl. LB1, Camelot, LB2 `hiresttf.map`): 0 warnings, 0 load failures.
 - DJGPP (no FreeType) sci 7,967,097 B, agi 6,203,148 B, scumm 8,568,054 B: exit 0, irqcheck passed.
+- Text-level dump on the `-O2` host build of 32d35683afa (same 57 maps, roots, code points): md5 706162fe9674796a24996ac003816680, `diff` against base c95649b761c exit 0: byte-identical
+  (`~/work/tmp/p10-impl-dump/run-t3a/hires-dump/out.txt`).
