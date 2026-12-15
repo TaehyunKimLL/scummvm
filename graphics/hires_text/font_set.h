@@ -31,6 +31,7 @@
 #include "common/str.h"
 
 #include "graphics/hires_text/font_map.h"
+#include "graphics/hires_text/glyph_source.h"
 #include "graphics/hires_text/id_plan.h"
 #include "graphics/hires_text/text_layout.h"
 
@@ -85,6 +86,11 @@ public:
 	 */
 	uint probeBpp(const HiResFaceRef &ref);
 	/**
+	 * Whether the face @p ref names draws anti-aliased coverage (bpp > 1), read the way probeBpp reads it: nothing is cached
+	 * and no face is read whole. False when it cannot be opened.
+	 */
+	bool isCoverage(const HiResFaceRef &ref) { return probeBpp(ref) > 1; }
+	/**
 	 * Reads the glyphs of the characters the map's [preload] lists for @p ref's face name once (a streamed face only), so
 	 * they sit in its block cache before the first line is drawn. A list that cannot be opened is one warning.
 	 */
@@ -99,7 +105,7 @@ private:
 
 /**
  * One engine font id drawn in hi-res: the id plan's chains opened as
- * SvfChains, and text drawn one code point at a time into a TextPlane.
+ * HiResSourceChains, and text drawn one code point at a time into a TextPlane.
  * Advances, pen and baseline are hi-res pixels.
  */
 class HiResFontSet : Common::NonCopyable {
@@ -115,13 +121,20 @@ public:
 	           const HiResBuildParams &params = HiResBuildParams());
 	/** What build() did that a user may want to know but that is not wrong (a chain fitted to the cell); once per set. */
 	const Common::Array<Common::String> &getNotes() const { return _notes; }
-	/** Adds a chain (tests, callers with faces of their own); the set deletes it with DisposeAfterUse::YES. */
+	/**
+	 * Adds a chain of SVF faces (tests, callers with faces of their own) as a chain of one SVF run; the set deletes @p chain
+	 * with DisposeAfterUse::YES. A chain without faces becomes a chain without sources.
+	 */
 	void addChain(SvfChain *chain, bool original, DisposeAfterUse::Flag dispose);
+	/** Adds a chain of sources; the set owns it. */
+	void addChain(HiResSourceChain *chain, bool original);
 	void setRules(const HiResIdPlan &plan) { _plan = plan; }
 	const HiResIdPlan &getPlan() const { return _plan; }
 
 	uint getChainCount() const { return _chains.size(); }
-	SvfChain *getChain(uint i) const { return _chains[i]; }
+	const HiResSourceChain *getChain(uint i) const { return _chains[i]; }
+	/** Any chain has an anti-aliased (bpp > 1) source. */
+	bool hasCoverage() const;
 	int getAscent() const;
 	int getDescent() const;
 	int getShift() const { return _plan.shift; }
@@ -147,9 +160,8 @@ private:
 	bool hasReplacement() const;
 
 	HiResIdPlan _plan;
-	Common::Array<SvfChain *> _chains;
+	Common::Array<HiResSourceChain *> _chains;
 	Common::Array<bool> _original;
-	Common::Array<DisposeAfterUse::Flag> _dispose;
 	Common::Array<Common::String> _notes;
 };
 

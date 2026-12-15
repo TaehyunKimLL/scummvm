@@ -123,7 +123,7 @@ public:
 		TS_ASSERT_EQUALS(set.getChainCount(), chains);
 		if (!set.getChainCount() || !set.getChain(0)->getFaceCount())
 			return;
-		TS_ASSERT_EQUALS(set.getChain(0)->getFace(0)->getStatus(), 0);
+		TS_ASSERT_EQUALS(set.getChain(0)->getFaceStatus(0), 0);
 		Graphics::TextPlane plane;
 		plane.create(40, 10, 2);
 		const char text[] = "\xed\x95\x9c\xea\xb8\x80";	// 한글

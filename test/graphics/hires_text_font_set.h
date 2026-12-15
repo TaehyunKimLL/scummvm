@@ -27,6 +27,7 @@
 #include "graphics/hires_text/text_plane.h"
 
 #include "test/graphics/hires_support.h"
+#include "test/graphics/svf_fixture_aa.h"
 #include "test/graphics/svf_golden_data.h"
 #include "test/graphics/svf_test_util.h"
 
@@ -62,6 +63,15 @@ public:
 } // End of anonymous namespace
 
 class HiResTextFontSetTestSuite : public CxxTest::TestSuite {
+	// A chain of the one 2 bpp (anti-aliased) fixture face.
+	static Graphics::SvfChain *aaChainP() {
+		Graphics::SvfChain *chain = new Graphics::SvfChain();
+		Graphics::SvfFace *f = new Graphics::SvfFace();
+		TS_ASSERT(f->loadFromMemory(kSvfAaNG16P, sizeof(kSvfAaNG16P), "ng16p"));
+		TS_ASSERT(chain->addFace(f, DisposeAfterUse::YES));
+		return chain;
+	}
+
 	// A plane of the golden line's size at scale 1, drawn through @p set.
 	bool drawsGolden(const Graphics::HiResFontSet &set, const char *text, int x, int y, int w, int h, const char *const *rows) {
 		Graphics::TextPlane plane;
@@ -289,7 +299,7 @@ public:
 	static Common::String factor(const Graphics::HiResFontSet &set) {
 		Common::String s;
 		for (uint i = 0; i < set.getChainCount(); ++i)
-			s += Common::String::format("%u/%u ", set.getChain(i)->getScaleNum(), set.getChain(i)->getScaleDen());
+			s += Common::String::format("%u/%u ", set.getChain(i)->getSvfRun(0)->getScaleNum(), set.getChain(i)->getSvfRun(0)->getScaleDen());
 		return s;
 	}
 
@@ -317,7 +327,7 @@ public:
 		TS_ASSERT(loadSet(files, cache, 3, d, fit));
 		const int ascent0 = a.getAscent(), line0 = a.getAscent() + a.getDescent();
 		TS_ASSERT_LESS_THAN_EQUALS(d.getAscent() + d.getDescent(), 16);
-		TS_ASSERT_LESS_THAN(d.getChain(0)->getScaleNum() * 2, d.getChain(0)->getScaleDen() * 3); // below the wanted 3/2
+		TS_ASSERT_LESS_THAN(d.getChain(0)->getSvfRun(0)->getScaleNum() * 2, d.getChain(0)->getSvfRun(0)->getScaleDen() * 3); // below the wanted 3/2
 		TS_ASSERT_EQUALS(d.getNotes().size(), 1u);
 		TS_ASSERT(d.getNotes()[0].hasPrefix("font 3: a "));
 		TS_ASSERT(d.getNotes()[0].contains("to fit the engine's 16x16 cell (cell=glyph)"));
@@ -349,5 +359,81 @@ public:
 		Graphics::HiResFontMetrics metrics(set, &latin);
 		TS_ASSERT_EQUALS(metrics.advance('i'), 6);
 		TS_ASSERT_EQUALS(metrics.advance('\n'), 0);
+	}
+
+	// HiResFontSet over the seam
+	void test_fontSetChainsAreSourceChains() {
+		Graphics::HiResFontSet set;
+		set.addChain(SvfTest::makeChain(1, 1, 0), false, DisposeAfterUse::YES);
+		TS_ASSERT_EQUALS(set.getChainCount(), 1u);
+		const Graphics::HiResSourceChain *c = set.getChain(0);
+		TS_ASSERT_EQUALS(c->getSourceCount(), 1u);
+		TS_ASSERT(c->getSvfRun(0) != nullptr);
+		TS_ASSERT_EQUALS(c->getFaceCount(), 2u);
+		TS_ASSERT_EQUALS(c->getSvfRun(0)->getScaleNum(), 1u);
+		TS_ASSERT(!set.hasCoverage());
+	}
+
+	// build() makes one run per plan chain: the SvfChain the renderer drew with before, scale and all
+	void test_buildMakesOneSvfRunPerChain() {
+		HiResTest::MemoryFiles files;
+		Graphics::HiResFaceCache cache(files);
+		Graphics::HiResFontSet set;
+		TS_ASSERT(loadSet(files, cache, 3, set));	// size=24 on the 16 px fixture: 3/2
+		for (uint i = 0; i < set.getChainCount(); ++i) {
+			TS_ASSERT_EQUALS(set.getChain(i)->getSourceCount(), 1u);
+			TS_ASSERT_EQUALS(set.getChain(i)->getFaceCount(), 2u);
+			TS_ASSERT_EQUALS(set.getChain(i)->getSvfRun(0)->getFaceCount(), 2u);
+			TS_ASSERT_EQUALS(set.getChain(i)->getSvfRun(0)->getScaleNum(), 3u);
+			TS_ASSERT_EQUALS(set.getChain(i)->getSvfRun(0)->getScaleDen(), 2u);
+		}
+		TS_ASSERT(!set.hasCoverage());
+	}
+
+	void test_fontSetAddChainWithoutFacesHasNoSource() {
+		Graphics::HiResFontSet set;
+		set.addChain(new Graphics::SvfChain(), false, DisposeAfterUse::YES);
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 0u);
+		TS_ASSERT_EQUALS(set.getChain(0)->getFaceCount(), 0u);
+		TS_ASSERT(!set.hasCoverage());
+		TS_ASSERT_EQUALS(set.route('a'), -1);	// no face to draw it
+	}
+
+	void test_fontSetHasCoverageWhenAnAaFaceIsInAChain() {
+		Graphics::HiResFontSet set;
+		set.addChain(aaChainP(), false, DisposeAfterUse::YES);
+		TS_ASSERT(set.hasCoverage());
+		Graphics::HiResFontSet flat;
+		flat.addChain(SvfTest::makeChain(), false, DisposeAfterUse::YES);	// 1 bpp fixture faces
+		flat.addChain(SvfTest::makeChain(3, 2), false, DisposeAfterUse::YES);
+		TS_ASSERT(!flat.hasCoverage());
+	}
+
+	void test_fontSetAddChainKeepsAnUndisposedChain() {
+		Graphics::SvfChain *svf = SvfTest::makeChain();
+		{
+			Graphics::HiResFontSet set;
+			set.addChain(svf, false, DisposeAfterUse::NO);
+			TS_ASSERT(set.getChain(0)->getSvfRun(0) == svf);
+		}
+		TS_ASSERT_EQUALS(svf->getFaceCount(), 2u);	// still alive after the set is gone
+		delete svf;
+	}
+
+	// HiResFaceCache::isCoverage: the rule probeBpp already gives AGI
+	void test_faceCacheIsCoverage() {
+		HiResTest::MemoryFiles files;
+		files.addBytes("data/aa/NG16P.SVF", kSvfAaNG16P, sizeof(kSvfAaNG16P));
+		Graphics::HiResFaceCache cache(files);
+		Graphics::HiResFaceRef ref;
+		ref.name = "ng";
+		ref.data = true;
+		ref.path = Common::Path("aa/NG16P.SVF");
+		TS_ASSERT(cache.isCoverage(ref));		// 2 bpp
+		TS_ASSERT_EQUALS(cache.getCount(), 0u);	// nothing kept
+		ref.path = Common::Path("aa/NOPE.SVF");
+		TS_ASSERT(!cache.isCoverage(ref));		// missing
+		ref.path = Common::Path("fixture/MARKS.SVF");
+		TS_ASSERT(!cache.isCoverage(ref));		// 1 bpp fixture
 	}
 };

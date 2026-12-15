@@ -26,7 +26,6 @@
 #include "common/stream.h"
 #include "common/util.h"
 
-#include "graphics/fonts/svffont.h"
 #include "graphics/hires_text/hires_files.h"
 #include "graphics/hires_text/placement.h"
 #include "graphics/hires_text/svfchain.h"
@@ -148,17 +147,31 @@ HiResFontSet::~HiResFontSet() {
 
 void HiResFontSet::clearChains() {
 	for (uint i = 0; i < _chains.size(); ++i)
-		if (_dispose[i] == DisposeAfterUse::YES)
-			delete _chains[i];
+		delete _chains[i];
 	_chains.clear();
 	_original.clear();
-	_dispose.clear();
 }
 
 void HiResFontSet::addChain(SvfChain *chain, bool original, DisposeAfterUse::Flag dispose) {
+	HiResSourceChain *sources = new HiResSourceChain();
+	// An empty run is never a source: getFaceCount() > 0 keeps meaning "this chain can draw".
+	if (chain->getFaceCount())
+		sources->addSource(new SvfRunSource(chain, dispose), DisposeAfterUse::YES);
+	else if (dispose == DisposeAfterUse::YES)
+		delete chain;
+	addChain(sources, original);
+}
+
+void HiResFontSet::addChain(HiResSourceChain *chain, bool original) {
 	_chains.push_back(chain);
 	_original.push_back(original);
-	_dispose.push_back(dispose);
+}
+
+bool HiResFontSet::hasCoverage() const {
+	for (uint i = 0; i < _chains.size(); ++i)
+		if (_chains[i]->isCoverage())
+			return true;
+	return false;
 }
 
 bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFaceCache &faces,
@@ -229,7 +242,7 @@ int HiResFontSet::route(uint32 cp) const {
 	uint c = _plan.chainFor(cp);
 	if (c >= _chains.size())
 		c = 0;
-	const SvfChain *chain = _chains[c];
+	const HiResSourceChain *chain = _chains[c];
 	if (chain->getFaceCount() && chain->has(cp))
 		return (int)c;
 	if (_original[c])
@@ -243,7 +256,7 @@ bool HiResFontSet::hasReplacement() const {
 }
 
 uint32 HiResFontSet::substitute(uint32 cp, int chain) const {
-	const SvfChain *c = _chains[chain];
+	const HiResSourceChain *c = _chains[chain];
 	if (!c->has(cp) && _plan.missing && c->has(_plan.missing))
 		return _plan.missing;
 	return cp;
@@ -264,9 +277,7 @@ int HiResFontSet::getAdvance(uint32 cp, const HiResOriginalFont *original) const
 	default:
 		break;
 	}
-	char utf8[4];
-	const uint n = SvfFont::encodeUtf8(substitute(cp, c), utf8);
-	return _chains[c]->getWidth(utf8, n);
+	return _chains[c]->getAdvance(substitute(cp, c));
 }
 
 namespace {
@@ -290,10 +301,9 @@ int HiResFontSet::drawChar(uint32 cp, int x, int yBaseline, TextPlane &plane, by
 		if (original)
 			original->drawChar(cp, x, yBaseline);
 	} else {
-		char utf8[4];
-		const uint n = SvfFont::encodeUtf8(substitute(cp, c), utf8);
 		PlotTarget t = { &plane, index };
-		_chains[c]->drawCoverage(utf8, n, x, yBaseline + _plan.shift, plane.getWidth(), plane.getHeight(), plotToPlane, &t, clip);
+		_chains[c]->drawCoverage(substitute(cp, c), x, yBaseline + _plan.shift, plane.getWidth(), plane.getHeight(), plotToPlane,
+		                         &t, clip);
 	}
 	return getAdvance(cp, original);
 }

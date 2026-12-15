@@ -111,10 +111,10 @@ public:
 
 	// The bpp of the faces of the chain that draws Hangul in the set of font @p id, "2 2 1".
 	static Common::String chainBpps(const Graphics::HiResFontSet *set) {
-		const Graphics::SvfChain *c = set->getChain(set->route(0xAC00));
+		const Graphics::HiResSourceChain *c = set->getChain(set->route(0xAC00));
 		Common::String out;
 		for (uint i = 0; i < c->getFaceCount(); ++i)
-			out += Common::String::format(i ? " %u" : "%u", c->getFace(i)->getBpp());
+			out += Common::String::format(i ? " %u" : "%u", c->getFaceBpp(i));
 		return out;
 	}
 

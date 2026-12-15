@@ -158,7 +158,7 @@ bool AgiHiResText::anyCoverageFace(const Graphics::HiResMap &map, uint32 offered
 	if (!(offeredTargets & ~(1u << Graphics::kHiResTargetClut8)))
 		return false;
 	for (Graphics::HiResFaceNames::const_iterator it = map.faces.begin(); it != map.faces.end(); ++it)
-		if (_faces->probeBpp(it->_value) > 1)
+		if (_faces->isCoverage(it->_value))
 			return true;
 	return false;
 }
@@ -216,10 +216,7 @@ bool AgiHiResText::buildSet(Common::Array<Common::String> &notes) {
 		return false;
 	}
 	// A face with coverage on AGI's CLUT8 screen is cut at coverage 128 (one warning). On an RGB screen the coverage cells keep it.
-	bool aa = false;
-	for (uint c = 0; c < set->getChainCount() && !aa; ++c)
-		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !aa; ++f)
-			aa = set->getChain(c)->getFace(f)->getBpp() > 1;
+	const bool aa = set->hasCoverage();
 	if (aa && _target == Graphics::kHiResTargetClut8 && !_coverageWarnings) {
 		++_coverageWarnings;
 		warning("Hi-res text: an anti-aliased face on AGI's CLUT8 screen is cut at coverage 128; "

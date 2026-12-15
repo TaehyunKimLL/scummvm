@@ -338,10 +338,10 @@ public:
 		files.addBytes("data/aa/NG16JA.SVF", kSvfAaNG16JA, sizeof(kSvfAaNG16JA));
 	}
 	static Common::String chainBpps(const Graphics::HiResFontSet *set) {
-		const Graphics::SvfChain *c = set->getChain(set->route(0xAC00));
+		const Graphics::HiResSourceChain *c = set->getChain(set->route(0xAC00));
 		Common::String out;
 		for (uint i = 0; i < c->getFaceCount(); ++i)
-			out += Common::String::format(i ? " %u" : "%u", c->getFace(i)->getBpp());
+			out += Common::String::format(i ? " %u" : "%u", c->getFaceBpp(i));
 		return out;
 	}
 	static uint32 bit(Graphics::HiResRenderTarget t) { return 1u << t; }

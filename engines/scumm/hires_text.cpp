@@ -154,10 +154,7 @@ const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
 		set = nullptr;
 	}
 	// A face with coverage on a CLUT8 screen is stamped at coverage >= 128 (its edges are cut): said once per charset.
-	bool aa = false;
-	for (uint c = 0; set && !rgb() && !aa && c < set->getChainCount(); ++c)
-		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !aa; ++f)
-			aa = set->getChain(c)->getFace(f)->getBpp() > 1;
+	const bool aa = set && !rgb() && set->hasCoverage();
 	if (aa && !_coverageWarned.contains(id)) {
 		_coverageWarned[id] = true;
 		++_coverageWarnings;

@@ -164,10 +164,7 @@ const Graphics::HiResFontSet *SciHiResText::getFontSet(int fontId) {
 		set = nullptr;
 	}
 	// A face with coverage on a CLUT8 screen is stamped at coverage >= 128 (its edges are cut): said once per font id.
-	bool aa = false;
-	for (uint c = 0; set && _target == Graphics::kHiResTargetClut8 && !aa && c < set->getChainCount(); ++c)
-		for (uint f = 0; f < set->getChain(c)->getFaceCount() && !aa; ++f)
-			aa = set->getChain(c)->getFace(f)->getBpp() > 1;
+	const bool aa = set && _target == Graphics::kHiResTargetClut8 && set->hasCoverage();
 	if (aa && !_coverageWarned.contains(fontId)) {
 		_coverageWarned[fontId] = true;
 		++_coverageWarnings;
