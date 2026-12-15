@@ -46,7 +46,14 @@ public:
 	virtual int getMaxCellWidth() const = 0;
 	/**
 	 * advance=font of @p cp (0 for a combining mark). Any code point may be asked, also one this source does not have (a
-	 * single-source chain asks the source directly): that advances getMissingAdvance().
+	 * single-source chain asks the source directly): a code point the source has no glyph for advances getMissingAdvance()
+	 * (a TrueType source: glyph index 0, .notdef, or a code point outside the cmap; the glyph is never loaded).
+	 *
+	 * One exception is deliberate: an SVF run encodes @p cp to UTF-8 for its SvfChain, and a value that is not a Unicode
+	 * scalar (a surrogate, above U+10FFFF) becomes the bytes the SVF walker always met, which it draws as U+FFFD where the
+	 * run has that glyph and otherwise skips: advance 0, not the missing advance. HiResFontSet::substitute() maps such a
+	 * value to U+FFFD before it reaches a source where the chain has the glyph, so a font set advances the same as before
+	 * T1 (the byte-identity gate). A TrueType source answers the missing advance for them too.
 	 */
 	virtual int getAdvance(uint32 cp) const = 0;
 	/** What a code point no source has advances when this source is the last of its chain. */

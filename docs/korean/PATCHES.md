@@ -13,7 +13,7 @@ New files never conflict and are not listed.
 | `ko/00-svf-lib` | `Makefile.common` | `%.o: %.c` rule in the no-dependency-tracking branch | out-of-tree builds with such a compiler create `graphics/svf/` before compiling the C files |
 | `ko/01-core` | `common/language.h`, `common/language.cpp` | `getLanguageFolderCode`, `parseLanguageFolderCode` and their table | the ko/ folder of a translation |
 | `ko/01-core` | `graphics/module.mk` | 12 `hires_text/` objects | build the hi-res text core |
-| `ko/01-core` | `graphics/module.mk` | (P10) `hires_text/source_chain.o` (the four other P10 objects follow in T2) | `HiResSourceChain`, the seam for TrueType/OpenType faces in the hi-res text |
+| `ko/01-core` | `graphics/module.mk` | (P10) `hires_text/source_chain.o`, `face_kind.o`, `ttf_ascent.o`, `ttfface.o`, `ttf_glyph_source.o` | `HiResSourceChain`, the seam for TrueType/OpenType faces in the hi-res text; the file kind by magic and extension, mkfont's ascent rule, the FreeType faces (failing stubs without FreeType) and the TrueType glyph source |
 | `ko/01-core` | `test/module.mk` | one glob, `test/graphics/hires_text_*.h` | tests |
 | `ko/01-core` | `LICENSES/COPYING.OFL` | entry for `dists/engine-data/hires_text/NEODG16A.SVF` | notice for the shipped face |
 | `ko/02-common-korean` | `common/keyboard.h` | `KEYCODE_HANGUL`, `KEYCODE_HANJA` before `KEYCODE_LAST` | the Han/Yeong key reaches engines |
