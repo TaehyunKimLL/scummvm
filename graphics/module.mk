@@ -26,6 +26,7 @@ MODULE_OBJS := \
 	fonts/winfont.o \
 	framelimiter.o \
 	hires_text/banded_plane.o \
+	hires_text/face_kind.o \
 	hires_text/font_map.o \
 	hires_text/font_set.o \
 	hires_text/hires_defaults.o \
