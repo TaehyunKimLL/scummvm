@@ -411,3 +411,27 @@ re-pick (it kept the old map's scale: a real defect, test added); the archive te
 
 Known, older than T3b (Opus M2): a targeted map whose `[font]` and ids carry no face for the target (for example only `[font:rgb] face=ko`) passes the
 availability check vacuously, so on CLUT8 SCI and SCUMM get null sets and AGI's setup fails. Base checked vacuously in the same way. Not changed here.
+
+## T4 (first part): goldens, 3.9 direct blend, memory
+
+- T3b dump: `f7d0844e220eb233b3a7b1f8166cb18b`. Only the 360 `hiresttf.map` lines go from NOBUILD to built (fonts-cjk.dat now
+  resolves; TOTAL built 8910 -> 9270, nobuild 450 -> 90); without those lines both sides hash to `23500b1a347f112e3c10c3c9a622b91e`.
+  The earlier `dump-md5.txt` value 706162fe is stale (built before hires_files.o was rebuilt). Markers: 14 TEST-SKIPPED-NOFT
+  sites + 3 GOLDEN-SKIPPED = 17 lines in a no-FreeType run. Opus M2 (vacuous availability for a map whose only faces are
+  target-section faces) is known and left as is.
+- Goldens (`test/graphics/hires_text_ttf_golden.h`), run with `hires-test-fonts/` and the `hires-test-fonts-required` marker: no
+  GOLDEN-SKIPPED. NG16P8: 17 compared, 17 exact. NG16P via quantize2: 190 compared, 178 exact-asserted, 11 equal inside the cell
+  (cut by the cell), 1 moved. Without the marker in a no-FreeType build the suite prints GOLDEN-SKIPPED; with the marker it fails
+  (intended).
+- 3.9: `compositeRect` composes rows of 8-bit coverage (`TextPlane::hasFineCoverage()`) with `blendPixel()` directly; planes of 2 bpp
+  coverage keep the table, MMX (DOS) untouched. Measured (rgb565, 1920x20 px of NanumGothic-Bold coverage, 600 ms loops,
+  `compositeRect`): 29.3 -> 6.3 ns/px; 2 bpp plane 2.7 ns/px unchanged. `composeSpan` alone: table 28.8, direct 4.8 (8-bit); table
+  1.6, direct 3.5 (2 bpp). Output bit-identical (test over rgb565/rgb555/rgb444 and both plane kinds); mutants (hasFineCoverage
+  always true; direct path as kThreshold) killed.
+- Memory (isolated runs, `heavy`, VmRSS from the first measurement, scratch suite not committed): LB1 and Camelot: 5-6 font sets
+  built in 7 ms, +3.6 MB after build, +4.3 MB after drawing every glyph of the map (raster cache 1.4 MB no-fit, 0.6 MB fit), VmHWM
+  14.9 MB. LB2 (one map using NotoSansKR-Bold from fonts-cjk.dat): +8.3 MB after build, +8.6 MB after drawing, VmHWM 22.3 MB,
+  22 ms build. Reading that archive member alone (2,334,176 bytes) costs +4.8 MB RSS while the buffer is alive (inflate stream plus
+  the copy), so LB2 sits just above the plan's "about 8 MB": the archive member dominates, FreeType face and sized faces the rest.
+  Sized faces are never freed (2 for no-fit, 1-2 for fit).
+- Not done in this pass: native runs and screenshots (T4 item 20).
