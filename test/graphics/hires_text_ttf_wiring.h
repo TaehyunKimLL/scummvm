@@ -307,4 +307,27 @@ public:
 			TS_ASSERT_EQUALS(ttfSource(b, 0, 0)->getSizedFace()->getHinting(), Graphics::kHiResHintLight);
 		}
 	}
+
+	// [preload] is for streamed SVF faces; a TrueType face is never preloaded, and the set says so once.
+	void test_preloadOfATtfFaceIsIgnoredWithOneNote() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		Rig r;
+		r.files.addText("data/fx/WARM.TXT", "AI");
+		const char *const text = "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\n[preload]\nko=data:fx/WARM.TXT\n[font]\nface=ko\n[font.2]\nface=ko\n";
+		Common::MemoryReadStream in((const byte *)text, strlen(text));
+		r.map = Graphics::HiResMap();
+		TS_ASSERT(Graphics::HiResFontMap::load(in, "P.MAP", Common::Path("game"), Graphics::HiResMapQualifiers(), r.map));
+		Graphics::HiResFontSet a, b;
+		TS_ASSERT(r.build(0, a));
+		TS_ASSERT(r.warnings.empty());
+		TS_ASSERT_EQUALS(a.getNotes().size(), 1u);
+		if (a.getNotes().size())
+			TS_ASSERT_EQUALS(a.getNotes()[0], "font 0: [preload] of face ko is ignored: TrueType faces are not preloaded");
+		TS_ASSERT_EQUALS(a.getChain(0)->getSourceCount(), 1u);	// the face still draws
+		TS_ASSERT(r.build(2, b));
+		TS_ASSERT_EQUALS(b.getNotes().size(), 1u);
+	}
 };
