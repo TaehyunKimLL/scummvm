@@ -389,3 +389,25 @@ params.ttfDraws) and E4 (SCUMM params textLayer) survived until the chain-with-a
 survives: the library's warnings arise while text is drawn, not at build; they are now reported from `getFontSet()`/`glyph()` (above).
 Mutants, round 2 (`~/work/tmp/p10-impl-ttf/t3b/mutants3.log`): A1-A4, A6 archive lookup, H1-H5 hinting, L1-L2 log line, R1 preload note, R2-R3
 warning report: all caught; A5 (archive not negatively cached) survives, unobservable.
+
+### T3b review follow-ups
+
+Text-level dump (-O2 host build, 9361 lines, the 57 maps x sci/scumm/agi x clut8/rgb565): md5 f7d0844e220eb233b3a7b1f8166cb18b after T3b. Against base
+c95649b761c exactly the 360 `hiresttf.map` lines (LB1, Camelot, LB2) change from NOBUILD to built (270 built, 90 still NOBUILD), because the `cjk`
+face now resolves from `fonts-cjk.dat` in `dists/engine-data` (3.6, O-7); the TOTAL line goes from built=8910 nobuild=450 to built=9270 nobuild=90. Every other
+line is identical: the md5 of the dump without the `hiresttf.map` and TOTAL lines is 23500b1a347f112e3c10c3c9a622b91e on both sides. The earlier
+`t3b/dump-md5.txt` (706162fe...) is STALE: that dump ran from a binary built before `hires_files.o` was rebuilt, so it did not yet see the archive lookup.
+The T4 reference for the TTF-aware tree is f7d0844e...; the base file stays `p10-impl-t0/dump-evidence/base-c95649b761c.txt`.
+
+DJGPP sizes (final T3b code, `build-dos.sh`, no FreeType): sci 7,977,680 B, agi 6,211,111 B, scumm 8,577,453 B, all exit 0.
+
+Skip markers on the no-FreeType host build: `TEST-SKIPPED-NOFT` appears in 17 places of the tests (one is a helper called by 4 archive tests) and prints 20 lines
+in the run; `GOLDEN-SKIPPED` prints 3 lines (the real-font goldens). The FreeType build prints neither.
+
+Review fixes: the dead `what`/`notes` parameters of `tryCandidate` are gone and the `pickHiResMap` comment describes the T3b pick; a re-pick that finds no map
+now also calls `warning()` and a test shows nothing TrueType is built for the CLUT8 screen (SCI, SCUMM); SCI resolves `_textScale` from the new map after a
+re-pick (it kept the old map's scale: a real defect, test added); the archive tests remove their `test/hrfiles-*` folders; the TTF log-line store is off unless
+`setKeepLogLines(true)` (tests).
+
+Known, older than T3b (Opus M2): a targeted map whose `[font]` and ids carry no face for the target (for example only `[font:rgb] face=ko`) passes the
+availability check vacuously, so on CLUT8 SCI and SCUMM get null sets and AGI's setup fails. Base checked vacuously in the same way. Not changed here.
