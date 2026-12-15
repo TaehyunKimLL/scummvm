@@ -459,3 +459,58 @@ availability check vacuously, so on CLUT8 SCI and SCUMM get null sets and AGI's 
   decision (draw 104 as an outline, or leave 104 off the TTF map so `auto`/svf draws it); P10 has no outline feature.
 - Not reachable natively: the forced RGB -> CLUT8 screen change (no game here changes format) and the no-map warning; both are covered by
   the SCI/SCUMM tests of T3b.
+
+### T4 review follow-ups (Opus REVISE: S1, S2, M1, M2, M4, M3)
+
+- Correction to the first T4 notes: the noft `EncodingTestSuite` failures depend on the working directory of the run (a directory
+  that is not the build dir); from the build dir both host runners (ft, noft) exit 0, and the base noft shows the same cwd artefact.
+  The 3.9 bit-identity note above was wrong (the test never took the table path); the test is rewritten (S2).
+- S1: the direct blend reached no game (SCI composes in `UpscaledGfxDriver::compositeText`, which always built a table). Now one
+  routine, `TextCompose::composeRows(plane, rect, dst, pitch, originX, originY, fmt, palette, mode)`, decides (`blendsDirectly()`:
+  2-byte kBlend, 8-bit coverage, no MMX) and is called by `compositeRect()` and by the SCI driver; SCUMM already blended with
+  `blendPixel()`, AGI keeps its own `convertSpan` table (left out by the plan). Driver path, rgb565, 1920x20 px of NanumGothic-Bold
+  coverage (tool: `test/graphics/hires_text_measure.h`): old driver loop (table) 34.2 ns/px -> composeRows 6.5 ns/px; a 2 bpp plane
+  2.45 (old) vs 2.71 ns/px (new, same table path; the difference is measurement noise plus the clip). A non-MMX DOS machine (486)
+  with an 8 bpp face now also blends directly: about 3 divides a pixel against about 128 for every table refill, so it is probably
+  no slower, but this is NOT measured on real hardware. The MMX paths are untouched (`!useMMX()`).
+- S2: `test_composeRowsEqualsAnIndependentReference` compares every pixel of `composeRows` with a per-channel formula written in the
+  test (not `blendPixel`), on rgb565, rgb555, argb4444, xrgb8888 and argb8888, packed planes (only 0/85/170/255, asserted packed)
+  and fine planes (asserted fine), coverage 0 and 255 between partial values, kBlend and kThreshold, a rectangle clipped to the
+  plane, a row past the 256 px chunk, a varied 251-colour palette, pixels outside the rectangle untouched. Mutants (suite fails
+  = killed): blendPixel +128 rounding killed; blendPixel `254 - cov` killed; direct path as kThreshold killed; `blendsDirectly`
+  ignoring packed killed; table-path solid 255 wrong killed; Blend16 green `254 - cov` killed. Survivors, all equivalent: `+128`
+  rounding in `Blend16::fill` and `254 - cov` / `cov + 1` on its red and blue channels. The table path only ever sees 0/85/170/255
+  in this test, and for those coverages `(num + 127) / 255` equals `(num + 128) / 255`, and a 5-bit channel cannot cross a rounding
+  step; the 8-bit path (where rounding differs) is the direct one, covered by the first mutants. Opus' 10e9-pixel brute force
+  covers the table path with all coverages.
+- M1: the goldens assert on FreeType 2.13.x: 0 differences in the exact, cut and moved classes, `exactAsserted >= 178` (17 for NG16P8)
+  and the moved set `{U+005C}`; other versions only report. The FreeType version is printed (2.13.2 here). Mutants: the quantize2
+  rounding on the TrueType side (exact class fails), the cut compare (cut class fails).
+- M2: LB2 memory re-measured with the raster cache filled to its 4 MB budget (every Hangul syllable and CJK ideograph drawn in all
+  sets; tool `hires_text_measure.h`, run files in `~/work/tmp/p10-impl-ttf/t4/measure/`): +8.2 MB after build, +8.4 MB after drawing
+  the map's glyphs (cache 0.6 MB), and **+13.4 MB with the cache full** (VmHWM 23.8 MB from 10.4 MB start, same for the fit box: 24.3
+  from 10.9). The plan's budget statement becomes "about 13 MB at the peak for LB2 (fonts-cjk.dat NotoSansKR member read twice
+  4.8 MB, FreeType face and sized faces, full 4 MB raster cache)", not 8. This is a component measurement (test runner under a null
+  OSystem), not the game process.
+- M4: (1) ChainPJ glyphs (the 9 both faces have) as NG16P and as TrueType at rgb565, rgb555 and rgb888: all 9 differ by intensity
+  only ("levels": the 8-bit AA against the 2 bpp one), 0 shift, 0 width, 0 stray dot, 0 topology; differing screen pixels 361
+  (rgb565), 347 (rgb555), 389 (rgb888); a screen pixel never differs where the coverage does not (asserted). (2) `cell=glyph`
+  ghost check: `test_ttfOverhangLeavesNoGhostPixelsAfterTheBoxIsCleared`: the test font's 'J' reaches 2 hi-res px left of its pen;
+  the ink stays inside the text rect plus one low-res pixel of border and clearing that rect leaves the plane empty; clearing the
+  bare text rect leaves ink (mutant killed). (3) NEODG16A: scratch map `face=ht,neodg16a` (HRTEST.ttf, which has only 4 syllables,
+  then NEODG16A.SVF): the LB1 message boxes draw in NEODG16A's pixel Hangul (gallery `p10-ttf-lb1-scratch2-*`), so the third source
+  of a TTF+SVF chain draws. (4) Resolved-settings and screen lines (`Hi-res text: hires_text_font=... (game section [lb1])`,
+  `render target ...`, `screen format ...`) are in every native log (26 runs, `~/work/tmp/p10-impl-native/run-*/run.log`),
+  per-face lines in the TrueType ones. (5) DJGPP sizes after 3.9 (b7363c154da): sci 7,977,748, agi 6,211,178, scumm 8,577,520;
+  after S1 (composeRows, SCI driver): sci 7,978,700 (+952), agi 6,211,431 (+253), scumm 8,577,773 (+253).
+- O-2 (`light` hinting for serif faces) stays open for the owner; it waits for the owner's view of the gallery.
+- M3 (Camelot, harness repo branch `camelot-ttf-outline`): see the harness commits; summary: the shipped HIRESTTF.MAP mapped the outline
+  font 104 to the plain face and the white pass hid the black one. A TrueType 103 with the SVF outline 104 does not frame either:
+  the game lays the two fonts out separately, the TrueType advances differ from the outline's, so the rim drifts off the text
+  after a few characters (gallery `p10-ttf-cam2-ttf-sizebug-intro-4`). An inherited bare `size=16` also scaled the 20 px outline
+  (`size=0` in a section does not override an inherited size). Chosen: the pair (103 body, 104 outline) stays on the SVF faces
+  in the TrueType map, no `size=` on the bare section or the pair, ids 0, 1, 4 are TrueType (`gowun.ascent=15`, size 17 for 1 and
+  4). The intro then reads as in SVF (white text, black rim, same lines).
+  LB1 and LB2 (list only): their SVF maps have no outline (`O.SVF`) faces and no paired ids; LB1's HIRESVF uses per-id decorative
+  faces (marus24a, munjo, nsqrr36a/nsqrb36a at 36 px, dkbhg40) that HIRESTTF.MAP replaces with batang at size 18 for ids 1, 4, 8,
+  40, 41; a colour 0 / colour 15 double draw was not checked at run time for them.
