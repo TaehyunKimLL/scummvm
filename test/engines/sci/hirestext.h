@@ -782,4 +782,42 @@ public:
 			TS_ASSERT_EQUALS(static_cast<const Graphics::TtfGlyphSource *>(set->getChain(0)->getSource(0))->getSizedFace()->getHinting(),
 			                 Graphics::kHiResHintNone);
 	}
+
+	// The text scale belongs to the picked map: a re-pick that switches maps resolves it again.
+	void test_rePickResolvesTheTextScaleOfTheNewMap() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		addTtfFace(files);
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[render]\nscale=1\n[fonts]\nko=data:fx/HRTEST.ttf\n[font]\nface=ko\n");
+		files.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes, n;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT_EQUALS(t.getTextScale(), 1);
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), n);
+		TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+		TS_ASSERT_EQUALS(t.getTextScale(), (int)Sci::SciHiResText::kScale);
+	}
+
+	// No map for the new screen: the old TrueType map stays, and nothing TrueType is built for the CLUT8 screen.
+	void test_noMapForTheNewScreenDrawsNoTtf() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		addTtfFace(files);
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());	// no engine map in these files
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes, n;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), n);
+		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);	// the old map stays
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		const Graphics::HiResFontSet *set = t.getFontSet(0);
+		TS_ASSERT(set == nullptr || !firstSourceIsTtf(set));
+	}
 };
