@@ -2,6 +2,10 @@
 
 #include "test/graphics/hires_support.h"
 #include "test/graphics/svf_fixture_aa.h"
+#include "test/graphics/hires_ttf_fixture.h"
+
+#include "graphics/hires_text/ttf_glyph_source.h"
+#include "graphics/hires_text/ttfface.h"
 #include "test/system/null_osystem.h"
 
 #include "sci/graphics/hirestext.h"
@@ -610,5 +614,110 @@ public:
 
 	void test_gameFontInkBottomOfTheResourceFormat() {
 		TS_ASSERT_EQUALS(Sci::GfxFont().getInkBottom('H'), -1); // the base class has no glyphs
+	}
+
+	// --- P10 T3b: TrueType maps, the per-candidate pick and the re-pick on a screen change ---
+
+	static const char *ttfMap() {
+		return "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\n[font]\nface=ko\n";
+	}
+
+	static void addTtfFace(HiResTest::MemoryFiles &files) {
+		files.addBytes("data/fx/HRTEST.ttf", kHrTestTTF, sizeof(kHrTestTTF));
+	}
+
+	static bool firstSourceIsTtf(const Graphics::HiResFontSet *set) {
+		return set && set->getChain(0)->getSourceCount() && !set->getChain(0)->getSource(0)->getSvfRun();
+	}
+
+	void test_ttfMapIsPickedAndBuildsATtfSource() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());
+		addTtfFace(files);
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		const bool ft = Graphics::TtfLibrary::isBuilt();
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT_EQUALS(t.getPick().kind, ft ? Graphics::kHiResFontTtf : Graphics::kHiResFontAuto);	// without FreeType: the default map
+		if (!ft)
+			return;
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb888);
+		TS_ASSERT(firstSourceIsTtf(t.getFontSet(0)));
+	}
+
+	// LB1 and Camelot (HIRESTTF.MAP only): where TrueType cannot draw the engine's map is used, with the reason in the notes.
+	void test_ttfMapOnAClut8ScreenFallsBackToTheEngineMap() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());
+		addTtfFace(files);
+		files.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		Graphics::HiResOptions o;
+		o.target = Graphics::kHiResTargetClut8;
+		TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT_EQUALS(notes.back(), Common::String("using ") + Sci::SciHiResText::kDefaultMap);
+		TS_ASSERT(t.getFontSet(0) && !firstSourceIsTtf(t.getFontSet(0)));
+	}
+
+	void test_explicitTtfMapWithBlendOffUsesTheEngineMap() {
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());
+		addTtfFace(files);
+		files.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		Graphics::HiResOptions o;
+		o.mapSet = true;
+		o.map = "HIRESTTF.MAP";
+		o.blend = Graphics::kHiResBlendOff;
+		TS_ASSERT(t.setup(&files, o, Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+	}
+
+	// RGB -> CLUT8 screen: the pick runs again, the TrueType map gives way to the engine's map (no Hangul-less game font).
+	void test_screenChangeToClut8RepicksTheEngineMap() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());
+		addTtfFace(files);
+		files.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
+		TS_ASSERT(firstSourceIsTtf(t.getFontSet(0)));
+		const uint gen = t.getGeneration();
+		Common::Array<Common::String> n;
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), n);
+		TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT(t.getGeneration() != gen);
+		TS_ASSERT(t.getFontSet(0) && !firstSourceIsTtf(t.getFontSet(0)));
+		TS_ASSERT_EQUALS(t.getComposeMode(), Graphics::TextCompose::kStamp);
+	}
+
+	// RGB -> another RGB screen keeps the TrueType map (it draws there), with the new target's sections.
+	void test_screenChangeToAnotherRgbKeepsTheTtfMap() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());
+		addTtfFace(files);
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		Common::Array<Common::String> n;
+		t.setScreenFormat(Graphics::hiResTargetFormat(Graphics::kHiResTargetRgb565), n);
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
+		TS_ASSERT(firstSourceIsTtf(t.getFontSet(0)));
 	}
 };
