@@ -532,7 +532,7 @@ Shipped maps do not use `[ttf]`.
       a guard there would shrink faces the SVF path leaves alone), and the TTF's final box fails the **same `needsFit` rule** (with
       `align=cell`, `a_j > fitLine`; with `align=game`/`font`, `h_j > fitLine`; or the width check), then `P_j` goes down by 1 px and
       **h and a follow P, not the chain factor**: `h_j = round(h0_j x P_j / P0_j)`, `a_j = round(a0_j x P_j / P0_j)` (or
-      `chooseAscent(P_j, h_j)` when no ascent is given), half up as in step 5. At most 8 steps; each step that is taken leaves the note
+      `chooseAscent(P_j, h_j)` when no ascent is given), half up as in step 5. At most 8 steps; a face that took K > 0 steps leaves one note
       `font N: face NAME is P px, K below its rounded size, to fit the engine's L px cell`, with `; it still overruns` appended
       after the eighth (decided in rev 8; tested with `==`). This covers the case where the TTF's rounded metrics overrun the cell by a
       pixel (SCUMM `hires_text.cpp:151`, AGI `agi/hirestext.cpp:205-206`).
