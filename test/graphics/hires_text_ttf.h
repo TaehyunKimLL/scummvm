@@ -24,10 +24,12 @@
 #include "common/algorithm.h"
 #include "common/memstream.h"
 
+#include "graphics/hires_text/font_set.h"
 #include "graphics/hires_text/glyph_source.h"
 #include "graphics/hires_text/ttf_glyph_source.h"
 #include "graphics/hires_text/ttfface.h"
 
+#include "test/graphics/hires_support.h"
 #include "test/graphics/hires_ttf_fixture.h"
 
 // A test that needs FreeType is skipped without it. TS_SKIP only throws when exceptions are enabled, so return as well.
@@ -331,6 +333,37 @@ public:
 		TS_ASSERT(s->draw('I', 10, 30, 64, 64, Plots::plot, &i, nullptr));
 		TS_ASSERT_EQUALS(i.dots.size(), 24u);
 		TS_ASSERT_EQUALS(s->getFailedCount(), 1u);
+	}
+
+	// The library warns about a glyph that fails at draw time, after any build; HiResFaceCache::takeTtfWarnings hands the line out
+	// once (the engines report it from getFontSet()/glyph(), not only from a build).
+	void test_aGlyphFailureWarningIsTakenThroughTheFaceCacheOnce() {
+		NEEDS_FREETYPE();
+		const Common::Array<byte> b = HiResTest::brokenATtf();
+		HiResTest::MemoryFiles files;
+		files.addBytes("data/fx/BAD.ttf", b.data(), b.size());
+		Graphics::HiResFaceCache cache(files);
+		Graphics::HiResFaceRef ref;
+		ref.name = "bad";
+		ref.data = true;
+		ref.path = Common::Path("fx/BAD.ttf", '/');
+		Common::Array<Common::String> w, out;
+		Graphics::TtfFace *face = cache.getTtf(ref, Graphics::kHiResLoadAuto, w);
+		TS_ASSERT(face != nullptr);
+		if (!face)
+			return;
+		cache.takeTtfWarnings(out);
+		TS_ASSERT(out.empty());	// nothing before a glyph fails
+		Graphics::TtfSizedFace *s = cache.getTtfLibrary()->sizedFace(face, 16, Graphics::kHiResHintNone);
+		Plots p;
+		TS_ASSERT(!s->draw('A', 10, 30, 64, 64, Plots::plot, &p, nullptr));
+		cache.takeTtfWarnings(out);
+		TS_ASSERT_EQUALS(out.size(), 1u);
+		if (out.size())
+			TS_ASSERT(out[0].contains("glyph") && out[0].contains("draws nothing"));
+		out.clear();
+		cache.takeTtfWarnings(out);
+		TS_ASSERT(out.empty());	// handed out once
 	}
 
 	// A failed glyph advances the source's missing advance, like a glyph the face lacks (rev 7); a face's own answer stays 0.

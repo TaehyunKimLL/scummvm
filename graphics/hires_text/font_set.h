@@ -93,6 +93,9 @@ public:
 	TtfLibrary *getTtfLibrary();
 	/** The warnings the sized faces gave since the last call (a glyph that failed): appended to @p out. No library is made for it. */
 	void takeTtfWarnings(Common::Array<Common::String> &out);
+	/** takeTtfWarnings() and warning() for each line (the engines call it where text is measured or drawn); the lines reported so far count. */
+	void reportTtfWarnings();
+	uint getTtfWarningsReported() const { return _ttfReported; }
 	uint getCount() const { return _faces.size(); }
 	/**
 	 * The bits per pixel of the face @p ref names, read through a streamed open that is closed again: nothing is cached or
@@ -115,6 +118,7 @@ private:
 	uint32 _wholeLimit;
 	Common::HashMap<Common::String, SvfFace *> _faces; ///< by HiResFaceRef::key(); nullptr: failed
 	Common::HashMap<Common::String, bool> _warmed;     ///< faces whose [preload] list was read
+	uint _ttfReported;
 	TtfLibrary *_ttf;                                  ///< made on first use; owns every TtfFace and sized face
 	Common::HashMap<Common::String, TtfFace *> _ttfFaces; ///< by HiResFaceRef::key(); nullptr: failed
 };

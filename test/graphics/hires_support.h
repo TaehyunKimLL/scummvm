@@ -30,6 +30,7 @@
 #include "graphics/hires_text/hires_files.h"
 #include "graphics/hires_text/text_plane.h"
 
+#include "test/graphics/hires_ttf_fixture.h"
 #include "test/graphics/svf_fixture.h"
 
 namespace HiResTest {
@@ -108,6 +109,32 @@ inline Common::Array<byte> coverageOf(const Graphics::TextPlane &plane) {
 		for (int x = 0; x < plane.getWidth(); ++x)
 			out[y * plane.getWidth() + x] = plane.getCoverage(x, y);
 	return out;
+}
+
+/** The test TrueType font with glyph 3 ('A') given an impossible contour count: the other glyphs still draw. */
+inline Common::Array<byte> brokenATtf() {
+	Common::Array<byte> b(kHrTestTTF, sizeof(kHrTestTTF));
+	const uint n = (uint16)(b[4] << 8 | b[5]);
+	uint32 head = 0, loca = 0, glyf = 0;
+	for (uint i = 0; i < n; ++i) {
+		const byte *e = &b[12 + 16 * i];
+		const uint32 off = (uint32)e[8] << 24 | (uint32)e[9] << 16 | (uint32)e[10] << 8 | e[11];
+		if (!memcmp(e, "head", 4))
+			head = off;
+		else if (!memcmp(e, "loca", 4))
+			loca = off;
+		else if (!memcmp(e, "glyf", 4))
+			glyf = off;
+	}
+	const bool longLoca = (uint16)(b[head + 50] << 8 | b[head + 51]) != 0;
+	uint32 off;
+	if (longLoca)
+		off = (uint32)b[loca + 12] << 24 | (uint32)b[loca + 13] << 16 | (uint32)b[loca + 14] << 8 | b[loca + 15];
+	else
+		off = (uint32)(b[loca + 6] << 8 | b[loca + 7]) * 2;
+	b[glyf + off] = 0x7f;
+	b[glyf + off + 1] = 0xff;
+	return b;
 }
 
 } // End of namespace HiResTest

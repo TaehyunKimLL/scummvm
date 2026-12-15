@@ -119,6 +119,7 @@ public:
 	uint scaleWarnings() const { return _scaleWarnings; }
 	/** How many faces the cache holds (tests): the RGB-only faces of a CLUT8 run are not among them. */
 	uint getFaceCacheCount() const { return _faces ? _faces->getCount() : 0; }
+	uint getTtfWarningsReported() const { return _faces ? _faces->getTtfWarningsReported() : 0; }
 	/** How many times a rebuild for the screen the backend gave failed and the old target stayed (setScreenFormat()). */
 	uint rebuildWarnings() const { return _rebuildWarnings; }
 

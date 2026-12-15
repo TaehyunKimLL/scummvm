@@ -38,7 +38,7 @@
 
 namespace Graphics {
 
-HiResFaceCache::HiResFaceCache(HiResFiles &files, uint32 wholeLimit) : _files(files), _wholeLimit(wholeLimit), _ttf(nullptr) {
+HiResFaceCache::HiResFaceCache(HiResFiles &files, uint32 wholeLimit) : _files(files), _wholeLimit(wholeLimit), _ttfReported(0), _ttf(nullptr) {
 }
 
 HiResFaceCache::~HiResFaceCache() {
@@ -62,6 +62,17 @@ HiResFaceKind peekKind(Common::SeekableReadStream *stream) {
 void HiResFaceCache::takeTtfWarnings(Common::Array<Common::String> &out) {
 	if (_ttf)
 		_ttf->takeWarnings(out);
+}
+
+void HiResFaceCache::reportTtfWarnings() {
+	if (!_ttf)
+		return;
+	Common::Array<Common::String> lines;
+	_ttf->takeWarnings(lines);
+	for (uint i = 0; i < lines.size(); ++i) {
+		warning("Hi-res text: %s", lines[i].c_str());
+		++_ttfReported;
+	}
 }
 
 TtfLibrary *HiResFaceCache::getTtfLibrary() {

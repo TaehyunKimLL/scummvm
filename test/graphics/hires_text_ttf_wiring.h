@@ -72,11 +72,12 @@ class HiResTextTtfWiringTestSuite : public CxxTest::TestSuite {
 			cache = new Graphics::HiResFaceCache(files);
 		}
 		~Rig() { delete cache; }
-		bool build(int id, Graphics::HiResFontSet &set, int multiplier = 1) {
+		bool build(int id, Graphics::HiResFontSet &set, int multiplier = 1, bool ttfDraws = true) {
 			Common::Array<Common::String> w;
 			const Graphics::HiResIdPlan plan = Graphics::compileIdPlan(map, id, w);
 			Graphics::HiResBuildParams params;
 			params.multiplier = multiplier;
+			params.ttfDraws = ttfDraws;
 			const bool ok = set.build(plan, map, *cache, warnings, params);
 			return ok;
 		}
@@ -246,5 +247,39 @@ public:
 		TS_ASSERT(set.getChain(0)->getSource(0)->getSvfRun() != nullptr);
 		TS_ASSERT(r.warnings.empty());
 		TS_ASSERT(set.getNotes().empty());
+	}
+
+	// P10 3.5 safety net: a screen that cannot draw TrueType (params.ttfDraws false) builds the chain without its TrueType faces,
+	// with one note per face and chain; the exact texts are part of the engine log.
+	void test_ttfDrawsFalseLeavesTheTtfFaceOutWithANote() {
+		Rig r;
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(1, set, 1, false));	// face=ttf,ng16p
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 1u);
+		TS_ASSERT(set.getChain(0)->getSource(0)->getSvfRun() != nullptr);
+		TS_ASSERT_EQUALS(set.getNotes().size(), 1u);
+		if (set.getNotes().size() == 1) {
+			const char *const want = Graphics::TtfLibrary::isBuilt() ? "font 1: face ttf is TrueType (anti-aliased only); not used on this screen" :
+			                                                           "font 1: face ttf is TrueType; this build has no FreeType";
+			TS_ASSERT_EQUALS(set.getNotes()[0], want);
+		}
+		// The same note is not given twice for the same face.
+		Graphics::HiResFontSet again;
+		TS_ASSERT(r.build(1, again, 2, false));
+		TS_ASSERT_EQUALS(again.getNotes().size(), 1u);
+	}
+
+	void test_aTtfOnlyChainWithoutDrawsBuildsNothing() {
+		Rig r;
+		Graphics::HiResFontSet set;
+		TS_ASSERT(!r.build(2, set, 1, false) || set.getChainCount() == 0);	// face=ttf only
+		TS_ASSERT_EQUALS(set.getNotes().size(), 1u);
+	}
+
+	void test_takeTtfWarningsOnACacheThatNeverUsedTtfIsEmpty() {
+		Rig r;
+		Common::Array<Common::String> out;
+		r.cache->takeTtfWarnings(out);
+		TS_ASSERT(out.empty());
 	}
 };

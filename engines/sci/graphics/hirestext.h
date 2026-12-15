@@ -85,6 +85,7 @@ public:
 	void setScreenFormat(const Graphics::PixelFormat &format, Common::Array<Common::String> &notes);
 	/** Changes whenever the font sets were replaced (setScreenFormat): fonts built over the old sets are stale. */
 	uint getGeneration() const { return _generation; }
+	uint getTtfWarningsReported() const { return _faces ? _faces->getTtfWarningsReported() : 0; }
 	/** True, and @p seen updated, when the font sets were replaced since @p seen (the font cache then rebuilds its fonts). */
 	bool takeStale(uint &seen) const {
 		if (seen == _generation)

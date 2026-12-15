@@ -738,5 +738,28 @@ public:
 		TS_ASSERT_EQUALS(t.getFontSet(0)->getChain(0)->getSourceCount(), 1u);
 		TS_ASSERT(t.getFontSet(0)->getChain(0)->getSource(0)->getSvfRun() != nullptr);
 	}
-};
 
+	// A glyph that fails to load shows up while text is measured or drawn, after the set was built: the next getFontSet() reports it.
+	void test_aTtfGlyphFailureIsReportedAfterTheBuild() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		const Common::Array<byte> bad = HiResTest::brokenATtf();
+		files.addBytes("data/fx/HRTEST.ttf", bad.data(), bad.size());
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
+		const Graphics::HiResFontSet *set = t.getFontSet(0);
+		TS_ASSERT(set != nullptr);
+		TS_ASSERT_EQUALS(t.getTtfWarningsReported(), 0u);
+		if (set)
+			set->getAdvance('A', nullptr);	// the glyph fails
+		t.getFontSet(0);
+		TS_ASSERT_EQUALS(t.getTtfWarningsReported(), 1u);
+		t.getFontSet(0);
+		TS_ASSERT_EQUALS(t.getTtfWarningsReported(), 1u);	// once
+	}
+};
