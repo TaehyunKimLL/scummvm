@@ -230,3 +230,72 @@ Commits: f4bcf9b645d (red tests), 25aa00ab294 (code), 29004d67dfc (HRPART rows).
   c95649b761c exit 0 (`~/work/tmp/p10-impl-t0/dump-evidence/new-t2r-29004d67dfc.txt`). Host runner exit 0 on the FreeType build (0 `GOLDEN-SKIPPED`) and on `--disable-freetype2`
   (3 expected `GOLDEN-SKIPPED ... no FreeType`); ASan on the TTF, wiring, font-set and real-font suites 0 sanitizer lines; AGI golden 18 OK; DJGPP sci 7,957,288 B, agi 6,189,624 B,
   scumm 8,557,733 B, all linked without FreeType.
+
+## T3a (map): `[ttf]`, keying, the size rule, failed-glyph advance
+
+Commits on `ko-2026.4-ttf-impl` after 3ddb0382d19 (red test commits first, each shown failing before the fix):
+4afa46ee925 (types + parser/keying tests, red), d1ab3d09ae8 (parser, `variant` in `key()`, `sameChain`, `getTtf` index), 724df24787d (failed-glyph test, red),
+51131bce991 (failed glyph advances `_missing`), 9b2908a4e72 (size rule tests A-L, red), 870103aa4b6 (size rule + guard), dbcf0b79b07 and daabd547ece (tests for
+surviving mutants), bac2554f7e5 (answered advance survives a render failure, red), 32d35683afa (rev 7 refinement: advance cache before the failed set).
+Red logs: `~/work/tmp/p10-impl-ttf/t3a/red-*.log`.
+
+### Decisions where the plan is silent (listed, not silently fixed)
+1. Parser messages (tested exactly): `'ko.px' value '3' is not 4..255` (same for `height`; `ascent` 1..255, `index` 0..65535), `hinting 'x' is not normal, light or none`,
+   `[ttf] names 'x', which [fonts] does not`, `[ttf] names 'x', which is not a TrueType or OpenType face` (an SVF-named face: warned and ignored; the plan says nothing),
+   `unknown key 'ko.size'`, `'ko.instance': variable fonts are not supported yet` (T7 keys, also `wght wdth opsz slnt ital axis.*`),
+   `'ko.ascent' 20 is above the cell height 16; clamped` (reported at the line of the `ascent` key; only when `px` or `height` is set at parse time, otherwise `a` is clamped to `h` by `sizedFace`).
+2. `variant` is the decimal collection index and only for index > 0 (`data:x.ttc#1`); `index=0` is the same face as no option.
+3. Step 6 "step 5 repeats": I take `P` down by 1 and recompute `h = round(h0 P/P0)`, `a = round(a0 P/P0)` (ratio P/P0, not the chain factor). The guard runs only with `cell=glyph`
+   and `fitLine > 0` (the plan's wording is "if fitLine > 0"; cell=game never fits, so a guard there would shrink faces the SVF path leaves alone). The note text:
+   `font N: face NAME is P px, K below its rounded size, to fit the engine's L px cell`, plus `; it still overruns` after 8 steps.
+4. TrueType box for the fit = `(a, h, maxCellWidth)` of the sized face at P0/h0/a0 (a = chosen ascent when unset). This opens one extra sized face per TTF (cached).
+5. The guard under `align=game`/`font` cannot trigger with this fixture or by argument: `fitFactor` already fits the whole line with ceiling rounding, and the final `h = round(h0 r)` is never above that
+   ceiling; a scan of px 8..20, fit 8..30, size 8..40, fitWidth 8..40 found no case. Tested as "takes no step" (test_guardUnderAlignGameTakesNoStep). Only `align=cell` (ascent rule) triggers it:
+   px=8, size=13, fit=11 -> 12 px (1 step); size=21, fit=18 -> 19 px (2 steps). The 8-step cap and the "still overruns" note are not reachable with HRTEST (max 2 steps seen).
+6. Worked case K/L in a mixed chain (`ko,ngotb16`, align=game) gives 15/16, not 1/1: the TTF ascent 15 over the SVF ascent 14 makes the 1/1 line 17 rows (test_mixedChainFitsTogether). Not a plan error; case K/L are TTF only.
+7. A `[ttf]` option of a name used by an inline face is impossible (names are `[A-Za-z0-9_-]`), as planned; inline faces untouched (test).
+8. Task 11b as refined: `isFailed(cp)` is pure; the source uses `advanceFailed(cp)` = failed and no advance answered, so a glyph measured before it failed at render keeps its advance.
+
+### Mutants (T3a logic; "caught by" = the suite that failed). M1-M31 first run, M32-M36 later; the three survivors were closed or are equivalent
+| # | Mutant | Result |
+|---|---|---|
+| M01 | round half up -> floor | caught (sizing) |
+| M02 | T ignores h0 | caught (sizing, wiring: crash) |
+| M03 | default own size 16 -> 18 | caught (sizing, wiring) |
+| M04 | no exact TTF-only branch | caught (sizing, wiring) |
+| M05 | multiplier m = 1 | caught (sizing, wiring) |
+| M06 | fit not gated on cell=glyph | caught (sizing) |
+| M07 | no guard | caught (sizing) |
+| M08 | guard cap 8 -> 1 | caught (sizing) |
+| M09 | guard keeps r instead of P/P0 | caught (sizing) |
+| M10 | `hinting=` option dropped | survived, then caught by test_hintingOptionSelectsTheSizedFace |
+| M11 | guard ignores align | caught (sizing) |
+| M12 | explicit ascent clamp to 1024 | survives: equivalent, `sizedFace` clamps the ascent to the height itself |
+| M13 | TTF box width 0 in the fit | survived (the guard rescued 24 -> 16 in 8 steps), then caught with size 28 |
+| M14-M16 | `px`/`ascent`/`height` options dropped | caught (sizing) |
+| M17 | chainFactor failure keeps no m/1 | caught (sizing, wiring) |
+| M18 | SVF run scale skipped | caught (sizing) |
+| M19 | sized face ignores hinting | survived, then caught (hinting test) |
+| M20 | TTF boxes not in the fit | caught (sizing) |
+| M21 | `variant` not in `key()` | caught (font_map, id_plan, sizing) |
+| M22 | `sameChain` without names | caught (id_plan) |
+| M23 | parser ascent clamp off by one | survived, then caught (boundary test 17 > 16) |
+| M24 | `px` lower bound 3 | caught (font_map) |
+| M25, M26 | index / variant not set on the face | caught |
+| M27 | `ttf` an unknown section | caught |
+| M28 | source ignores failed glyph | caught (ttf) |
+| M29 | `getTtf` opens index 0 | caught (sizing) |
+| M30 | T7 keys not reserved | caught (font_map) |
+| M31 | non-font face name not checked | caught (font_map) |
+| M32 | guard box width 0 | survives: at the final P the width is P (<= the ceiling the fit used); unreachable with HRTEST |
+| M33 | failed set before advance cache | caught (ttf) |
+| M34 | `advanceFailed` ignores answered advance | caught (ttf) |
+| M35 | source uses `isFailed` | caught (ttf) |
+| M36 | load failure not remembered | caught (ttf) |
+Logs: `~/work/tmp/p10-impl-ttf/t3a/mutants*.log`.
+
+### Gates (HEAD 32d35683afa)
+- Host runner, FreeType build: exit 0, 0 `GOLDEN-SKIPPED`; `--disable-freetype2` build: exit 0, 3 expected `GOLDEN-SKIPPED ... no FreeType`.
+- ASan (debug host, `allocator_may_return_null=1`): sizing, TTF, wiring, font-map, id-plan, font-set suites exit 0, 0 sanitizer lines.
+- AGI golden `python3 -I tools/korean/test_agi_golden.py`: 18 OK. mapcheck over the 57 maps of the dump set (incl. LB1, Camelot, LB2 `hiresttf.map`): 0 warnings, 0 load failures.
+- DJGPP (no FreeType) sci 7,967,097 B, agi 6,203,148 B, scumm 8,568,054 B: exit 0, irqcheck passed.
