@@ -371,10 +371,10 @@ public:
 		TS_ASSERT_EQUALS(ttf(set, 0)->getAscent(), 16);
 	}
 
-	// The width of a TrueType box counts in the fit: a 16 px face (16 wide) at 24 does not fit a 16 wide cell.
+	// The width of a TrueType box counts in the fit: a 16 px face (16 wide) at 28 does not fit a 16 wide cell (more steps than the guard takes).
 	void test_widthOfTheTtfBoxIsFitted() {
 		NEEDS_FT();
-		Rig r("[font]\nface=ko\nsize=24\ncell=glyph\nalign=cell\n");
+		Rig r("[font]\nface=ko\nsize=28\ncell=glyph\nalign=cell\n");
 		Graphics::HiResFontSet set;
 		TS_ASSERT(r.build(0, set, 1, 40, 16));
 		checkTtf(set, 0, 16, 16);
