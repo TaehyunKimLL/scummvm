@@ -333,6 +333,29 @@ public:
 		TS_ASSERT_EQUALS(s->getFailedCount(), 1u);
 	}
 
+	// A failed glyph advances the source's missing advance, like a glyph the face lacks (rev 7); a face's own answer stays 0.
+	void test_aFailedGlyphAdvancesTheMissingAdvance() {
+		NEEDS_FREETYPE();
+		Common::Array<byte> b(kHrTestTTF, sizeof(kHrTestTTF));
+		const uint32 head = tableOffset(b, "head"), loca = tableOffset(b, "loca"), glyf = tableOffset(b, "glyf");
+		const bool longLoca = be16(b, head + 50) != 0;
+		const uint32 off = longLoca ? be32(b, loca + 4 * 3) : (uint32)be16(b, loca + 2 * 3) * 2;
+		b[glyf + off] = 0x7f;
+		b[glyf + off + 1] = 0xff;
+		Lib l;
+		TS_ASSERT(l.open(b.data(), b.size()));
+		Graphics::TtfSizedFace *s = sized(l, 16);
+		Graphics::TtfGlyphSource src(s, 7);
+		TS_ASSERT_EQUALS(src.getAdvance('A'), 7);	// the first ask finds the failure
+		TS_ASSERT_EQUALS(src.getAdvance('A'), 7);	// and so does every later one
+		TS_ASSERT_EQUALS(s->getAdvance('A'), 0);
+		TS_ASSERT(s->isFailed('A'));
+		TS_ASSERT(!s->isFailed('I'));
+		TS_ASSERT_EQUALS(src.getAdvance('I'), s->getAdvance('I'));
+		Graphics::TtfGlyphSource zero(s);
+		TS_ASSERT_EQUALS(zero.getAdvance('A'), 0);	// a TrueType source's own missing advance is 0
+	}
+
 	// --- sized faces ---
 
 	void test_theSameArgumentsGiveTheSameSizedFace() {

@@ -96,6 +96,8 @@ public:
 	bool has(uint32 cp) const;
 	/** The linear advance of @p cp in px, rounded half to even (hiResTtfRoundAdvance()); 0 where the face has no glyph or the load failed. */
 	int getAdvance(uint32 cp);
+	/** True once the glyph of @p cp failed to load or render (counted in getFailedCount()); false for a code point the face lacks. */
+	bool isFailed(uint32 cp) const;
 	/**
 	 * Draws the glyph of @p cp with its pen at (@p x, @p yBaseline), ink at the pen plus the glyph's own bearings (not clipped
 	 * to the cell), through @p plot on a @p w x @p h area clipped to @p clip. Draws nothing, and returns false, for a code point

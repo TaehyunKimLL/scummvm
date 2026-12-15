@@ -440,6 +440,11 @@ int TtfSizedFace::getAdvance(uint32 cp) {
 	return adv;
 }
 
+bool TtfSizedFace::isFailed(uint32 cp) const {
+	const uint32 gi = _impl->face->glyphIndex(cp);
+	return gi && _impl->failed.contains(gi);
+}
+
 bool TtfSizedFace::draw(uint32 cp, int x, int yBaseline, int w, int h, void (*plot)(void *ctx, int16 x, int16 y, uint8 coverage), void *ctx,
                         const Common::Rect *clip) {
 	TtfSizedData *d = _impl;
@@ -744,6 +749,7 @@ TtfSizedFace::~TtfSizedFace() {}
 bool TtfSizedFace::has(uint32 cp) const { return false; }
 void TtfSizedFace::fail(uint32 glyph, int err) {}
 int TtfSizedFace::getAdvance(uint32 cp) { return 0; }
+bool TtfSizedFace::isFailed(uint32 cp) const { return false; }
 bool TtfSizedFace::draw(uint32 cp, int x, int yBaseline, int w, int h, void (*plot)(void *ctx, int16 x, int16 y, uint8 coverage), void *ctx,
                         const Common::Rect *clip) {
 	return false;
