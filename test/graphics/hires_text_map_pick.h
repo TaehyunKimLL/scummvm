@@ -176,7 +176,7 @@ public:
 		TS_ASSERT_EQUALS(p.kind, Graphics::kHiResFontTtf);
 		TS_ASSERT_EQUALS(p.target, Graphics::kHiResTargetRgb565);	// a TrueType face is coverage: rgb where offered
 		TS_ASSERT_EQUALS(p.blend, Graphics::kHiResBlendAuto);
-		TS_ASSERT(notes.empty());
+		TS_ASSERT_EQUALS(notes.size(), 2u);	// the svf and bitmap maps are not in the game folder
 	}
 
 	void test_ttfMapPassedOverWhereItCannotDraw() {
@@ -236,7 +236,7 @@ public:
 		Graphics::HiResPick p;
 		Common::Array<Common::String> notes;
 		TS_ASSERT(!pickOn(files, o, kClut8 | kRgb565, p, notes));
-		TS_ASSERT_EQUALS(notes.size(), 1u);
+		TS_ASSERT_EQUALS(notes.size(), 3u);	// plus the svf and bitmap maps, which are not in the game folder
 		TS_ASSERT_EQUALS(notes[0], "hires_text_font=ttf: this build has no FreeType; TrueType maps are not read");
 	}
 

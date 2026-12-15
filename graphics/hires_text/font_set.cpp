@@ -28,6 +28,7 @@
 
 #include "graphics/hires_text/face_kind.h"
 #include "graphics/hires_text/hires_files.h"
+#include "graphics/hires_text/hires_options.h"
 #include "graphics/hires_text/placement.h"
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/text_plane.h"
@@ -137,6 +138,8 @@ SvfFace *HiResFaceCache::get(const HiResFaceRef &ref, HiResLoadMode mode, Common
 
 uint HiResFaceCache::probeBpp(const HiResFaceRef &ref) {
 	const Common::Path path = _files.locate(ref);
+	if (hiResHasFontExtension(ref.path.baseName()))
+		return hiResTtfBuilt() && !path.empty() ? 8 : 0;	// TrueType (3.2): coverage where FreeType draws and the file is there
 	Common::SeekableReadStream *stream = path.empty() ? nullptr : _files.open(path);
 	if (!stream)
 		return 0;
