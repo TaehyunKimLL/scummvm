@@ -352,12 +352,32 @@ Decisions:
 - `build()` still drops TrueType faces with a note when `params.ttfDraws` is false (safety net; covers chains with a 1 bpp alternative).
 - `setScreenFormat` re-picks with `options.target = got`, `offered = 1u << got`; if nothing is found the old map stays with a note.
 
-Open points (not decided silently):
-- Note wording for the refusal (`, blend off` / `, text layer` suffixes; the no-FreeType wording) is mine.
-- Plan T3b tasks 17 (archive lookup in `hires_files`) and 18 (hinting setting, defaults key, log lines) and `[preload]` for TrueType faces
-  are NOT done here; `warm()` still handles streamed SVF faces only.
-- `takeTtfWarnings` in AGI buildSet is not test-covered: library warnings arise at draw time, after build (mutant E5 survives).
-- "Shipped packs' pick unchanged" is covered only through the byte-identity dump, not a dedicated pick dump.
+Accepted by the coordinator (T3b review): the refusal-note wording, the re-pick (`options.target = got`, `offered = 1u << got`), keeping the old
+map with a note when the re-pick finds none, the target note pushed for accepted maps only, and AGI never probing coverage (a TTF-only chain
+falls back to the default map; a chain with a 1 bpp alternative builds without the TTF face: "AGI needs no TTF").
 
-Mutants (T3b logic; suites MapPick, Options, FontSet, Sci, Scumm, Agi): 15 of 17 caught at first run; E2 (SCI params.ttfDraws) and E4
-(SCUMM text layer in params) survived until the chain-with-alternative tests were added, then both caught; E5 survives (above).
+T3b part 2 (tasks 17, 18, `[preload]`, pick dump, review follow-ups):
+- Archive lookup (`hires_files`): font extensions only, only when `hiResTtfBuilt()`, `fonts.dat` and `fonts-cjk.dat` opened lazily and
+  independently (roots first, then SearchMan), path `archive:<archive>/<member>`, deleted in `~HiResDiskFiles`. `test/module.mk` links
+  `libcompression.a` after the engine libraries (the graphics library now needs `makeZipArchive`). Tests: `hires_text_archive_files.h` with
+  a tiny stored-zip fixture written to `test/hrfiles-*/`; guarded by `USE_ZLIB`.
+- `hires_text_ttf_hinting = auto|normal|light|none` (auto = normal): option, defaults key, logged key, `HiResBuildParams::hinting`
+  (a face's `[ttf] hinting=` still wins), the three engines pass `_options.ttfHinting`. Per sized face one log line
+  (`Hi-res text: face ko = X.ttf #0 16 px (normal hinting, ascent 15, height 16, FreeType 2.13.2)`, also `debug()`), kept in the library for
+  `takeLogLines()` (tests); `TtfFace::setFileName()` is set by the cache.
+- `[preload]` of a TrueType face: ignored, one set note `font N: [preload] of face NAME is ignored: TrueType faces are not preloaded`.
+- TTF library warnings (a glyph that failed) arise while text is measured or drawn, i.e. after any build, so draining them only in `build()`
+  never surfaced them. New `HiResFaceCache::reportTtfWarnings()` (warning() per line, counted by `getTtfWarningsReported()`) is called by
+  SCI/SCUMM `getFontSet()` and by AGI `glyph()`; the build-time drain stays. Tested through SCI (the report arrives at the next call).
+- No-FreeType tests print `TEST-SKIPPED-NOFT` (TS_WARN, with file:line) instead of returning silently; the T4 gate can grep for it.
+- Pick dump (scratch, not committed: `~/work/tmp/p10-impl-pickdump/hires_text_zpick_dump.h`): 24 game folders + 57 explicit maps x sci/scumm/agi x
+  clut8/rgb565 x `hires_text_font` auto/ttf = 972 lines, base c95649b761c vs new. Only TrueType configurations differ (LB1, Camelot, LB2).
+  Result files in `~/work/tmp/p10-impl-ttf/t3b/pick-base.txt`, `pick-new.txt`, `pickdiff.txt`.
+
+New ambiguities (T3b part 2):
+- 3.5 checks every font value of the **targeted** map, so a face that is missing only in a `[font.N:clut8]` section (LSL1EGA/VGA `ghan,san`
+  when the `data` root lacks `SANGAM16.SVF`) now refuses the whole map and the engine map is used; base checked the untargeted map and
+  accepted it. With the shipped data folder in the roots nothing differs.
+- 3.5 says "nothing is preloaded" and a debug note; I put the note in the set's notes (visible in the log like the other build notes).
+- The archive path prefix and `TtfFace::getFileName()` are internal; `hires-map-v3.md` and `defaults.ini` were not edited (plan: documented later).
+- Mutant A5 (an archive that is missing is probed again on every miss) cannot be seen from the outputs; left as is.
