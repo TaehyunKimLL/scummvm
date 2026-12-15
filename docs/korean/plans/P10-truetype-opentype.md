@@ -1,6 +1,6 @@
 # P10: TrueType / OpenType faces for the hi-res text (desktop, anti-aliased only)
 
-Status: **plan only** (no engine code yet), revision 4. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`),
+Status: **plan only** (no engine code yet), revision 5. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`),
 rebased onto `ko-2026.4` at **`c95649b761c`**. Revision 1 (2026-12-08) was cross-reviewed by two lanes (Claude Fable:
 `~/work/tmp/p10-review/claude-fable.md`; agy: `~/work/scratch/review-lanes/p10-agy/out-r1.md`, section "Ranked Findings"); both said
 approve-with-changes. Revision 2 (2026-12-09) addressed every finding (section 15 is the review log, with the rev 3 re-review
@@ -9,7 +9,8 @@ proposal O-1..O-13 on 2026-12-15** (section 12 is the decided table). Revision 3
 citation against `c95649b761c`, which added the AGI RGB path (`engines/agi/rgb_screen.*`), `HiResFaceCache::probeBpp`,
 `needsFit(..., align)` and the font-apply faces and maps (section 14 lists the changes). Every claim about the code cites
 `file:line` at `c95649b761c`. Revision 4 (2026-12-15) addresses the rev 3 re-review (Claude Opus,
-`~/work/tmp/p10-review/r3-opus.md`, verdict READY; section 16). Lines in `docs/korean/hires-map-v3.md` were cited at an earlier commit and some have moved
+`~/work/tmp/p10-review/r3-opus.md`, verdict READY; section 16). Revision 5 folds in the second rev 3 lane (opencode,
+verdict REVISE; section 17). Lines in `docs/korean/hires-map-v3.md` were cited at an earlier commit and some have moved
 (`hiResFontKindBuilt` is now `hires_options.cpp:321-323`, not `:135`).
 
 Owner scoping (2026-12-08): the TrueType/OpenType path is for the **non-DOS ports** (Windows, Linux, macOS, and the other
@@ -107,7 +108,12 @@ changing no pixel.
   ascent/height from `size->metrics` (`:345-349`), sizes by points and DPI (`:305`), and offers render modes normal, light, mono
   and normal + mono grid (`ttf.h:45-67`, `ttf.cpp:318-339`). It supports stem darkening as an option (`:291-300`) and only the
   legacy `kern` table (`:577-605`). Its glyph images are private, and `loadTTFFont()` takes no face index (`ttf.h:107`). Its
-  handling of a negative bitmap pitch (`ttf.cpp:872-880`) does not follow FreeType's definition and must not be copied.
+  handling of a negative bitmap pitch (`ttf.cpp:875-879`: `src += (rows - 1) * srcPitch` with the negative pitch, then walk
+  forward) starts `(rows - 1) * |pitch|` bytes **before** `buffer`. FreeType's own code takes `buffer` as the start of the memory
+  in both flows, with the bottom row first when the pitch is negative, so the top row is at `buffer + (rows - 1) * |pitch|`
+  (FreeType 2.13.3 `src/smooth/ftgrays.c:2018-2023`: `origin`, the bottom-left, is `buffer` for a negative pitch;
+  `src/base/ftbitmap.c:96-119` copies the same way). FreeType's renderers produce a positive pitch, so the path is not reached in
+  practice. Either way P10 writes its own pitch handling (3.2) and does not copy this one.
 - `loadTTFFontFromArchive()` (`ttf.cpp:950-990`) looks for members in `fonts.dat`, then `fonts-cjk.dat`. When `fonts.dat` is
   missing it returns early, because `makeZipArchive(nullptr)` fails (`:961-964`), and never tries `fonts-cjk.dat`. It also checks
   only one extrapath. `dists/engine-data/fonts-cjk.dat` (38 MB) holds `NotoSansKR-Bold.otf` (2,334,176 bytes, CFF outlines).
@@ -333,8 +339,10 @@ public:
 - **Glyph errors.** If `FT_Load_Glyph` or `FT_Render_Glyph` fails for a code point the cmap maps (read error, bad glyph, out of
   memory), the glyph draws nothing and advances 0. The code point is remembered as failed and not retried, and one warning is given
   per face. A glyph with an empty bitmap (space) is a valid cached entry. A pixel mode other than `FT_PIXEL_MODE_GRAY` is a failed
-  glyph. Negative pitch is handled as FreeType defines it: the top row is at `buffer + (rows - 1) * |pitch|`. Plot coordinates are
-  clipped to `int16` before `PlotFunc`.
+  glyph. Negative pitch is handled as FreeType's own code does: `buffer` is the start of the memory in both flows; with a negative
+  pitch the bottom row comes first, so the top row is at `buffer + (rows - 1) * |pitch|` and each next row down is `pitch` (signed,
+  here negative) bytes further (`ftgrays.c:2018-2023`, `ftimage.h`: "the pitch is an offset to add to a bitmap pointer in order to
+  go down one row"). A unit test feeds a hand-made bottom-up bitmap. Plot coordinates are clipped to `int16` before `PlotFunc`.
 - **Variable fonts** (T7 only; O-10):
   - `FT_Get_MM_Var`; it fails when the library was built without GX support, which is one warning, and the default instance is used.
   - The base coordinates are the named instance's (`mmvar->namedstyle[instance - 1].coords`) or the axis defaults. Axis keys
@@ -510,7 +518,8 @@ Shipped maps do not use `[ttf]`.
 ### 3.5 Where TTF cannot draw: one rule, applied in the pick and in the build
 
 The rule `hiResTtfDraws(target, blend, textLayer)`, a new function in `hires_options.cpp`, holds when the build has FreeType (via
-`hiResTtfBuilt()`, which has a run-time test override), `target != clut8`, `blend != off` (O-13) and `!textLayer`. It is the only
+`hiResTtfBuilt()`: always false without `USE_FREETYPE2`; on a FreeType build true unless the run-time test override forces it to
+false, the only value the override can force), `target != clut8`, `blend != off` (O-13) and `!textLayer`. It is the only
 place this decision is made. The map pick, SCI, SCUMM and AGI all call it. `textLayer` is true only for the SCUMM FM-Towns layer;
 AGI's 1 bpp case is its CLUT8 target, which the rule already covers.
 
@@ -622,6 +631,11 @@ SCUMM `:89`; `hires-map-v3.md:49`), and only then is the map reloaded with the t
   `hires_text.cpp:87`); `HiResPickContext.faces` needs it at the pick (SCI `:71`, SCUMM `:76`), so the `new HiResFaceCache(*_files,
   options.wholeKb * 1024)` line moves above it, unchanged. AGI already makes its cache after the pick (`:97`) and its pick needs no
   cache (fixed CLUT8 target, extension rule only), so AGI stays as it is.
+- **SCI and SCUMM keep what the re-pick needs.** `setScreenFormat` (SCI `:119-142`, SCUMM `:119-131`) re-runs the pick (3.5), but
+  today neither engine keeps the pick's inputs (no `_options`, `_gameDir` or `_langFolder` in `engines/sci/graphics/hirestext.h` or
+  `engines/scumm/hires_text.h`; AGI keeps `_options`, `agi/hirestext.h:147`). Both engines store the `HiResOptions`, the game
+  directory, the language folder and the qualifiers given to `setup()`, so that the re-pick runs the same path (kind order or
+  `hires_text_map`, then the default-map fallback) with only `offered` changed.
 - **SCI** `hirestext.cpp`: the pick context (`offered`, `textLayer=false`, `_faces`) is passed in (`:71`). `:86-91` take
   `_pick.target` and `_pick.blend`; `loadTargetSections` (`:91`, `:138`) goes. `:144-150` `anyCoverageFace` moves into the pick.
   `:167-171` -> `set->hasCoverage()`. `params.ttfDraws` is set, and `setScreenFormat` (`:119-142`) re-runs the pick when the rule
@@ -708,7 +722,7 @@ Modified files:
 | `test/graphics/hires_text_shipped_maps.h` | `:124-126` -> `getFaceCount()`/`getFaceStatus(0)` |
 | `test/engines/sci/hirestext.h` | `:113-119` `chainBpps()` -> `getFaceBpp()` |
 | `test/engines/agi/hirestext.h` | `:340-345` `chainBpps()` -> `getFaceBpp()` |
-| `test/graphics/hires_text_hires_options.h` | `:137-144` `hiResFontOrder(ttf)` asserted for both values of the run-time override |
+| `test/graphics/hires_text_hires_options.h` | `:137-144` `hiResFontOrder(ttf)`: without FreeType ttf is never in the order; on a FreeType build it is, and with the override forcing false it is not (that two-state case under `#ifdef USE_FREETYPE2`, else `TS_SKIP`) |
 | `test/graphics/hires_text_map_pick.h` | per-candidate target cases (B2) |
 | `docs/korean/hires-map-v3.md`, `docs/korean/DESIGN.md` 5.2, `docs/korean/plans/P10-notes.md` | docs, results |
 
@@ -724,7 +738,7 @@ not upstream files, so they get no row. P10 adds **one** row, in the style of th
 
 | Topic | Upstream file | Change | Why |
 |---|---|---|---|
-| `ko/01-core` | `graphics/module.mk` | (P10) `hires_text/source_chain.o`, `face_kind.o`, `ttf_ascent.o`, `ttfface.o`, `ttf_glyph_source.o` | TrueType/OpenType faces for the hi-res text (`docs/korean/plans/P10-truetype-opentype.md`) |
+| `ko/01-core` | `graphics/module.mk` | (P10) `hires_text/source_chain.o`, `hires_text/face_kind.o`, `hires_text/ttf_ascent.o`, `hires_text/ttfface.o`, `hires_text/ttf_glyph_source.o` (the form of `graphics/module.mk:28-43`) | TrueType/OpenType faces for the hi-res text (`docs/korean/plans/P10-truetype-opentype.md`) |
 
 If T0 finds that a port needs a build change for FreeType (none is expected: `USE_FREETYPE2` exists, `configure:187`), that upstream
 file gets its own row then.
@@ -796,7 +810,8 @@ host builds (with and without FreeType).
 11. End-to-end `chooseAscent` against values dumped by mkfont **`0a7f037`**'s `choose_ascent()` (a T0 script importing that
     file, as `~/work/tmp/p10r3-review/asc.py` does; the table is checked in with the commit named) for NanumGothic-Bold 16/16 and
     18/18, GowunBatang-Bold 17/16, 18/18 and 18/16, NotoSansKR-Bold 16, and BM JUA 17/16 (a font-apply face baked without
-    `--ascent`); these tests skip if the fonts are absent and are run in T4.
+    `--ascent`). Written in T2; executed with the fonts present in T4 (they skip when the fonts are absent, and the T4 gate
+    requires that they ran).
 
 **T3a: map**
 
@@ -808,8 +823,9 @@ host builds (with and without FreeType).
 **T3b: pick and build rules**
 
 14. `hiResTtfBuilt()` with its run-time override, `hiResTtfDraws()` (including `blend=off` on RGB, O-13), `hiResFontKindBuilt(ttf)`;
-    `hires_text_hires_options.h` order tests for both override values; `probeBpp`/`isCoverage` TTF rule (8 when built and located,
-    else 0) in both override states.
+    `hires_text_hires_options.h` order tests (both states on the FreeType build, the override forcing false; false only without
+    FreeType, where the override has no "true"); `probeBpp`/`isCoverage` TTF rule (8 when built and located, else 0) in both
+    states on the FreeType build.
 15. `pickHiResMap` context: per-candidate target/blend from the untargeted map, reload with target sections, usable predicate, a
     query that already carries a target (AGI), the explicit `hires_text_map` branch and the default-map fallback, notes; the T3b gate
     cases; every shipped pack's pick and target unchanged.
@@ -841,8 +857,10 @@ host builds (with and without FreeType).
 ### 8.1 Host unit tests (`make test`)
 
 - All test headers compile in every build. FreeType-only tests use `TS_SKIP` at run time. Code paths that depend on "FreeType or
-  not" (the pick predicate, kind order, `isCoverage`) are tested in **both** states in one build through the run-time override of
-  `hiResTtfBuilt()`, like `hiResSetPlatform` (`hires_options.h:98`).
+  not" (the pick predicate, kind order, `isCoverage`) are tested in **both** states in the FreeType build through the run-time
+  override of `hiResTtfBuilt()`, like `hiResSetPlatform` (`hires_options.h:98`). The override can only force **false**: without
+  `USE_FREETYPE2`, `hiResTtfBuilt()` is false unconditionally (a forced true would claim TTF while no face can be made). The
+  no-FreeType build therefore tests the false state only, and the two-state cases are guarded to the FreeType build.
 - The no-FreeType host build is part of every gate and stands in for DOS on the host. The DJGPP build and the QEMU smoke run are
   the T1 DOS gate. It links the TTF suites against the `ttfface.cpp` stubs.
 - The run-time override of `hiResTtfBuilt()` is restored in every `tearDown()` that changed it; the FreeType gate counts skipped TTF
@@ -1019,7 +1037,7 @@ finding was checked against the code at `b6f61152d46` before deciding (the line 
 | S5 / A-15 golden exactness (dx nudge, flags, skip, tolerance) | F, A | `mkfont.py:633-647,583` | accepted: conditions in 8.2, skip fails gate, tolerance fixed in T0, grid-aligned exact test |
 | S6 / A-11 `choose_ascent` inputs | F, A | `mkfont.py:429-458` (at `ed5c41a`) | accepted in rev 2 with the old rule; **superseded** (rev 3 re-review R3-S1): rev 4 ports the rule of the pinned `0a7f037` (Hangul box, per-character probes, `.notdef` skipped) |
 | S7 / A-8 per-source caches multiply | F, A | `lb1/HIRESTTF.MAP`; `sci/hirestext.cpp:131-136,153-183` | accepted: shared `TtfSizedFace`, one global budget, bookkeeping counted; arithmetic corrected (N3) |
-| S8 / A-10 FreeType error paths, lifetime, `FT_Activate_Size`, charmap, `FT_Done_MM_Var`, `FT_Long`, stream, pitch | F, A | `ttf.cpp:154-160,872-880` | accepted (3.2); negative-pitch handling in `ttf.cpp` not copied |
+| S8 / A-10 FreeType error paths, lifetime, `FT_Activate_Size`, charmap, `FT_Done_MM_Var`, `FT_Long`, stream, pitch (rev 5: pitch rule re-checked against FreeType 2.13.3 source after R3-OC-M1, kept) | F, A | `ttf.cpp:154-160,872-880` | accepted (3.2); negative-pitch handling in `ttf.cpp` not copied |
 | S9 fit overrun by rounding | F | `placement.cpp:51-93`, `scumm/hires_text.cpp:151` | accepted: step-down guard (3.4 step 6) |
 | A-9 `max_advance` breaks `advance=cell` / fit | A | `font_set.cpp:252`, `placement.cpp:68` | accepted: `max(P, advance(U+AC00))` |
 | S10 DOS reached by T1 | F | `font_set.cpp` in the DOS binary | accepted: DJGPP compile/link + QEMU smoke + timing in the T1 gate |
@@ -1062,6 +1080,20 @@ Rev 3 re-review (lane **O** = Claude Opus, `~/work/tmp/p10-review/r3-opus.md`, v
 | R3-M12 citation nits | O | `agi/hirestext.h:59`; `agi/hirestext.cpp:249`; `hires_options.cpp:392`; `id_plan.cpp:61-68`; `defaults.ini:12-13` | accepted, fixed in the body (the rev 2 rows above keep their `b6f61152d46` lines) |
 | Stale review-log rows (B2, S6/A-11, S1/A-5, A-2, N7) | O | section 15 | accepted: those rows updated |
 
+
+Rev 3 review, second lane (lane **OC** = opencode, `~/work/scratch/review-lanes/p10r3-ocd/out.md`, verdict REVISE). Checked against
+`c95649b761c` and the FreeType 2.13.3 source (`~/opt/src/freetype-2.13.3`).
+
+| Finding | Lane | Checked against | Decision |
+|---|---|---|---|
+| R3-OC-S1 cases K/L fit factor 2/3 -> 1/1 | OC | `placement.cpp:74-96`; `test/graphics/hires_text_font_set.h:313-320` | already fixed in rev 4 (R3-M1) |
+| R3-OC-S2 `hires_text_map` and default-map path lack target/blend | OC | `map_pick.cpp:76-99` | already fixed in rev 4 (R3-S2) |
+| R3-OC-M1 negative pitch: plan's formula a sign error, `ttf.cpp` correct | OC | `ftimage.h` `pitch`; FreeType 2.13.3 `src/smooth/ftgrays.c:2018-2023`, `src/base/ftbitmap.c:96-119`; `ttf.cpp:875-879` | **not accepted as stated.** FreeType's own code treats `buffer` as the start of the memory with the bottom row first for a negative pitch, so the top row is at `buffer + (rows - 1) * abs(pitch)` and `ttf.cpp` steps before `buffer`. The plan keeps its rule; 1.3 and 3.2 now cite the FreeType source, spell out the signed step and add a bottom-up unit test |
+| R3-OC-M2 `hiResTtfBuilt()` override in the no-FreeType build | OC | `test/graphics/hires_text_hires_options.h:137-144`; `test/module.mk:19` | accepted: false unconditionally without `USE_FREETYPE2`; the override forces only false; the two-state tests are guarded to the FreeType build (3.5, 5, 8.1, task 14) |
+| R3-OC-M3 face cache before the pick; state for the re-pick | OC | SCI `:71`/`:83`, SCUMM `:76`/`:87`; `sci/graphics/hirestext.h`, `scumm/hires_text.h`, `agi/hirestext.h:147` | cache part already in rev 4 (R3-M3); retained-state part added in rev 5 (3.8): SCI and SCUMM store options, game directory, language folder and qualifiers |
+| R3-OC-M4 task 11 phase wording | OC | section 7 | accepted: "written in T2, executed with fonts present in T4" |
+| R3-OC-M5 PATCHES row object prefixes | OC | `graphics/module.mk:28-43` | accepted: all five with `hires_text/` |
+
 ## 16. Changes in revision 4
 
 - **Ascent rule (S1):** 1.6 and 3.3 port mkfont's rule at the pinned svf-fonts-open `0a7f037` (the Hangul box over `한글뷁꽃흙읾`,
@@ -1076,4 +1108,16 @@ Rev 3 re-review (lane **O** = Claude Opus, `~/work/tmp/p10-review/r3-opus.md`, v
   reuses `packed()`; extension/magic mismatch refused; `ttfface.cpp` stubs and override restore; half-up rounding; task 9b
   (wiring); `FT_Property_Set` fallback and the 2.9 minimum in `hiResTtfBuilt()`; no archive lookup without FreeType; citation fixes.
 - **Estimate:** 16-20 days for T0-T5 (T2 3.5-4.5, T3b 3-3.5); with T7 17.5-22.
+
+## 17. Changes in revision 5
+
+- The opencode lane's rev 3 review is folded in (rows R3-OC-* in section 15). S1 and S2 had already been fixed by rev 4.
+- 3.8: SCI and SCUMM keep the pick's inputs (options, game directory, language folder, qualifiers) for the re-pick on a screen
+  change.
+- `hiResTtfBuilt()` is false unconditionally without FreeType, and the override can only force false; the tests that need both
+  states run on the FreeType build only (3.5, 5, 8.1, task 14).
+- Task 11 is written in T2 and executed with the fonts present in T4; the `PATCHES.md` row lists all five objects with their
+  `hires_text/` prefix.
+- Negative pitch: the plan's rule is kept after checking the FreeType 2.13.3 source; 1.3 and 3.2 now cite it, and a bottom-up
+  bitmap unit test is added (the review's M1 is recorded as not accepted, with the reason).
 
