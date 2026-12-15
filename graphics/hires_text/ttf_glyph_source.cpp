@@ -54,7 +54,9 @@ int TtfGlyphSource::getAdvance(uint32 cp) const {
 		return 0;	// a mark does not advance the pen, as the SVF renderer's
 	if (!_face->has(cp))
 		return _missing;	// glyph 0 (.notdef) and a code point outside the cmap: never loaded
-	return _face->getAdvance(cp);
+	const int adv = _face->getAdvance(cp);
+	// A glyph that failed to load advances like one the face lacks (rev 7): the failure shows on the first ask.
+	return _face->isFailed(cp) ? _missing : adv;
 }
 
 void TtfGlyphSource::drawCoverage(uint32 cp, int x, int yBaseline, int w, int h, SvfChain::PlotFunc plot, void *ctx,

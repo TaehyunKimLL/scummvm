@@ -47,7 +47,7 @@ public:
 	/**
 	 * advance=font of @p cp (0 for a combining mark). Any code point may be asked, also one this source does not have (a
 	 * single-source chain asks the source directly): a code point the source has no glyph for advances getMissingAdvance()
-	 * (a TrueType source: glyph index 0, .notdef, or a code point outside the cmap; the glyph is never loaded).
+	 * (a TrueType source: glyph index 0, .notdef, a code point outside the cmap, or a glyph that failed to load; the glyph is never drawn).
 	 *
 	 * One exception is deliberate: an SVF run encodes @p cp to UTF-8 for its SvfChain, and a value that is not a Unicode
 	 * scalar (a surrogate, above U+10FFFF) becomes the bytes the SVF walker always met, which it draws as U+FFFD where the
