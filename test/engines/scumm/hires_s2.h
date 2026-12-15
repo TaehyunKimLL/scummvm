@@ -7,6 +7,9 @@
 
 #include "test/graphics/hires_support.h"
 #include "test/graphics/svf_fixture_aa.h"
+#include "test/graphics/hires_ttf_fixture.h"
+#include "graphics/hires_text/ttf_glyph_source.h"
+#include "graphics/hires_text/ttfface.h"
 #include "test/system/null_osystem.h"
 
 #include "engines/scumm/hires_cells.h"
@@ -938,5 +941,66 @@ public:
 		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", 1 << Graphics::kHiResTargetClut8, notes));
 		TS_ASSERT(t.getFontSet(0) && t.getFontSet(1) && t.getFontSet(0));
 		TS_ASSERT_EQUALS(t.coverageWarnings(), 2u);
+	}
+
+	// --- P10 T3b: TrueType maps, the text layer, the stored blend and the re-pick on a screen change ---
+
+	static void addTtfPack(HiResTest::MemoryFiles &files) {
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\n[font]\nface=ko\n");
+		files.addBytes("data/fx/HRTEST.ttf", kHrTestTTF, sizeof(kHrTestTTF));
+		files.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+	}
+
+	static bool firstSourceIsTtf(const Graphics::HiResFontSet *set) {
+		return set && set->getChain(0)->getSourceCount() && !set->getChain(0)->getSource(0)->getSvfRun();
+	}
+
+	void test_ttfMapIsPickedAndKeepsItsBlend() {
+		HiResTest::MemoryFiles files;
+		addTtfPack(files);
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		const uint32 offered = (1 << Graphics::kHiResTargetClut8) | (1 << Graphics::kHiResTargetRgb565);
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", offered, notes));
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+			return;
+		}
+		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb565);
+		TS_ASSERT_EQUALS(t.getBlend(), Graphics::kHiResBlendAuto);
+		TS_ASSERT(firstSourceIsTtf(t.getFontSet(0)));
+	}
+
+	// The FM-Towns text layer has 16 colours: its target is clut8 and TrueType does not draw there.
+	void test_textLayerLeavesTtfOut() {
+		HiResTest::MemoryFiles files;
+		addTtfPack(files);
+		Scumm::ScummHiResText t;
+		t.setTextLayer(true);
+		Common::Array<Common::String> notes;
+		// The engine offers clut8 only for the layer; the rule is tested with rgb offered too, so that only the layer refuses it.
+		const uint32 offered = (1 << Graphics::kHiResTargetClut8) | (1 << Graphics::kHiResTargetRgb565);
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", offered, notes));
+		TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+		TS_ASSERT(t.getFontSet(0) && !firstSourceIsTtf(t.getFontSet(0)));
+	}
+
+	void test_screenChangeToClut8RepicksTheEngineMap() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		addTtfPack(files);
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		const uint32 offered = (1 << Graphics::kHiResTargetClut8) | (1 << Graphics::kHiResTargetRgb565);
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", offered, notes));
+		TS_ASSERT(firstSourceIsTtf(t.getFontSet(0)));
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), notes);
+		TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		TS_ASSERT(t.getFontSet(0) && !firstSourceIsTtf(t.getFontSet(0)));
 	}
 };

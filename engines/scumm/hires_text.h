@@ -66,6 +66,8 @@ public:
 	bool isTextLayer() const { return _textLayer; }
 	void setTextLayer(bool on) { _textLayer = on; }
 	Graphics::HiResRenderTarget getTarget() const { return _target; }
+	/** hires_text_blend, else the untargeted map's blend (the pick's); used for the TrueType rule only: SCUMM blends AA faces whatever it says. */
+	Graphics::HiResBlend getBlend() const { return _blend; }
 	bool wantsRgb() const { return _active && _target != Graphics::kHiResTargetClut8; }
 	/**
 	 * The screen the backend gave: the text follows it when it is less than the text asked for (an RGB target on a
@@ -149,6 +151,7 @@ private:
 	Graphics::HiResFaceCache *_faces;
 	Graphics::HiResPick _pick;
 	Graphics::HiResRenderTarget _target;
+	Graphics::HiResBlend _blend;
 	Graphics::PixelFormat _format;
 	Common::HashMap<int, Graphics::HiResFontSet *> _sets; ///< nullptr: the id is the game's font
 	Common::HashMap<int, Graphics::HiResIdPlan> _plans;
