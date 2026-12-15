@@ -75,15 +75,23 @@ TtfFace *HiResFaceCache::getTtf(const HiResFaceRef &ref, HiResLoadMode mode, Com
 	Common::SeekableReadStream *stream = path.empty() ? nullptr : _files.open(path);
 	if (!stream) {
 		warnings.push_back(Common::String::format("face %s (%s): not found", ref.name.c_str(), key.c_str()));
-	} else if (peekKind(stream) == kHiResFaceSvf) {
-		delete stream;
-		warnings.push_back(Common::String::format("face %s (%s): the file is an SVF face but its name has a font extension",
-		                                          ref.name.c_str(), key.c_str()));
 	} else {
-		Common::String error;
-		face = getTtfLibrary()->openFace(stream, ref.name, 0, mode == kHiResLoadWhole, error);
-		if (!face)
-			warnings.push_back(Common::String::format("face %s (%s): %s", ref.name.c_str(), key.c_str(), error.c_str()));
+		const HiResFaceKind kind = peekKind(stream);
+		if (kind == kHiResFaceSvf) {
+			delete stream;
+			warnings.push_back(Common::String::format("face %s (%s): the file is an SVF face but its name has a font extension",
+			                                          ref.name.c_str(), key.c_str()));
+		} else if (kind == kHiResFaceUnknown) {
+			// Only 0x00010000, "true", "OTTO" and "ttcf" are TrueType/OpenType: not WOFF, not Type 1 (FreeType opens it), not junk.
+			delete stream;
+			warnings.push_back(Common::String::format("face %s (%s): not an SVF v3 face or a TrueType/OpenType font", ref.name.c_str(),
+			                                          key.c_str()));
+		} else {
+			Common::String error;
+			face = getTtfLibrary()->openFace(stream, ref.name, 0, mode == kHiResLoadWhole, error);
+			if (!face)
+				warnings.push_back(Common::String::format("face %s (%s): %s", ref.name.c_str(), key.c_str(), error.c_str()));
+		}
 	}
 	_ttfFaces[key] = face;
 	return face;

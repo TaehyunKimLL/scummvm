@@ -167,13 +167,14 @@ struct TtfSizedData {
 	TtfFaceData *faceData;
 	FT_Size size;
 	HiResHinting hinting;
+	int px;
 	int reqHeight, reqAscent;	// the key, as asked
 	Common::HashMap<uint32, int> advances;
 	Common::HashMap<uint32, Entry *> cache;
 	Common::HashMap<uint32, bool> failed;
 	uint32 bytes;
 
-	TtfSizedData() : lib(nullptr), face(nullptr), ft(nullptr), faceData(nullptr), size(nullptr), hinting(kHiResHintNormal), reqHeight(0), reqAscent(0), bytes(0) {}
+	TtfSizedData() : lib(nullptr), face(nullptr), ft(nullptr), faceData(nullptr), size(nullptr), hinting(kHiResHintNormal), px(0), reqHeight(0), reqAscent(0), bytes(0) {}
 };
 
 void TtfLibData::unlink(Entry *e) {
@@ -250,6 +251,17 @@ bool renderRaw(TtfSizedData *d, uint32 gi, TtfRaster &r, int &err) {
 	if (err)
 		return false;
 	FT_GlyphSlot slot = d->ft->glyph;
+	const int cap = 4 * d->px + 64;	// no real glyph is wider or taller than four em and a margin
+	if (slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+		// Before FreeType allocates the bitmap: a hostile outline could ask for gigabytes.
+		FT_BBox box;
+		FT_Outline_Get_CBox(&slot->outline, &box);
+		const int64 bw = (int64)((box.xMax + 63) >> 6) - (int64)(box.xMin >> 6), bh = (int64)((box.yMax + 63) >> 6) - (int64)(box.yMin >> 6);
+		if (bw > cap || bh > cap) {
+			err = -2;
+			return false;
+		}
+	}
 	if (slot->format != FT_GLYPH_FORMAT_BITMAP) {
 		err = FT_Render_Glyph(slot, renderMode(d->hinting));
 		if (err)
@@ -258,6 +270,10 @@ bool renderRaw(TtfSizedData *d, uint32 gi, TtfRaster &r, int &err) {
 	const FT_Bitmap &b = slot->bitmap;
 	r.left = slot->bitmap_left;
 	r.top = slot->bitmap_top;
+	if (b.width > (unsigned)cap || b.rows > (unsigned)cap) {
+		err = -2;
+		return false;
+	}
 	r.w = (int)b.width;
 	r.h = (int)b.rows;
 	if (r.w == 0 || r.h == 0) {
@@ -349,7 +365,10 @@ int chooseAscent(TtfSizedData *d, int ascent, int descent, int cellH) {
 	const bool hasBox = probeBox(d, kHangulProbe, ARRAYSIZE(kHangulProbe), hTop, hBottom);
 	if (!hasBox || !probeBox(d, kCjkProbe, ARRAYSIZE(kCjkProbe), inkTop, inkBottom))
 		latinBox(d, inkTop, inkBottom);
-	return hiResChooseAscentFrom(ascent, descent, inkTop, inkBottom, cellH, false, hasBox, hTop, hBottom);
+	// A face with none of the Hangul probes is a Latin face: mkfont --latin, so that the capital top goes to the cell top when the ink
+	// is taller than the cell (the plan's Latin variant, 3.3). A face with a Hangul box whose CJK probe has no ink at all (it maps
+	// none of 한 글 A Q g) uses the Latin box too, where mkfont would take the box of the string; no real font is like that.
+	return hiResChooseAscentFrom(ascent, descent, inkTop, inkBottom, cellH, !hasBox, hasBox, hTop, hBottom);
 }
 
 Common::String ftErrorText(int err) {
@@ -665,6 +684,7 @@ TtfSizedFace *TtfLibrary::sizedFace(TtfFace *face, int px, HiResHinting hinting,
 	d->faceData = face->_impl;
 	d->ft = face->_impl->face;
 	d->hinting = hinting;
+	d->px = px;
 	d->reqHeight = height;
 	d->reqAscent = ascent;
 	if (FT_New_Size(d->ft, &d->size) || FT_Activate_Size(d->size) || FT_Set_Pixel_Sizes(d->ft, 0, (FT_UInt)px)) {
