@@ -205,6 +205,7 @@ bool AgiHiResText::buildSet(Common::Array<Common::String> &notes) {
 	params.fitLine = kCell;  // cell=glyph: the grid cannot grow, a larger face is scaled to fit
 	params.fitWidth = kCell;
 	params.ttfDraws = Graphics::hiResTtfDraws(_target, _blend, false);
+	params.hinting = _options.ttfHinting;
 	if (!set->build(Graphics::compileIdPlan(_pick.map, 0, warnings), _pick.map, *_faces, warnings, params) || !set->getChainCount()) {
 		delete set;
 		set = nullptr;

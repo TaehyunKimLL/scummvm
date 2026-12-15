@@ -100,6 +100,7 @@ struct TtfLibData {
 	Common::Array<TtfFace *> faces;
 	Common::Array<TtfSizedFace *> sizedFaces;
 	Common::Array<Common::String> warnings;
+	Common::Array<Common::String> logLines;
 	Entry *mru, *lru;
 
 	explicit TtfLibData(uint32 b) : ft(nullptr), ready(false), interpreter(-1), noStemDarkening(-1), budget(b), bytes(0), mru(nullptr), lru(nullptr) {}
@@ -720,6 +721,17 @@ TtfSizedFace *TtfLibrary::sizedFace(TtfFace *face, int px, HiResHinting hinting,
 	int a = ascent > 0 ? ascent : chooseAscent(d, lineAscent, lineDescent, height);
 	s->_ascent = CLIP(a, 1, height);
 	ld->sizedFaces.push_back(s);
+	{
+		static const char *const kHintNames[] = { "normal", "light", "none" };
+		const Common::String line = Common::String::format("Hi-res text: face %s = %s #%d %d px (%s hinting, ascent %d, height %d, FreeType %s)",
+		                                                   face->getName().c_str(),
+		                                                   (face->getFileName().empty() ? face->getName() : face->getFileName()).c_str(),
+		                                                   (int)(ld->ft ? d->ft->face_index & 0xFFFF : 0), px, kHintNames[hinting],
+		                                                   (int)s->_ascent, height, ld->version.c_str());
+		debug("%s", line.c_str());
+		if (ld->logLines.size() < 256)	// taken by the tests; nobody else drains it
+			ld->logLines.push_back(line);
+	}
 	return s;
 }
 
@@ -743,6 +755,9 @@ void TtfLibrary::takeWarnings(Common::Array<Common::String> &out) {
 }
 
 void TtfLibrary::takeLogLines(Common::Array<Common::String> &out) {
+	for (uint i = 0; i < _impl->logLines.size(); ++i)
+		out.push_back(_impl->logLines[i]);
+	_impl->logLines.clear();
 }
 
 #else // !HIRES_TTF_HAVE_FT

@@ -143,7 +143,7 @@ void hiResSetPlatform(const Common::String &platform) {
 namespace {
 
 const char *const kLoggedKeys[] = { "hires_text", "hires_text_font", "hires_text_map", "hires_text_scale", "hires_text_blend",
-                                    "render_target", "hangul_break", "hires_text_whole_kb" };
+                                    "render_target", "hangul_break", "hires_text_whole_kb", "hires_text_ttf_hinting" };
 Common::Array<Common::String> *g_logged = nullptr;	// what hiResLogSettings() logged last
 
 } // End of anonymous namespace
@@ -283,6 +283,18 @@ HiResOptions parseHiResOptions(HiResConfigGetFn get, void *ctx, Common::Array<Co
 			o.log = b;
 		else
 			bad(warnings, "hires_text_log", v, "true or false");
+	}
+	if (get("hires_text_ttf_hinting", v, ctx)) {
+		static const char *const names[] = { "auto", "normal", "light", "none" };
+		static const HiResHinting values[] = { kHiResHintNormal, kHiResHintNormal, kHiResHintLight, kHiResHintNone };
+		bool found = false;
+		for (uint i = 0; i < 4 && !found; ++i)
+			if (v.equalsIgnoreCase(names[i])) {
+				o.ttfHinting = values[i];
+				found = true;
+			}
+		if (!found)
+			bad(warnings, "hires_text_ttf_hinting", v, "auto, normal, light or none");
 	}
 	if (get("hires_text_whole_kb", v, ctx)) {
 		v.trim();

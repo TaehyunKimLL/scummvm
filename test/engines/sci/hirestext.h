@@ -762,4 +762,24 @@ public:
 		t.getFontSet(0);
 		TS_ASSERT_EQUALS(t.getTtfWarningsReported(), 1u);	// once
 	}
+
+	void test_hintingSettingReachesTheTtfFace() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		addTtfFace(files);
+		files.addText("game/ko/HIRESTTF.MAP", ttfMap());
+		Graphics::HiResOptions options;
+		options.ttfHinting = Graphics::kHiResHintNone;
+		Sci::SciHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, options, Common::Path("game"), "ko", allTargets(), notes));
+		const Graphics::HiResFontSet *set = t.getFontSet(0);
+		TS_ASSERT(set && firstSourceIsTtf(set));
+		if (set && firstSourceIsTtf(set))
+			TS_ASSERT_EQUALS(static_cast<const Graphics::TtfGlyphSource *>(set->getChain(0)->getSource(0))->getSizedFace()->getHinting(),
+			                 Graphics::kHiResHintNone);
+	}
 };

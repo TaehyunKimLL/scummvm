@@ -106,7 +106,9 @@ TtfFace *HiResFaceCache::getTtf(const HiResFaceRef &ref, HiResLoadMode mode, Com
 		} else {
 			Common::String error;
 			face = getTtfLibrary()->openFace(stream, ref.name, ref.index, mode == kHiResLoadWhole, error);
-			if (!face)
+			if (face)
+				face->setFileName(ref.path.baseName());
+			else
 				warnings.push_back(Common::String::format("face %s (%s): %s", ref.name.c_str(), key.c_str(), error.c_str()));
 		}
 	}
@@ -301,6 +303,7 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				if (ttf) {
 					Segment s;
 					s.ttf = ttf;
+					s.hinting = params.hinting;
 					s.name = ref.name;
 					if (map.ttf.contains(ref.name)) {
 						const HiResTtfOptions &o = map.ttf[ref.name];

@@ -154,6 +154,7 @@ const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
 	Graphics::HiResBuildParams params;
 	params.fitLine = _cellHeights.contains(id) ? _cellHeights[id] : 0; // cell=glyph: upstream's cell cannot grow
 	params.ttfDraws = Graphics::hiResTtfDraws(_target, _blend, _textLayer);
+	params.hinting = _options.ttfHinting;
 	if (!set->build(_plans[id], _pick.map, *_faces, warnings, params)) {
 		delete set;
 		set = nullptr;

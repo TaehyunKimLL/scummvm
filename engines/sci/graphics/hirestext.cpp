@@ -162,6 +162,7 @@ const Graphics::HiResFontSet *SciHiResText::getFontSet(int fontId) {
 	Graphics::HiResBuildParams params;
 	params.multiplier = (int)kScale / _textScale; // SCI's line grows with the face (cell=glyph): no fit
 	params.ttfDraws = Graphics::hiResTtfDraws(_target, _blend, false);
+	params.hinting = _options.ttfHinting;
 	if (!set->build(Graphics::compileIdPlan(_pick.map, fontId, warnings), _pick.map, *_faces, warnings, params)) {
 		delete set;
 		set = nullptr;

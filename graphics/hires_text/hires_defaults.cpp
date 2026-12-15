@@ -35,7 +35,7 @@ const char *const kHiResDefaultsFile = "data:hires_text/defaults.ini";
 namespace {
 
 const char *const kKeys[] = { "render_target", "hires_text", "hires_text_font", "hires_text_map", "hires_text_scale",
-                              "hires_text_blend", "hires_text_whole_kb", "hires_text_log", "hangul_break" };
+                              "hires_text_blend", "hires_text_whole_kb", "hires_text_log", "hangul_break", "hires_text_ttf_hinting" };
 const char *const kPlatforms[] = { "dos", "windows", "macos", "ios", "android", "linux", "unix", "other" };
 
 // A ';' or '#' after a space or a tab starts a comment (as in the maps).
