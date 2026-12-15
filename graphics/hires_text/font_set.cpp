@@ -301,6 +301,12 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				}
 				TtfFace *ttf = faces.getTtf(ref, map.loadModeFor(ref), warnings);
 				if (ttf) {
+					if (map.preloads.contains(ref.name)) {	// 3.5: nothing is preloaded for a TrueType face
+						const Common::String note = Common::String::format("font %d: [preload] of face %s is ignored: TrueType faces are not preloaded",
+						                                                   plan.id, ref.name.c_str());
+						if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
+							_notes.push_back(note);
+					}
 					Segment s;
 					s.ttf = ttf;
 					s.hinting = params.hinting;
