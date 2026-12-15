@@ -31,7 +31,7 @@ namespace Graphics {
 
 HiResOptions::HiResOptions()
 	: enabled(true), font(kHiResFontAuto), mapSet(false), scale(0), blend(kHiResBlendAuto), target(kHiResTargetAuto),
-	  hangulBreak(kHangulBreakWord), hangulBreakSet(false), log(false), wholeKb(256) {
+	  hangulBreak(kHangulBreakWord), hangulBreakSet(false), log(false), ttfHinting(kHiResHintNormal), wholeKb(256) {
 }
 
 namespace {

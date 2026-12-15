@@ -53,6 +53,7 @@ struct HiResOptions {
 	HangulBreak hangulBreak;       ///< hangul_break (word)
 	bool hangulBreakSet;
 	bool log;                      ///< hires_text_log (false)
+	HiResHinting ttfHinting;       ///< hires_text_ttf_hinting (auto = normal): the hinting of a TrueType face with no [ttf] hinting=
 	int wholeKb;                   ///< hires_text_whole_kb (256): a face file of at most this many KB is read whole, a larger one streamed
 };
 

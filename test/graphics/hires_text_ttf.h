@@ -335,6 +335,33 @@ public:
 		TS_ASSERT_EQUALS(s->getFailedCount(), 1u);
 	}
 
+	// One log line per sized face when it is created (P10 3.7); asking again for the same sized face logs nothing.
+	void test_aSizedFaceIsLoggedOnceWhenCreated() {
+		NEEDS_FREETYPE();
+		Lib l;
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		l.face->setFileName("HRTEST.ttf");
+		Common::Array<Common::String> lines;
+		l.lib.takeLogLines(lines);
+		TS_ASSERT(lines.empty());	// opening a face is not a sized face
+		Graphics::TtfSizedFace *s = sized(l, 16, Graphics::kHiResHintLight, 18, 15);
+		TS_ASSERT(s != nullptr);
+		l.lib.takeLogLines(lines);
+		TS_ASSERT_EQUALS(lines.size(), 1u);
+		if (lines.size()) {
+			const Common::String want = "Hi-res text: face hrtest = HRTEST.ttf #0 16 px (light hinting, ascent 15, height 18, FreeType " +
+			                            l.lib.getVersion() + ")";
+			TS_ASSERT_EQUALS(lines[0], want);
+		}
+		TS_ASSERT(sized(l, 16, Graphics::kHiResHintLight, 18, 15) == s);
+		lines.clear();
+		l.lib.takeLogLines(lines);
+		TS_ASSERT(lines.empty());
+		sized(l, 16, Graphics::kHiResHintNone, 18, 15);	// another hinting: another sized face
+		l.lib.takeLogLines(lines);
+		TS_ASSERT_EQUALS(lines.size(), 1u);
+	}
+
 	// The library warns about a glyph that fails at draw time, after any build; HiResFaceCache::takeTtfWarnings hands the line out
 	// once (the engines report it from getFontSet()/glyph(), not only from a build).
 	void test_aGlyphFailureWarningIsTakenThroughTheFaceCacheOnce() {

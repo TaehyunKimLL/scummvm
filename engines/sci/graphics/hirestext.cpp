@@ -154,6 +154,7 @@ void SciHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::
 const Graphics::HiResFontSet *SciHiResText::getFontSet(int fontId) {
 	if (!_active)
 		return nullptr;
+	_faces->reportTtfWarnings();	// a glyph that failed since the last call (they arise while text is measured or drawn)
 	if (_sets.contains(fontId))
 		return _sets[fontId];
 	Common::Array<Common::String> warnings;

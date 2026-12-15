@@ -292,6 +292,7 @@ bool AgiHiResText::glyph(uint32 cp, uint16 rows[16], byte *coverage) {
 		baseline = Graphics::HiResPlacement::keepInside(baseline, 0, kCell, _set->getAscent(), _set->getDescent());
 	const Common::Rect clip(0, 0, kCell, kCell);
 	_set->drawChar(cp, x, baseline, _cell, 1, &clip, &cellMetrics);
+	_faces->reportTtfWarnings();	// a glyph that failed while measuring or drawing
 	// hires_text_log: each character no face has (drawn as the missing box) once, for the harness's coverage diff
 	if (_log && !_set->getChain(_set->route(cp))->has(cp) && !_missLogged.contains(cp)) {
 		_missLogged[cp] = true;

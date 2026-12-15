@@ -145,6 +145,7 @@ void ScummHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common
 const Graphics::HiResFontSet *ScummHiResText::getFontSet(int id) {
 	if (!_active)
 		return nullptr;
+	_faces->reportTtfWarnings();	// a glyph that failed since the last call (they arise while text is measured or drawn)
 	if (_sets.contains(id))
 		return _sets[id];
 	Common::Array<Common::String> warnings;

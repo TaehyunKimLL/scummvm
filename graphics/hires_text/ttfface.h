@@ -61,6 +61,9 @@ public:
 	~TtfFace();
 
 	const Common::String &getName() const { return _name; }
+	/** The file the face came from (a base name, for the log); empty: not told. */
+	const Common::String &getFileName() const { return _file; }
+	void setFileName(const Common::String &file) { _file = file; }
 	/** The glyph the face has for @p cp: 0 for none. 0 is .notdef, which is never drawn. */
 	uint32 glyphIndex(uint32 cp) const;
 	/** Faces in the file (1 unless it is a collection). */
@@ -72,7 +75,7 @@ private:
 	struct Impl;
 	TtfFace(const Common::String &name);
 
-	Common::String _name;
+	Common::String _name, _file;
 	int _faceCount;
 	Impl *_impl;
 };
@@ -89,6 +92,7 @@ public:
 	/** The cell height and the baseline row in it (the descent is the difference). */
 	int getCellHeight() const { return _height; }
 	int getAscent() const { return _ascent; }
+	HiResHinting getHinting() const;
 	int getDescent() const { return _height - _ascent; }
 	/** max(pixel size, advance of U+AC00 where the face has it): not FreeType's max_advance. */
 	int getMaxCellWidth() const { return _maxWidth; }
@@ -167,6 +171,11 @@ public:
 	void setBudget(uint32 bytes);
 	/** The warnings sized faces gave (one per face for a failed glyph) since the last call. */
 	void takeWarnings(Common::Array<Common::String> &out);
+	/**
+	 * The lines the library logged since the last call, one per sized face when it is created (also given to debug()):
+	 * "Hi-res text: face ko = NanumGothic-Bold.ttf #0 18 px (normal hinting, ascent 15, height 18, FreeType 2.13.2)".
+	 */
+	void takeLogLines(Common::Array<Common::String> &out);
 
 private:
 	friend class TtfSizedFace;

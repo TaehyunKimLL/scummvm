@@ -58,7 +58,7 @@ public:
 
 /** How an engine draws a font set (docs/korean/plans/P8-map-keys.md). */
 struct HiResBuildParams {
-	HiResBuildParams() : multiplier(1), fitLine(0), fitWidth(0), ttfDraws(true) {}
+	HiResBuildParams() : multiplier(1), fitLine(0), fitWidth(0), ttfDraws(true), hinting(kHiResHintNormal) {}
 	/** Plane px per face px: 1 at scale=2, 2 at scale=1 (the face drawn pixel-doubled). */
 	int multiplier;
 	/**
@@ -70,6 +70,7 @@ struct HiResBuildParams {
 	int fitWidth;
 	/** hiResTtfDraws() of this screen: false leaves the TrueType faces out of every chain (a note per face, 3.5). */
 	bool ttfDraws;
+	HiResHinting hinting;	///< the hinting of a TrueType face its map gives no [ttf] hinting= (hires_text_ttf_hinting)
 };
 
 /**

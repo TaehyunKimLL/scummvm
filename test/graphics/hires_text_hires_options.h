@@ -70,6 +70,7 @@ public:
 		TS_ASSERT(!o.hangulBreakSet);
 		TS_ASSERT(!o.log);
 		TS_ASSERT_EQUALS(o.wholeKb, 256);
+		TS_ASSERT_EQUALS(o.ttfHinting, Graphics::kHiResHintNormal);
 		TS_ASSERT(w.empty());
 	}
 
@@ -97,6 +98,26 @@ public:
 		TS_ASSERT(o.log);
 		TS_ASSERT_EQUALS(o.wholeKb, 64);
 		TS_ASSERT(w.empty());
+	}
+
+	void test_ttfHinting() {
+		const char *const names[] = { "auto", "Normal", "LIGHT", "none" };
+		const Graphics::HiResHinting want[] = { Graphics::kHiResHintNormal, Graphics::kHiResHintNormal, Graphics::kHiResHintLight,
+		                                        Graphics::kHiResHintNone };
+		for (uint i = 0; i < ARRAYSIZE(names); ++i) {
+			OptionKeys k;
+			k["hires_text_ttf_hinting"] = names[i];
+			Common::Array<Common::String> w;
+			TS_ASSERT_EQUALS(parseOptions(k, w).ttfHinting, want[i]);
+			TS_ASSERT(w.empty());
+		}
+		OptionKeys k;
+		k["hires_text_ttf_hinting"] = "heavy";
+		Common::Array<Common::String> w;
+		TS_ASSERT_EQUALS(parseOptions(k, w).ttfHinting, Graphics::kHiResHintNormal);
+		TS_ASSERT_EQUALS(w.size(), 1u);
+		if (w.size())
+			TS_ASSERT_EQUALS(w[0], "hires_text_ttf_hinting 'heavy' is not auto, normal, light or none; ignoring it");
 	}
 
 	void test_badValues() {

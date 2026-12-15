@@ -199,7 +199,7 @@ public:
 	// The keys a file may give are exactly the settings parseHiResOptions() reads.
 	void test_allowedKeys() {
 		const char *const keys[] = { "render_target", "hires_text", "hires_text_font", "hires_text_map", "hires_text_scale",
-		                             "hires_text_blend", "hires_text_whole_kb", "hires_text_log", "HANGUL_BREAK" };
+		                             "hires_text_blend", "hires_text_whole_kb", "hires_text_log", "HANGUL_BREAK", "hires_text_ttf_hinting" };
 		for (uint i = 0; i < ARRAYSIZE(keys); ++i)
 			TS_ASSERT(Graphics::hiResIsDefaultsKey(keys[i]));
 		TS_ASSERT(!Graphics::hiResIsDefaultsKey("hires_text_defaults"));
@@ -352,7 +352,7 @@ public:
 		// The report names every key once, with value and origin, or "not set".
 		ConfMan.setActiveDomain("dftest");
 		Common::Array<Common::String> rep = Graphics::hiResSettingsReport();
-		TS_ASSERT_EQUALS(rep.size(), 8u);
+		TS_ASSERT_EQUALS(rep.size(), 9u);
 		bool found = false, unset = false;
 		for (uint i = 0; i < rep.size(); ++i) {
 			found = found || rep[i] == "Hi-res text: render_target=clut8 (data:hires_text/defaults.ini [dos])";

@@ -282,4 +282,29 @@ public:
 		r.cache->takeTtfWarnings(out);
 		TS_ASSERT(out.empty());
 	}
+
+	// hires_text_ttf_hinting reaches the build through params.hinting; a face's own [ttf] hinting= wins.
+	void test_paramsHintingIsTheDefaultAndTheMapsHintingWins() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		Rig r;
+		const char *const text = "[map]\nversion=3\n[fonts]\nplain=data:fx/HRTEST.ttf\nown=data:fx/HRTEST.ttf\n[ttf]\nown.hinting=light\n"
+		                         "[font]\nface=plain\n[font.2]\nface=own\n";
+		Common::MemoryReadStream in((const byte *)text, strlen(text));
+		r.map = Graphics::HiResMap();
+		TS_ASSERT(Graphics::HiResFontMap::load(in, "H.MAP", Common::Path("game"), Graphics::HiResMapQualifiers(), r.map));
+		const Graphics::HiResHinting hs[] = { Graphics::kHiResHintNormal, Graphics::kHiResHintNone };
+		for (uint i = 0; i < 2; ++i) {
+			Graphics::HiResFontSet a, b;
+			Common::Array<Common::String> w;
+			Graphics::HiResBuildParams params;
+			params.hinting = hs[i];
+			TS_ASSERT(a.build(Graphics::compileIdPlan(r.map, 0, w), r.map, *r.cache, w, params));
+			TS_ASSERT(b.build(Graphics::compileIdPlan(r.map, 2, w), r.map, *r.cache, w, params));
+			TS_ASSERT_EQUALS(ttfSource(a, 0, 0)->getSizedFace()->getHinting(), hs[i]);
+			TS_ASSERT_EQUALS(ttfSource(b, 0, 0)->getSizedFace()->getHinting(), Graphics::kHiResHintLight);
+		}
+	}
 };

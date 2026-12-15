@@ -675,6 +675,8 @@ TtfFace *TtfLibrary::openFace(Common::SeekableReadStream *stream, const Common::
 	return f;
 }
 
+HiResHinting TtfSizedFace::getHinting() const { return _impl->hinting; }
+
 TtfSizedFace *TtfLibrary::sizedFace(TtfFace *face, int px, HiResHinting hinting, int height, int ascent) {
 	TtfLibData *ld = _impl;
 	if (!ld->ready || !face || face->_impl->lib != ld)
@@ -740,6 +742,9 @@ void TtfLibrary::takeWarnings(Common::Array<Common::String> &out) {
 	_impl->warnings.clear();
 }
 
+void TtfLibrary::takeLogLines(Common::Array<Common::String> &out) {
+}
+
 #else // !HIRES_TTF_HAVE_FT
 
 // A build without FreeType 2.9 or newer: the same classes, failing. No face opens, no sized face exists, every query answers 0.
@@ -782,6 +787,7 @@ uint32 TtfLibrary::getBudget() const { return 0; }
 uint32 TtfLibrary::getRasterBytes() const { return 0; }
 void TtfLibrary::setBudget(uint32 bytes) {}
 void TtfLibrary::takeWarnings(Common::Array<Common::String> &out) {}
+void TtfLibrary::takeLogLines(Common::Array<Common::String> &out) {}
 
 #endif // HIRES_TTF_HAVE_FT
 
