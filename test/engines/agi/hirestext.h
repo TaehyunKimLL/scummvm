@@ -5,6 +5,8 @@
 #include "test/system/null_osystem.h"
 
 #include "graphics/hires_text/svfchain.h"
+#include "graphics/hires_text/ttfface.h"
+#include "test/graphics/hires_ttf_fixture.h"
 #include "graphics/hires_text/svfface.h"
 
 #include "agi/hirestext.h"
@@ -824,6 +826,57 @@ public:
 			TS_ASSERT(t.glyph(cp, rows, cov));
 			for (int i = 0; i < 256; ++i)
 				TS_ASSERT(cov[i] == 0 || cov[i] == 255);
+		}
+	}
+
+	// --- P10 T3b: TrueType in AGI maps (AGI needs none; the rules still hold) ---
+
+	static void addTtfFace(HiResTest::MemoryFiles &files) {
+		files.addBytes("data/fx/HRTEST.ttf", kHrTestTTF, sizeof(kHrTestTTF));
+		files.addText("data/hires_text/maps/korean-default.map", "[map]\nversion=3\n[fonts]\njamo=data:fixture/JAMO.SVF\n[font]\nface=jamo\n");
+	}
+
+	// AGI's pick carries target clut8: a map whose CLUT8 chain is TrueType-only is never taken; the engine's map is.
+	void test_mapWithATtfOnlyClut8ChainIsNotPicked() {
+		HiResTest::MemoryFiles files;
+		addTtfFace(files);
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\n[font]\nface=ko\n");
+		Agi::AgiHiResText t;
+		Common::Array<Common::String> notes;
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+		TS_ASSERT_EQUALS(t.getPick().path.toString('/'), "data/hires_text/maps/korean-default.map");
+		TS_ASSERT_EQUALS(notes.back(), Common::String("using ") + Agi::AgiHiResText::kDefaultMap);
+		bool said = !Graphics::TtfLibrary::isBuilt();	// without FreeType the TrueType kind is not tried at all
+		for (uint i = 0; i < notes.size(); ++i)
+			said = said || notes[i] == "ttf map HIRESTTF.MAP: face ko is TrueType, which this screen cannot draw (target clut8)";
+		TS_ASSERT(said);
+	}
+
+	// A TrueType face in a chain that has a usable alternative: used on an RGB build, left out (with its note) on CLUT8.
+	void test_ttfFaceInAChainIsUsedOnRgbAndLeftOutOnClut8() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		addTtfFace(files);
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\nneo=data:fixture/JAMO.SVF\n[font]\nface=ko,neo\n");
+		{
+			Agi::AgiHiResText t;
+			Common::Array<Common::String> notes;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", kAllRgb, notes));
+			TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
+			TS_ASSERT(t.getTarget() != Graphics::kHiResTargetClut8);
+			TS_ASSERT_EQUALS(t.getFontSet()->getChain(0)->getSourceCount(), 2u);
+			TS_ASSERT(!t.getFontSet()->getChain(0)->getSource(0)->getSvfRun());
+		}
+		{
+			Agi::AgiHiResText t;
+			Common::Array<Common::String> notes;
+			TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", bit(Graphics::kHiResTargetClut8), notes));
+			TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+			TS_ASSERT_EQUALS(t.getFontSet()->getChain(0)->getSourceCount(), 1u);	// the 1 bpp face alone
+			TS_ASSERT(t.getFontSet()->getChain(0)->getSource(0)->getSvfRun() != nullptr);
 		}
 	}
 };
