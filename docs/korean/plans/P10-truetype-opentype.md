@@ -1,6 +1,6 @@
 # P10: TrueType / OpenType faces for the hi-res text (desktop, anti-aliased only)
 
-Status: **plan; T0, T1 and T2 done** (branch `ko-2026.4-ttf-impl`; T1 final code `718605054c4`, reviewed GO; T2 at `3ddb0382d19` after a two-lane review and its fixes), revision 7. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`),
+Status: **plan; T0, T1, T2 and T3a done** (branch `ko-2026.4-ttf-impl`; T1 final code `718605054c4`, reviewed GO; T2 at `3ddb0382d19` and T3a at `26988f65cbc`, each after a two-lane review and its fixes), revision 8. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`),
 rebased onto `ko-2026.4` at **`c95649b761c`**. Revision 1 (2026-12-08) was cross-reviewed by two lanes (Claude Fable:
 `~/work/tmp/p10-review/claude-fable.md`; agy: `~/work/scratch/review-lanes/p10-agy/out-r1.md`, section "Ranked Findings"); both said
 approve-with-changes. Revision 2 (2026-12-09) addressed every finding (section 15 is the review log, with the rev 3 re-review
@@ -13,7 +13,8 @@ citation against `c95649b761c`, which added the AGI RGB path (`engines/agi/rgb_s
 verdict REVISE; section 17). Revision 6 folds in the T0 measurements and the T1 deviations and gate lessons
 (`docs/korean/plans/P10-notes.md` on `ko-2026.4-ttf-impl`; review `~/work/tmp/p10-review/t1-opus.md`; section 18). Revision 7 records
 T2 and the coordinator's decisions on its four open points (section 19; reviews `~/work/tmp/p10-review/t2-opus.md`,
-`~/work/scratch/review-lanes/p10t2-ocd/out.md`). Lines in `docs/korean/hires-map-v3.md` were cited at an earlier commit and some have moved
+`~/work/scratch/review-lanes/p10t2-ocd/out.md`). Revision 8 records T3a and the coordinator's decisions on its open points (section 20;
+reviews `~/work/tmp/p10-review/t3a-opus.md`, `~/work/scratch/review-lanes/p10t3a-ocd/out.md`). Lines in `docs/korean/hires-map-v3.md` were cited at an earlier commit and some have moved
 (`hiResFontKindBuilt` is now `hires_options.cpp:321-323`, not `:135`).
 
 Owner scoping (2026-12-08): the TrueType/OpenType path is for the **non-DOS ports** (Windows, Linux, macOS, and the other
@@ -464,6 +465,9 @@ apply; `TTFFont`'s point and DPI path is not used. Section 3.4 gives how P is de
   live band memory of that plane: at the 640x400 2x plane, at most +128 KB per plane (256 KB unpacked instead of 128 KB packed when
   every band is held; SCUMM has two planes, foreground and shadow). Only bands that hold text exist, so the usual cost is a few
   10 KB bands. P10 accepts it (desktop) and counts it below.
+- **Sized faces are never freed** (decided in rev 8): a `TtfSizedFace` lives as long as its face cache. Per TTF of a plan chain the
+  build makes the final sized face plus the fit box's (step 3.4 item 3, steps 2/4) and one per guard step. Each holds an `FT_Size`
+  and an advance map; their rasters stay under the global budget. T4 measures the RSS this adds.
 - Worst case for a game: budget 4 MB + advance maps (< 0.5 MB) + FreeType faces (a few hundred KB each for TrueType, more for CFF)
   + a decompressed `fonts-cjk.dat` member (2.3 MB) + the unpacked planes (<= 0.25 MB). That is under about 8 MB, measured in T4
   (RSS).
@@ -494,7 +498,14 @@ Shipped maps do not use `[ttf]`.
      tag that is not 4 ASCII characters warns. A font with two tags equal ignoring case (`grad`/`GRAD`) warns and uses the first.
    - An instance and axis keys combine: instance coordinates first, then the axis keys.
    - Unknown keys warn `unknown key`. A name that `[fonts]` lacks warns `[ttf] names 'x', which [fonts] does not` (as `[load]`,
-     `font_map.cpp:611-631`).
+     `font_map.cpp:611-631`). A name that is an SVF face warns `[ttf] names 'x', which is not a TrueType or OpenType face` and is
+     ignored. **Exception** (decided in rev 8): a name that the base `[fonts]` has as a font file but a target section
+     (`[fonts:clut8]`, ...) replaces with an SVF face is **silent**, and its options are not stored for the SVF face; it still warns
+     when the name is an SVF face in the base too.
+   - The parser messages as built (T3a, tested exactly): `'ko.px' value '3' is not 4..255` (the same for `height`; `ascent` 1..255,
+     `index` 0..65535), `hinting 'x' is not normal, light or none`, `'ko.ascent' 20 is above the cell height 16; clamped` (at parse
+     time, when `px` or `height` is given). When the clamp can only be known at build time, the build warns once per set
+     `font N: face NAME: ascent A is above the cell height H; clamped` (decided in rev 8).
    - Builds without FreeType parse and validate the section the same way, then ignore it.
    - Before T7, the T7 keys warn `'NAME.instance': variable fonts are not supported yet` and are ignored.
    - **Inline faces** (`face=foo.ttf`, `font_map.cpp:251-252`) have a path as their name. `[ttf]` cannot address them, because
@@ -517,10 +528,28 @@ Shipped maps do not use `[ttf]`.
       is given, else `chooseAscent(P_j, h_j)` measured at the final size, as a bake at that size would be. `round` here is
       **half up** in integer arithmetic (`(2 x v x num + den) / (2 x den)`), for P, h and a alike; a tie such as 17 x 3/2 = 25.5
       gives 26, and the tests use the same rule.
-   6. **Fit check** (the rounding guard): if `fitLine > 0` and the TTF's final box fails the **same `needsFit` rule** (with
-      `align=cell`, `a_j > fitLine`; with `align=game`/`font`, `h_j > fitLine`; or the width check), then `P_j` steps down by 1 px
-      and step 5 repeats (at most 8 steps; then a note). This covers the case where the TTF's rounded metrics overrun the cell by a
+   6. **Fit check** (the rounding guard): if `cell=glyph` **and** `fitLine > 0` (the condition of step 4; `cell=game` never fits, so
+      a guard there would shrink faces the SVF path leaves alone), and the TTF's final box fails the **same `needsFit` rule** (with
+      `align=cell`, `a_j > fitLine`; with `align=game`/`font`, `h_j > fitLine`; or the width check), then `P_j` goes down by 1 px and
+      **h and a follow P, not the chain factor**: `h_j = round(h0_j x P_j / P0_j)`, `a_j = round(a0_j x P_j / P0_j)` (or
+      `chooseAscent(P_j, h_j)` when no ascent is given), half up as in step 5. At most 8 steps; each step that is taken leaves the note
+      `font N: face NAME is P px, K below its rounded size, to fit the engine's L px cell`, with `; it still overruns` appended
+      after the eighth (decided in rev 8; tested with `==`). This covers the case where the TTF's rounded metrics overrun the cell by a
       pixel (SCUMM `hires_text.cpp:151`, AGI `agi/hirestext.cpp:205-206`).
+      - **When it can trigger** (T3a, measured): under `align=cell` on the ascent (px 8, size 13, fit 11 -> 12 px, 1 step; size 21,
+        fit 18 -> 19 px, 2 steps). Under `align=game`/`font` it **cannot** trigger on the height or line: `fitFactor` already fits
+        the whole line with ceiling rounding, and the final `h = round(h0 r)` is never above that ceiling. It **can** trigger on the
+        width, for a face whose 가 advance is above 1 em (fixture `HRWIDE.ttf`, 가 = 1.1 em: `wd.px=10`, size 20, fitWidth 16 ->
+        P 15 -> 14, under either align). No reachable input took more than 2 steps in the T3a review's 7.65 M-case model, so the
+        8-step cap and the "still overruns" suffix are not reachable with the fixtures.
+      - **Known limitation (mixed chains, `align=game`/`font`):** the guard checks only the TTF's own box, not the chain's line, so a
+        chain mixing a TTF and an SVF face can end 1 px taller than the cell. Example: `ko.px=13 ko.height=17` on `face=ko,ngotb16`,
+        `cell=glyph`, `align=game`, fitLine 16: the fit takes 7/8; the SVF face is ascent 12 over a 14-row cell, the TTF P 11, h 15,
+        a 10 (5 below the baseline), so the line is 12 + 5 = 17. The review found this in 0.7 % of its mixed fit cases; never under
+        `align=cell` (the ascent is a maximum). No shipped map has a mixed TrueType chain. Documented, pinned by
+        `test_knownLimitationMixedChainLineUnderAlignGame`; change that test if step 6 ever checks the chain's box.
+      - **The fit box costs one extra sized face per TTF:** the TTF's box for steps 2 and 4 is `(a, h, maxCellWidth)` of a sized face
+        at `P0/h0/a0`, which is created (and cached) in addition to the final one; each guard step adds one more (decision 6 below).
    7. The SVF runs use `r` as `setScale(num, den)`, as now.
 
    Worked cases (SVF face `ngotb16`: cell 16, ascent 14; TTF `ko` with no `[ttf]` keys unless stated; `m` = 1 unless stated):
@@ -538,19 +567,22 @@ Shipped maps do not use `[ttf]`.
    | I | `ko` only | 17 | 16 | 17/16 | 17 / 17 | - | no 1..16 cap for TTF only |
    | J | `ko(px=16, ascent=14)` | 24 | 16 | 3/2 | 24 / 24, a = 21 | - | ascent scaled |
    | K | `ko`, SCUMM charset 8 px (fitLine 16), cell=glyph, align=cell | 24 | 16 | 3/2, fit -> **1/1** | 16 / 16, then step-down if a > 16 | - | fit + guard (ascent rule) |
-   | L | as K, align=game | 24 | 16 | 3/2, fit -> **1/1** | 16 / 16, then step-down if h > 16 | - | fit + guard (whole-line rule) |
+   | L | as K, align=game | 24 | 16 | 3/2, fit -> **1/1** | 16 / 16, no step (the guard cannot trigger on the line under align=game) | - | fit; guard takes no step |
 
    In K and L `needsFit` decides **whether** to fit (with `align=cell` by the ascent, `placement.cpp:70`), but `fitFactor` always
    searches for the largest `p/q <= num/den` whose **whole line** fits (`placement.cpp:74-96`, `:77`, `:86`). For a 16 px line in
    a 16 px cell that is 1/1, not 2/3 (2/3 is only the ratio to the requested 3/2). The step-6 guard then checks the TTF's final box
-   by the `needsFit` rule of the map's `align`.
+   by the `needsFit` rule of the map's `align`. K and L are TTF-only chains. The same request on the mixed chain `ko,ngotb16`
+   (align=game) fits at **15/16**, not 1/1: the TTF's chosen ascent 15 over the SVF ascent 14 makes the 1/1 line 17 rows
+   (`test_mixedChainFitsTogether`).
 
 4. **Fallback chains with SVF faces** and per-range faces (`range.hangul-syllables=ko,...`) need nothing new
    (`id_plan.cpp:109-129`).
 5. **Qualifiers** decide per target (`[font:rgb] face=ko,neo`, `[font:clut8] face=neo1bpp`). A TTF face left in a chain that is used
    where TTF cannot draw is skipped (3.5).
 6. **Face identity (keying).** `HiResFaceRef` gains a `variant` string, the canonical signature of the face's `[ttf]` options that
-   change the face: `index`, and from T7 `instance` and the axes. `key()` includes it (`data:x.ttc#1`).
+   change the face: `index`, and from T7 `instance` and the axes. `key()` includes it (`data:x.ttc#1`). As built (rev 8): the
+   variant is the **decimal** collection index and is set **only for index > 0**; `index=0` is the same face as no option.
    - The loader parses `[ttf]` right after `[fonts]` and before the `[font*]` scopes, so the copies of refs in chains
      (`font_map.cpp:250`) carry the variant.
    - The face cache, `sameChain` (`id_plan.cpp:61-68`) and the duplicate warning (`:128-136`) therefore see two options of one
@@ -817,7 +849,7 @@ Every phase ends with:
 | T0 | Spike, no engine commit. Checks: FreeType per build (Linux, Windows; macOS/Android/iOS where cheap); whether OpenGL offers rgb888 to SCI; Pillow 10.2.0 load flags, `PIXEL` rounding, raqm effect on the probe box, strikes; system vs Pillow FreeType build options (`ftoption.h`); a measured version pair for the golden tolerance; cold-glyph time at P and 2P (O-12); `Blend16` vs direct blend on 8-bit rows; test count before T1 | 1 | facts in P10-notes; tolerance numbers fixed (the owner decisions O-1..O-13 are already in, section 12) |
 | T1 | Seam (`HiResSourceChain`, `SvfRunSource`, accessors), `HiResFontSet` and the SCI, SCUMM and AGI engines moved, `hasCoverage`; no TTF | 3-4 | test sources change **only at the listed accessor lines** (four files, section 5); goldens and expected strings unchanged; the **text-level dump** (`test/graphics/hires_text_dump.h`) byte-identical between base `c95649b761c` and the new tree; native frames as a supporting check only; **DJGPP build compiles and links**, one QEMU smoke run of a Korean pack (O-11), DOS text timing under QEMU `-icount` at the base value. **Done** (`718605054c4`, review GO): dump md5 equal over 9360 configurations / 43.8 M draws, 1344 tests in both host builds, DJGPP exit 0, timing 1991-1993 ms vs base 1993-1996 ms |
 | T2 (**done**, `3ddb0382d19`) | `face_kind`, `ttf_ascent` (mkfont `0a7f037` rule), `TtfFace`/`TtfSizedFace`/`TtfGlyphSource` (with the source contract of 3.1 and the linear advance of 3.3) and their no-FreeType stubs, error paths, shared cache, the face-cache/build wiring (task 9b), the four other `PATCHES.md` objects, test font + fixture, unit tests | 3.5-4.5 | units green; ASan clean; the no-FreeType build links and skips; the text-level dump still byte-identical to base for every shipped SVF/bitmap map (task 9b touches `build()`) |
-| T3a | Map: `[ttf]` keys and rules, `variant` keying, size rule (3.4 item 3) with the worked-case table as tests, the fit guard with both `align` rules, mixed chains | 2 | parser tests (each message exact); every worked case A-L a test; mapcheck over the 2 shipped HIRESTTF.MAP files (LB1, Camelot) and every other shipped map with no new warning |
+| T3a (**done**, `26988f65cbc`) | Map: `[ttf]` keys and rules, `variant` keying, size rule (3.4 item 3) with the worked-case table as tests, the fit guard with both `align` rules, mixed chains | 2 | parser tests (each message exact); every worked case A-L a test; mapcheck over the 2 shipped HIRESTTF.MAP files (LB1, Camelot) and every other shipped map with no new warning |
 | T3b | Pick: context, per-candidate target/blend from the untargeted map, reload with target sections, usable predicate, AGI's fixed CLUT8 target, the `hires_text_map` branch and the default-map fallback, `ttfDraws`, `isCoverage`/`probeBpp`, re-pick on screen change, archive lookup, hinting setting + log | 3-3.5 | pick tests: TTF-only map passed over on CLUT8 / `blend=off` / Towns layer / no FreeType; `hires_text_map=HIRESTTF.MAP` on CLUT8 / `blend=off` / no FreeType refused, the engine falls back to its default map and draws (no empty set); the default-map path sets `out.target`/`out.blend`; the re-pick on a screen change takes the same path; mixed map on no-FreeType resolves to CLUT8; `[font:clut8]` alternative accepted; map `[render] target=clut8` passed over; `[render:rgb] blend=off` not consulted; unoffered rgb -> clut8 passed over; RGB -> CLUT8 screen change re-picks; AGI never picks a map whose CLUT8 chain is TTF-only; every shipped pack's pick and target unchanged |
 | T4 | Golden comparisons (8.2), compose speed fix if T0 asked for it, native runs, screenshots, RSS, timing | 2-3 | owner views screenshots beside the SVF AA runs; goldens ran: on the FreeType host `./test/runner > log 2>&1; rc=$?; test $rc = 0 && ! grep -q GOLDEN-SKIPPED log`, or with a `hires-test-fonts-required` file in the working directory so that a missing font or FreeType fails the test itself (the real fonts in `hires-test-fonts/`); measurements in P10-notes |
 | T5 | Windows build + run (required, O-11); the FreeType versions of the Windows (vcpkg), Android and iOS builds recorded (T0 could read them only from source); OpenGL rgb888 on a real GPU; macOS build if a host exists; docs | 1.5-2 | Windows run passed; versions recorded in P10-notes; docs review |
@@ -928,6 +960,16 @@ unobservable, as the T2 review table does.
     of one `.ttc` are two faces in cache, `sameChain` and the duplicate warning.
 13. Size rule in `build()`: every worked case A-L of 3.4 as a test (fixture TTF + NG16 SVF fixtures); `scale=1` (`m = 2`,
     rasterised at 2P, O-12); `chainFactor` failure; the fit guard under `align=cell` and `align=game`.
+
+T3a is **done**: `4afa46ee925` .. `32d35683afa` (red test commits first, each shown failing), review round `7217f2ab644`,
+`cf522398932`, notes `a10f9ba01b4`, `26988f65cbc`. Gates (P10-notes "T3a"): host runner exit 0 on both builds (0 `GOLDEN-SKIPPED` on
+the FreeType build, the 3 expected lines without FreeType); ASan 0 lines on the sizing, TTF, wiring, font-map, id-plan and font-set
+suites; AGI golden 18 OK; mapcheck over the 57 maps of the dump set 0 warnings; DJGPP sci/agi/scumm link without FreeType; the
+text-level dump byte-identical to base `c95649b761c` (md5 `706162fe9674796a24996ac003816680`, after the review fixes too); the
+Opus review checked the code against an independent Python model on **7,652,664 cases with 0 differences**. Mutants: M01-M36 of the
+implementer and X02-X22, M3/M4, M32 of the review; every one caught, or shown equivalent (M12: `sizedFace` clamps the ascent itself)
+or unobservable (X02 guard cap 8 -> 7, X08 floor 4 -> 5: no reachable input needs more than 2 steps or a fit below 5 px). Task 11b
+is in (`isFailed`, `advanceFailed`, the advance cache before the failed set).
 
 **T3b: pick and build rules**
 
@@ -1260,4 +1302,20 @@ Rev 3 review, second lane (lane **OC** = opencode, `~/work/scratch/review-lanes/
   - (d) a TrueType face's missing advance is 0, like SVF; the wiring passes none (3.1).
 - **T2 review lessons:** mutation testing is the standard for T3a onwards; the T4 gate greps for `GOLDEN-SKIPPED` or uses the
   `hires-test-fonts-required` marker file; T2 must not reach a release without T3b (8-bit targets would build TrueType maps).
+
+## 20. Changes in revision 8 (after T3a)
+
+- **T3a done** (`26988f65cbc`): status line, T3a phase row and a T3a block in section 7 (commits, gates, the 7.65 M-case model, the
+  mutant results, the byte-identical dump).
+- **Decisions** (coordinator as plan owner; the owner may overrule), all in 3.3/3.4:
+  1. Step 6 runs only with `cell=glyph` and `fitLine > 0`; a step lowers P by 1 and h and a follow `P/P0`, not the chain factor.
+  2. Under `align=game`/`font` the guard cannot trigger on the height/line, only on the width (a 가 above 1 em); case L shows "no
+     step".
+  3. The mixed-chain 1 px overrun under `align=game`/`font` is a documented known limitation; K/L are TTF-only, and the mixed chain
+     `ko,ngotb16` fits at 15/16.
+  4. The note texts: the guard note and the build-time ascent clamp warning.
+  5. A `[ttf]` option on a name that a target section makes SVF is silent and ignored; an SVF name in the base still warns.
+  6. Sized faces are never freed (the fit box and each guard step add one); T4 measures the RSS.
+  7. `variant` is the decimal index, only for index > 0.
+- The fit box costs one extra cached sized face per TTF (3.4 step 6).
 
