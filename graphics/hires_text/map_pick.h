@@ -57,11 +57,12 @@ struct HiResPickContext {
 };
 
 /**
- * Picks the map: hires_text_map when set (an empty value: no map), else the
- * first kind of hiResFontOrder(hires_text_font) whose map is in the game's
- * language folder or game folder, loads, and names at least one face that
- * locate() finds in each of its font values. Each kind passed over leaves a
- * line in @p notes. False when no map is left (or hires_text is off).
+ * Picks the map (P10 3.5): hires_text_map when set (an empty value: no map), else the first kind of hiResFontOrder(hires_text_font)
+ * whose map is in the game's language folder or game folder. For each candidate the map is loaded without target sections, its
+ * target (the query's own when it carries one, else from @p context's offered targets and the face coverage) and blend are resolved,
+ * and it is loaded again with that target's sections; it is taken when every font value of that map names a face that locate()
+ * finds, and, for a TrueType face, @p out's screen can draw it (hiResTtfDraws). @p out gets path, kind, map, target and blend.
+ * Each candidate passed over leaves a line in @p notes. False when no map is left (or hires_text is off).
  */
 bool pickHiResMap(const HiResOptions &options, const Common::Path &gameDir, const Common::String &langFolder,
                   const HiResMapQualifiers &qualifiers, const HiResPickContext &context, HiResFiles &files, HiResPick &out,

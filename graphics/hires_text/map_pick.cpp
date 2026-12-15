@@ -104,11 +104,11 @@ enum Verdict { kAccepted, kDoesNotLoad, kRefused };
 /**
  * P10 3.5 steps 1-6 for one candidate map: load it without target sections, resolve its target and blend from that map (the
  * query's own target when it carries one), reload with the target's sections, and check that every font value has a usable face.
- * @p what names the candidate in a note ("svf map HIRESVF.MAP", "hires_text_map X"); @p why is the note of a refusal.
+ * @p why is the note of a refusal or of a load failure; @p targetNote the note of the target resolution.
  */
 Verdict tryCandidate(const HiResOptions &options, const HiResMapQualifiers &qualifiers, const HiResPickContext &context,
-                     HiResFiles &files, const Common::Path &path, const Common::String &name, const Common::String &what,
-                     HiResMap &map, HiResRenderTarget &target, HiResBlend &blend, Common::Array<Common::String> &notes,
+                     HiResFiles &files, const Common::Path &path, const Common::String &name,
+                     HiResMap &map, HiResRenderTarget &target, HiResBlend &blend,
                      Common::String &why, Common::String &targetNote) {
 	HiResMapQualifiers plain = qualifiers;
 	plain.target = kHiResTargetAuto;
@@ -171,8 +171,8 @@ bool pickHiResMap(const HiResOptions &options, const Common::Path &gameDir, cons
 		HiResMap map;
 		HiResRenderTarget target = kHiResTargetAuto;
 		HiResBlend blend = kHiResBlendAuto;
-		const Verdict v = tryCandidate(options, qualifiers, context, files, out.path, options.map, "hires_text_map " + options.map, map,
-		                               target, blend, notes, why, targetNote);
+		const Verdict v = tryCandidate(options, qualifiers, context, files, out.path, options.map, map,
+		                               target, blend, why, targetNote);
 		if (v == kDoesNotLoad) {
 			notes.push_back("hires_text_map " + options.map + ": does not load");
 			notes.push_back(map.warnings);
@@ -203,8 +203,7 @@ bool pickHiResMap(const HiResOptions &options, const Common::Path &gameDir, cons
 		HiResMap map;
 		HiResRenderTarget target = kHiResTargetAuto;
 		HiResBlend blend = kHiResBlendAuto;
-		const Verdict v = tryCandidate(options, qualifiers, context, files, path, name, name, map, target, blend, notes, why,
-		                               targetNote);
+		const Verdict v = tryCandidate(options, qualifiers, context, files, path, name, map, target, blend, why, targetNote);
 		if (v != kAccepted) {
 			notes.push_back(Common::String::format("%s map %s: %s", hiResFontKindName(order[i]), name, why.c_str()));
 			continue;

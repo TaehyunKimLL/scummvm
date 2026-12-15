@@ -101,9 +101,10 @@ struct TtfLibData {
 	Common::Array<TtfSizedFace *> sizedFaces;
 	Common::Array<Common::String> warnings;
 	Common::Array<Common::String> logLines;
+	bool keepLog;	// tests only: production does not store the lines
 	Entry *mru, *lru;
 
-	explicit TtfLibData(uint32 b) : ft(nullptr), ready(false), interpreter(-1), noStemDarkening(-1), budget(b), bytes(0), mru(nullptr), lru(nullptr) {}
+	explicit TtfLibData(uint32 b) : ft(nullptr), ready(false), interpreter(-1), noStemDarkening(-1), budget(b), bytes(0), keepLog(false), mru(nullptr), lru(nullptr) {}
 	inline void unlink(Entry *e);
 	inline void pushFront(Entry *e);
 	inline void touch(Entry *e);
@@ -729,7 +730,7 @@ TtfSizedFace *TtfLibrary::sizedFace(TtfFace *face, int px, HiResHinting hinting,
 		                                                   (int)(ld->ft ? d->ft->face_index & 0xFFFF : 0), px, kHintNames[hinting],
 		                                                   (int)s->_ascent, height, ld->version.c_str());
 		debug("%s", line.c_str());
-		if (ld->logLines.size() < 256)	// taken by the tests; nobody else drains it
+		if (ld->keepLog && ld->logLines.size() < 256)	// only the tests ask for them
 			ld->logLines.push_back(line);
 	}
 	return s;
@@ -755,6 +756,7 @@ void TtfLibrary::takeWarnings(Common::Array<Common::String> &out) {
 }
 
 void TtfLibrary::setKeepLogLines(bool keep) {
+	_impl->keepLog = keep;
 }
 
 void TtfLibrary::takeLogLines(Common::Array<Common::String> &out) {
