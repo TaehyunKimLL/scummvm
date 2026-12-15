@@ -514,3 +514,107 @@ availability check vacuously, so on CLUT8 SCI and SCUMM get null sets and AGI's 
   LB1 and LB2 (list only): their SVF maps have no outline (`O.SVF`) faces and no paired ids; LB1's HIRESVF uses per-id decorative
   faces (marus24a, munjo, nsqrr36a/nsqrb36a at 36 px, dkbhg40) that HIRESTTF.MAP replaces with batang at size 18 for ids 1, 4, 8,
   40, 41; a colour 0 / colour 15 double draw was not checked at run time for them.
+
+## T5: docs, port checks, O-2 facts, whole-branch check
+
+### What was done here, what is left
+
+- Docs: `docs/korean/hires-map-v3.md` (header, sections 2, 3 `[fonts]`/`[font] size`/new `[ttf]`, 4 `hires_text_font` and `hires_text_ttf_hinting` rows and the
+  per-candidate pick, 5 the TrueType kind and the `fonts.dat`/`fonts-cjk.dat` lookup, finding 4 rewritten, the section 8 row), the new design note
+  `docs/korean/ttf.md`, `docs/korean/DESIGN.md` (5.2 status, the order sentence at the top, the key table), `docs/korean/PATCHES.md` (two rows),
+  `dists/engine-data/hires_text/defaults.ini` (comment only). The user-facing description of the `hires_text_*` options is `hires-map-v3.md` section 4 plus the
+  DESIGN key table; `backends/platform/dos/README.md` is DOS-only and DOS has no TrueType, so it is unchanged (plan section 5: not changed).
+- Every new statement in `hires-map-v3.md` names the function and the test that pins it. Statements that no test can hold (FreeType flags, the 4 MB budget,
+  streaming of TrueType files) cite the code line instead: `ttfface.cpp` `loadFlags`/`renderMode`, `TtfLibrary::kDefaultBudget`, `openFace(..., whole, ...)`.
+- Decisions taken where the instruction and the plan differ (listed for the coordinator):
+  1. `defaults.ini`: plan rev 9 says the key comment waits for the owner's all-at-once font change (O-8); the T5 instruction says to update it with the O-8 note. Done as
+     a comment-only change (key list, a paragraph "nothing in this file turns TrueType on", one commented example row for `[windows] hires_text_font = ttf`). No row is
+     active; `test_shippedFileIsTheBuiltinTable` still holds. Revert the example row if the owner prefers to wait.
+  2. `PATCHES.md`: the plan says one row; the branch changes three upstream files, so there are three rows: `graphics/module.mk` (T1/T2), plus new `test/module.mk`
+     (`TEST_LIBS += common/compression/libcompression.a common/libcommon.a`; the plan said "unchanged (glob)", which was true for the glob only) and
+     `engines/sci/graphics/drivers/upscaled.cpp` (`composeRows`). Checked against `git cat-file -e upstream/master:FILE`: `hirestext.*`, `hires_text.*`, `agi/hirestext.*`
+     and the test headers are not upstream files, so they get no row, as the file's own rule says.
+  3. The plan's 2 MB raster budget for Android and iOS (3.3, section 4) was never built: one 4 MB budget on every platform. The docs say so.
+- Not possible on this host (listed in `ttf.md`): Windows build and run (O-11 required), macOS, Android, iOS builds; OpenGL rgb888 on a real GPU; a non-MMX DOS
+  machine with an 8 bpp face. No Windows host or Wine is available here; the required Windows run therefore is NOT DONE and blocks the T5 gate as written.
+
+### Port checks from source
+
+- **vcpkg** (Windows `--vcpkg` build): `vcpkg.json` lists `freetype`; `.github/workflows/ci.yml:74` pins `GIT_VCPKG_COMMIT ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0`. Fetched
+  `ports/freetype/vcpkg.json` at exactly that commit from raw.githubusercontent.com: `"version": "2.13.3"`, default features brotli, bzip2, png, zlib. `.github/vcpkg-ports/` holds only
+  an overlay for `libmpeg2`, so freetype is the stock port. The T0 value is confirmed (it was read from source before; now verified against the port file).
+- **Android**: the repo has no FreeType version pin (`dists/android` is gradle only; the libraries come from the dockerized-bb toolchain, outside this repo). `configure` finds FreeType
+  by `freetype-config`/`pkg-config` (`--with-freetype2-prefix`). Version: 2.13.3 inferred from the toolchain (T0); nothing to read here.
+- **iOS/tvOS/macOS Xcode projects**: `devtools/create_project/xcode.cpp:483-485,631,748,871` link a local static `libfreetype` or an `xcframework`; the version is whatever the
+  builder installed. macOS header search also covers `/usr/local`, `/opt/homebrew`, `/opt/local` (`:1416-1418`).
+- **Emscripten**: `configure:3432` uses `-s USE_FREETYPE=1` (the Emscripten port's FreeType, version not checked).
+- All of these are 2.9.0 or newer by what could be read; the engine's compile-time test (`ttfface.cpp:39`, `FREETYPE_MAJOR/MINOR`) would otherwise build the failing stubs.
+- **MSVC / create_project**: `ProjectProvider::createModuleList` (`create_project.cpp:2225`) parses `MODULE_OBJS` of each `module.mk` literally (including `\` continuations), so
+  the five new `graphics/hires_text/*.o` entries in `graphics/module.mk` are the only registration; the MSVC, Xcode, Code::Blocks and CMake generators all consume that list.
+  No generator names `hires_text` or `svf` files (grep over `devtools/create_project`: only the `SVF_*` defines of the older `ko/00-svf-lib` row). The engines' `module.mk`
+  files are unchanged (no new engine files), and `test/` is not part of the IDE projects. So nothing beyond `module.mk` needs adding.
+- Only a real build can show (list copied into `ttf.md`): compile and link with that platform's FreeType and zlib (`makeZipArchive` in `hires_files.cpp`), `FT_Property_Set`
+  acceptance (a refusal is a debug-level note only), Windows path encodings of `data:` and `archive:` paths, whether the golden suite passes or only reports on that FreeType
+  version, OpenGL rgb888 on a real GPU (only llvmpipe, ABGR8888, was seen), a non-MMX DOS machine with an 8 bpp face.
+
+### O-2: `light` hinting, the facts (owner decides)
+
+Native LB1 runs, NanumGothic-Bold (and GowunBatang-Bold 17 as the one serif face), `hires_text_font=ttf render_target=rgb565`, scratch maps in the private game folder
+(`ko/hint-*.map`: one face, `[font] size=N`, `[ttf] ko.hinting=normal|light`), Xvfb, FreeType 2.13.2. Gallery: `p10-ttf-hint-{normal,light}-{16,17,18}-{1,2,3}`,
+`p10-ttf-hint-serif-{normal,light}-17-*`, and side-by-side sheets `p10-ttf-hint-cmp-*` (http://100.78.108.85:8766/g/p10?sub=ttf). I looked at all of the sheets.
+(Shot 1 of the light 17 px run is missing: the harness's first-shot quirk.)
+
+- Layout is identical: same advances (they are the linear advance in both modes), same line breaks, same text boxes. Differing screen pixels, normal vs light, message box: 2,048 (16 px),
+  1,700 (17), 1,790 (18); the question box 2,451 / 2,816 / 2,976.
+- NanumGothic: `light` has 3-7 % less ink (sum of luminance above the background) and 11-32 % more partially covered pixels (not full white) than `normal`:
+  message box 16 px 222,392 vs 230,466 ink and 1,200 vs 923 partial pixels; 17 px 242,620 vs 262,354 and 1,323 vs 939; 18 px 257,936 vs 275,620 and 1,259 vs 1,020; question box 16/17/18 px:
+  286,034 vs 293,634, 323,077 vs 349,504, 341,278 vs 368,637 ink (partials 1,703 vs 1,354; 1,824 vs 1,314; 1,699 vs 1,438).
+- Look: `normal` draws vertical stems on whole pixels (crisper, higher contrast); `light` keeps the horizontal strokes aligned but lets vertical stems straddle pixels (softer, slightly greyer, stems
+  look thinner). Both are readable at 16-18 px; I prefer `normal` for this sans face at these sizes.
+- GowunBatang-Bold 17 px (serif): ink 179,719 vs 178,805 (message box) and 237,172 vs 235,582 (question box), i.e. nearly equal; partial pixels 1,049 vs 1,130 and 1,466 vs 1,622 (+8-11 %).
+  `light` is a little softer; the thin serifs do not look better. The T4 plan's reason to revisit `light` ("serif faces") is not supported by these frames at 17 px, but 17 px is one size
+  and one font; larger sizes and the `none` mode were not looked at.
+- Not measured: `light` at 2P (`scale=1`), `none` at any size, other fonts (Noto Sans KR from `fonts-cjk.dat`), a Windows FreeType build (FreeType documents `light` as vertical-only snapping; which hinter ran for these fonts was not checked, and it may differ by FreeType version; the golden tests assert only `normal`).
+- Decision for the owner (nothing changed): keep `normal` as the default (O-2 as decided), or put `hires_text_ttf_hinting=light` / `[ttf] NAME.hinting=light` in the font round's maps.
+
+(The hint frames were taken with the native binary built at `01cbe88139f`, before S1. After the S1 rebuild at HEAD the 16 px pair was run again: the question-box frames
+are identical pixel for pixel in both modes and the message-box region is identical (0 differing pixels); only the animated first frame and the mouse cursor differ. That is an end-to-end
+check in a real SCI game at rgb565 that the direct blend of `composeRows` equals the old table path.)
+
+### Whole-branch check (HEAD at the time of the gates: `bf208c8309d`)
+
+- `git diff --stat ko-2026.4..HEAD`: 67 files, 9,299 insertions, 237 deletions, 81 commits (`git log ko-2026.4..HEAD`).
+- Trailers: `git log ko-2026.4..HEAD --format=%B | grep -c Co-Authored-By` = 0; every commit ends `Assisted-by: Claude Code`.
+- Leftover debug code and TODOs: none (grep of the added lines outside `docs/` and `test/` for TODO, FIXME, XXX, HACK, printf, `std::cerr`, `NOCOMMIT`; the same over `test/` and `tools/`). The only
+  program output in tests is the deliberate `TEST-SKIPPED-NOFT`/`GOLDEN-SKIPPED` lines and the measurement tool's report (a no-op without `hires-measure/`).
+- Licence headers: the 11 new files in `graphics/hires_text/` and the new test suites already had the ScummVM GPL block; five files lacked it (`test/graphics/hires_text_measure.h`,
+  `test/graphics/hires_ttf_fixture.h`, `tools/korean/dump_ttf_ascent.py`, `gen_ttf_ascent_table.py`, `mk_test_ttf.py`): added in `c954d481a07` (the fixture header is generated, so
+  `mk_test_ttf.py header_text()` now writes the block; `--check` matches and the font bytes are unchanged).
+- Inventory against plan section 5. Every file the plan lists as new or modified is in the diff. Files in the diff that section 5 does not list, with why: `engines/sci/graphics/drivers/upscaled.cpp`
+  (T4 review S1: `composeRows`); `test/graphics/hires_text_measure.h` (T4 review M2: the measurement tool); `test/graphics/hires_support.h` (a test helper); the T2-T4 suite files
+  `hires_text_archive_files.h`, `hires_text_face_kind.h`, `hires_text_ttf_ascent.h`, `hires_text_ttf_fonts.h`, `hires_text_ttf_sizing.h`, `hires_text_ttf_wiring.h` and
+  `test/engines/scumm/hires_s2.h` (the plan named `hires_text_ttf.h`; the tests were split by subject); `tools/korean/dump_ttf_ascent.py`, `gen_ttf_ascent_table.py` (the mkfont reference dumps);
+  `docs/korean/ttf.md`; `dists/engine-data/hires_text/defaults.ini` (comment only, decision 1 above); `test/module.mk` (decision 2). The plan's "not changed" list is untouched
+  except that `defaults.ini` line: `graphics/fonts/ttf.*`, `graphics/svf/*`, `backends/platform/dos/*`, `engines/agi/rgb_screen.*`, every pack map and the harness builders have no diff.
+
+### Final gates (code at `bf208c8309d`; the only commit after it is these notes)
+
+| Gate | Command (all through `heavy`) | Result |
+|---|---|---|
+| ft host runner, from the build dir | `cd ~/work/tmp/p10-impl-build/ft && ./test/runner` | exit 0, 1508 tests, 0 SKIPPED lines (`hires-test-fonts/` present, goldens ran) |
+| noft host runner, from the build dir | `cd .../noft && ./test/runner` | exit 0, 1508 tests, 27 skip lines (21 `TEST-SKIPPED-NOFT` + 6 `GOLDEN-SKIPPED`), the same 27 as at the T4 review |
+| ASan (`.../asan`), 13 suites: TextCompose, TtfGolden, MMX, SciHiResText, FontSet, Measure, Ttf, TtfWiring, MapPick, ArchiveFiles, HiResOptions, AgiHiResText, ScummHiResS2 | `./test/runner SUITE` | all exit 0, 0 `AddressSanitizer`/`runtime error` lines |
+| text-level dump (`new-o2`, 57 maps, 9,360 configurations) | `~/work/tmp/p10-impl-ttf/t5-dump.sh` | md5 **f7d0844e220eb233b3a7b1f8166cb18b**, exit 0 (693 s) = the expected value |
+| pick dump (24 game folders + 57 maps x sci/scumm/agi x clut8/rgb565 x font auto/ttf = 972 lines) | scratch suite `hires_text_zpick_dump.h` (not committed, removed again) | byte-identical to the T3b `pick-new.txt`; 18 lines differ from the base `pick-base.txt`, the same 18 as T3b (TrueType configurations only) |
+| mapcheck over the 57 maps | harness `mapcheck.cpp` over the engine's `font_map.cpp` | exit 0, 0 non-clean lines, output identical to the T3b output |
+| AGI golden unit tests | `python3 -I tools/korean/test_agi_golden.py` | exit 0, 18 tests OK |
+| native AGI golden check | `python3 -I tools/korean/agi_golden.py check --bin .../nat-new/scummvm` (the script starts its own Xvfb) on the binary rebuilt at HEAD | exit 0: screens 8/8 frames, typing 4/4 frames, `agi_golden clut8: PASS`, attempt 1 of 3 each |
+| DJGPP sci / agi / scumm (`backends/platform/dos/build-dos.sh`) | | all exit 0; `scummvm.exe` 7,978,700 / 6,211,431 / 8,577,773 bytes (identical to the sizes at the T4 review) |
+
+Logs: `~/work/tmp/p10-impl-ttf/t5-*.log`, `t5/`. Mutants: none (T5 changed no logic: docs, a comment in `defaults.ini`, licence headers, and the generator's header text).
+
+### Still unverified after T5
+
+Windows build and run (O-11: required before merge; no Windows or Wine host here), macOS, Android and iOS builds (versions read from source only; the Android/iOS toolchain image was never pulled), OpenGL rgb888 on a
+real GPU, a non-MMX DOS machine drawing an 8 bpp face, FreeType versions other than 2.13.2/2.13.3 (golden tolerance is 0 for that pair only; other versions report only), the `light` mode beyond the cases
+above, the LB1/LB2 colour 0 / colour 15 double draw (not checked at run time), Emscripten's FreeType.
