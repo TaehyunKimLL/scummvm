@@ -309,16 +309,16 @@ void setMMXMode(int) {
 #endif
 
 void composeSpan(byte *dst, const PixelFormat &fmt, const byte *index, const byte *coverage, int n,
-                 const byte *paletteRGB, Mode mode, Blend16 *table) {
+                 const byte *paletteRGB, Mode mode, Blend16 *table, bool direct) {
 	const int bpp = fmt.bytesPerPixel;
 	Common::ScopedPtr<Blend16> own;
 	if (table && !Blend16::supports(fmt))
 		table = nullptr;
-	if (bpp == 2 && mode == kBlend && !table && Blend16::supports(fmt)) {
+	if (bpp != 2) {
+		table = nullptr;
+	} else if (mode == kBlend && !table && !direct && Blend16::supports(fmt)) {
 		own.reset(new Blend16(fmt));
 		table = own.get();
-	} else if (bpp != 2) {
-		table = nullptr;
 	}
 	if (table && mode == kBlend) {
 		// The 2-byte blend, the hot path on DOS (15/16-bit VBE): the colour of the last index is kept for coverage 255.
@@ -380,7 +380,9 @@ bool compositeRect(const TextPlane &plane, const Common::Rect &rect, Surface &ds
 	Common::Rect r(rect);
 	r.clip(Common::Rect(MIN<int>(plane.getWidth(), dst.w), MIN<int>(plane.getHeight(), dst.h)));
 	byte idxScratch[kChunk], covScratch[kChunk];
-	Common::ScopedPtr<Blend16> table(Blend16::supports(dst.format) && mode == kBlend ? new Blend16(dst.format) : nullptr);
+	// Rows of 8-bit coverage: blendPixel() directly is faster than the table (T4 3.9), and the MMX path (DOS) stays as it is.
+	const bool direct = plane.hasFineCoverage() && !useMMX();
+	Common::ScopedPtr<Blend16> table(!direct && Blend16::supports(dst.format) && mode == kBlend ? new Blend16(dst.format) : nullptr);
 	for (int y = r.top; y < r.bottom; ++y) {
 		if (!plane.rowHasText(y))
 			continue;
@@ -393,7 +395,7 @@ bool compositeRect(const TextPlane &plane, const Common::Rect &rect, Surface &ds
 			if (clut8)
 				stampSpan(p, index, coverage, n);
 			else
-				composeSpan(p, dst.format, index, coverage, n, paletteRGB, mode, table.get());
+				composeSpan(p, dst.format, index, coverage, n, paletteRGB, mode, table.get(), direct);
 		}
 	}
 	return true;

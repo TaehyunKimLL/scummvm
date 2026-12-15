@@ -96,6 +96,8 @@ public:
 
 	/** @p lowres in hi-res pixels, clipped to the plane. */
 	Common::Rect toHires(const Common::Rect &lowres) const;
+	/** Whether the coverage is kept at a byte a pixel (8-bit text happened), not at 4 bits. */
+	bool hasFineCoverage() const { return !_coverage.packed(); }
 	uint32 getBytesHeld() const { return _index.bytesHeld() + _coverage.bytesHeld(); }
 
 private:

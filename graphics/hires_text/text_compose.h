@@ -135,10 +135,11 @@ void stampSpan(byte *dst, const byte *index, const byte *coverage, int n, byte t
  * RGB, over the pixels already in @p dst (2 or 4 bytes a pixel in @p fmt):
  * kThreshold writes the text colour at coverage >= 128, kBlend blends it in
  * by coverage. A pixel without coverage is not touched. On a 2-byte format kBlend goes through @p table when given
- * (else one made for this call).
+ * (else one made for this call). @p direct (2-byte kBlend, no @p table): blendPixel() per pixel, no table made; it is
+ * the faster way for rows of 8-bit coverage (measured, T4 3.9) and gives the same pixels.
  */
 void composeSpan(byte *dst, const PixelFormat &fmt, const byte *index, const byte *coverage, int n,
-                 const byte *paletteRGB, Mode mode, Blend16 *table = nullptr);
+                 const byte *paletteRGB, Mode mode, Blend16 *table = nullptr, bool direct = false);
 
 /**
  * RGB from a CLUT8 hi-res frame row: every pixel of @p dst becomes
