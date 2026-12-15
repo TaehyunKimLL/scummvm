@@ -29,6 +29,7 @@
 #include "common/str.h"
 
 #include "graphics/hires_text/text_layout.h"
+#include "graphics/hires_text/ttfface.h"
 #include "graphics/hires_text/unicode_ranges.h"
 
 namespace Common {
@@ -55,11 +56,31 @@ enum HiResLoadMode { kHiResLoadAuto = 0, kHiResLoadWhole, kHiResLoadStream };
 
 /** A face file named by a map: relative to a data folder ("data:" values) or a resolved path. */
 struct HiResFaceRef {
-	HiResFaceRef() : data(false) {}
+	HiResFaceRef() : data(false), index(0) {}
 	Common::String name;  ///< the [fonts] name, or the value as written
 	Common::Path path;    ///< data: the part after "data:"; else the path
 	bool data;
-	Common::String key() const { return (data ? "data:" : "") + path.toString('/'); }
+	/**
+	 * The options of [ttf] that change which face the file gives (3.4 item 6): the canonical signature, empty for the defaults.
+	 * Part of key(), so two faces of one collection are two faces. Today only a collection index above 0 (decimal, "1").
+	 */
+	Common::String variant;
+	int index;            ///< the collection index [ttf] NAME.index gave (0: the first face)
+	Common::String key() const { return (data ? "data:" : "") + path.toString('/') + (variant.empty() ? Common::String() : "#" + variant); }
+};
+
+/**
+ * [ttf] NAME.option= values for one face name (docs/korean/plans/P10-truetype-opentype.md, 3.4). Unset: 0 (hintingSet false).
+ * index changes the face (see HiResFaceRef::variant); the others only its sized faces.
+ */
+struct HiResTtfOptions {
+	HiResTtfOptions() : index(0), hintingSet(false), hinting(kHiResHintNormal), px(0), height(0), ascent(0) {}
+	int index;            ///< 0..65535
+	bool hintingSet;
+	HiResHinting hinting; ///< hinting= normal, light or none
+	int px;               ///< 4..255: the face's own pixel size (0: the rule of 3.4)
+	int height;           ///< 4..255: cell height at px (0: px)
+	int ascent;           ///< 1..255: baseline row at px (0: chosen)
 };
 
 /** One font value: faces tried in order, then (endsInOriginal) the game's own font. */
@@ -129,6 +150,7 @@ struct HiResMap {
 	Common::HashMap<int, HiResFontScope> fontIds; ///< [font.N]
 	Common::HashMap<Common::String, HiResLoadMode, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> loads; ///< [load], by face name
 	Common::HashMap<Common::String, HiResFaceRef, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> preloads; ///< [preload], by face name
+	Common::HashMap<Common::String, HiResTtfOptions, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> ttf; ///< [ttf], by face name
 	Common::Array<Common::String> warnings;
 
 	const HiResFontScope *fontIdScope(int id) const;

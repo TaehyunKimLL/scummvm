@@ -229,4 +229,83 @@ public:
 		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=A.SVF\n[fonts:clut8]\nko=D.SVF\n", m, "", Graphics::kHiResTargetClut8));
 		TS_ASSERT(m.warnings.empty());
 	}
+
+	// [ttf] (P10 3.4 item 2): keys NAME.option, parsed after [fonts].
+	void test_ttfOptions() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[ttf]\nko.px=17\nKO.height=18\nko.ascent=14\nko.hinting=Light\n", m));
+		TS_ASSERT(m.warnings.empty());
+		TS_ASSERT_EQUALS(m.ttf["ko"].px, 17);
+		TS_ASSERT_EQUALS(m.ttf["ko"].height, 18);
+		TS_ASSERT_EQUALS(m.ttf["ko"].ascent, 14);
+		TS_ASSERT(m.ttf["ko"].hintingSet);
+		TS_ASSERT_EQUALS(m.ttf["ko"].hinting, Graphics::kHiResHintLight);
+		TS_ASSERT_EQUALS(m.ttf["ko"].index, 0);
+		TS_ASSERT_EQUALS(m.faces["ko"].key(), "data:K.ttf");
+	}
+
+	void test_ttfRangeMessages() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[ttf]\nko.px=3\nko.height=256\nko.ascent=0\nko.index=65536\n"
+		               "ko.hinting=full\nko.px=x\n", m));
+		TS_ASSERT_EQUALS(m.warnings.size(), 6u);
+		TS_ASSERT_EQUALS(m.warnings[0], "T.MAP:6: 'ko.px' value '3' is not 4..255");
+		TS_ASSERT_EQUALS(m.warnings[1], "T.MAP:7: 'ko.height' value '256' is not 4..255");
+		TS_ASSERT_EQUALS(m.warnings[2], "T.MAP:8: 'ko.ascent' value '0' is not 1..255");
+		TS_ASSERT_EQUALS(m.warnings[3], "T.MAP:9: 'ko.index' value '65536' is not 0..65535");
+		TS_ASSERT_EQUALS(m.warnings[4], "T.MAP:10: hinting 'full' is not normal, light or none");
+		TS_ASSERT_EQUALS(m.warnings[5], "T.MAP:11: 'ko.px' value 'x' is not 4..255");
+		TS_ASSERT_EQUALS(m.ttf["ko"].px, 0);
+		TS_ASSERT_EQUALS(m.ttf["ko"].ascent, 0);
+	}
+
+	void test_ttfNamesAndUnknown() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\nsv=S.SVF\n[ttf]\nzz.px=9\nsv.px=9\nko.size=9\n", m));
+		TS_ASSERT_EQUALS(m.warnings.size(), 3u);
+		TS_ASSERT_EQUALS(m.warnings[0], "T.MAP:7: [ttf] names 'zz', which [fonts] does not");
+		TS_ASSERT_EQUALS(m.warnings[1], "T.MAP:8: [ttf] names 'sv', which is not a TrueType or OpenType face");
+		TS_ASSERT_EQUALS(m.warnings[2], "T.MAP:9: unknown key 'ko.size'");
+		TS_ASSERT(!m.ttf.contains("sv"));
+	}
+
+	void test_ttfAscentAboveHeightClamped() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[ttf]\nko.px=16\nko.ascent=20\n", m));
+		TS_ASSERT_EQUALS(m.warnings.size(), 1u);
+		TS_ASSERT_EQUALS(m.warnings[0], "T.MAP:7: 'ko.ascent' 20 is above the cell height 16; clamped");
+		TS_ASSERT_EQUALS(m.ttf["ko"].ascent, 16);
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[ttf]\nko.px=16\nko.height=18\nko.ascent=17\n", m));
+		TS_ASSERT(m.warnings.empty());
+		TS_ASSERT_EQUALS(m.ttf["ko"].ascent, 17);
+	}
+
+	void test_ttfT7KeysReserved() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[ttf]\nko.instance=2\nko.wght=700\nko.axis.GRAD=3\n", m));
+		TS_ASSERT_EQUALS(m.warnings.size(), 3u);
+		TS_ASSERT_EQUALS(m.warnings[0], "T.MAP:6: 'ko.instance': variable fonts are not supported yet");
+		TS_ASSERT_EQUALS(m.warnings[1], "T.MAP:7: 'ko.wght': variable fonts are not supported yet");
+		TS_ASSERT_EQUALS(m.warnings[2], "T.MAP:8: 'ko.axis.grad': variable fonts are not supported yet");
+	}
+
+	void test_ttfQualifiedMergeAndIndexVariant() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttc\n[ttf]\nko.index=1\nko.px=16\n[ttf:clut8]\nko.px=20\n", m, "",
+		               Graphics::kHiResTargetClut8));
+		TS_ASSERT(m.warnings.empty());
+		TS_ASSERT_EQUALS(m.ttf["ko"].px, 20);
+		TS_ASSERT_EQUALS(m.ttf["ko"].index, 1);
+		TS_ASSERT_EQUALS(m.faces["ko"].index, 1);
+		TS_ASSERT_EQUALS(m.faces["ko"].variant, "1");
+		TS_ASSERT_EQUALS(m.faces["ko"].key(), "data:K.ttc#1");
+	}
+
+	void test_ttfInlineFaceUntouched() {
+		Graphics::HiResMap m;
+		TS_ASSERT(load("[map]\nversion=3\n[font]\nface=foo.ttf\n", m));
+		TS_ASSERT(m.warnings.empty());
+		TS_ASSERT(m.ttf.empty());
+		TS_ASSERT_EQUALS(m.font.face.faces[0].variant, "");
+	}
 };

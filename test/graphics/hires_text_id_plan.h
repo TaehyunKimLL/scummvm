@@ -191,4 +191,37 @@ public:
 		TS_ASSERT_EQUALS(Graphics::HiResIdPlan().cell, Graphics::kHiResCellGlyph);
 		TS_ASSERT_EQUALS(Graphics::HiResIdPlan().align, Graphics::kHiResAlignCell);
 	}
+
+	// P10 3.4 item 6: two names of one SVF file are one chain, two names of one TTF file are two (their [ttf] sized options differ).
+	void test_sameChainNamesForTtfOnly() {
+		const Graphics::HiResMap svf = load("[map]\nversion=3\n[fonts]\na=A.SVF\nalso=A.SVF\n"
+		                                    "[font]\nface=a\nrange.basic-latin=also\n");
+		Common::Array<Common::String> w;
+		const Graphics::HiResIdPlan ps = Graphics::compileIdPlan(svf, 0, w);
+		TS_ASSERT_EQUALS(ps.chains.size(), 1u);
+		const Graphics::HiResMap ttf = load("[map]\nversion=3\n[fonts]\na=data:A.ttf\nalso=data:A.ttf\n"
+		                                    "[ttf]\nalso.px=20\n[font]\nface=a\nrange.basic-latin=also\n");
+		const Graphics::HiResIdPlan pt = Graphics::compileIdPlan(ttf, 0, w);
+		TS_ASSERT_EQUALS(pt.chains.size(), 2u);
+		TS_ASSERT_EQUALS(pt.chainFor('A'), 1u);
+		TS_ASSERT_EQUALS(pt.chainFor(0xAC00), 0u);
+		TS_ASSERT(w.empty());
+		// The same name twice is still one chain.
+		const Graphics::HiResMap one = load("[map]\nversion=3\n[fonts]\na=data:A.ttf\n[font]\nface=a\nrange.basic-latin=a\n");
+		TS_ASSERT_EQUALS(Graphics::compileIdPlan(one, 0, w).chains.size(), 1u);
+	}
+
+	// Two options of one .ttc are two faces: different keys, no duplicate warning; two names, same file and options, warn.
+	void test_collectionIndexesAreTwoFaces() {
+		const Graphics::HiResMap m = load("[map]\nversion=3\n[fonts]\na=data:C.ttc\nb=data:C.ttc\nc=data:C.ttc\n"
+		                                  "[ttf]\nb.index=1\nc.index=0\n[font]\nface=a,b\n[font.1]\nface=a,c\n");
+		TS_ASSERT_DIFFERS(m.faces["a"].key(), m.faces["b"].key());
+		TS_ASSERT_EQUALS(m.faces["a"].key(), m.faces["c"].key());
+		Common::Array<Common::String> w;
+		Graphics::compileIdPlan(m, 0, w);
+		TS_ASSERT(w.empty());
+		Graphics::compileIdPlan(m, 1, w);
+		TS_ASSERT_EQUALS(w.size(), 1u);
+		TS_ASSERT_EQUALS(w[0], "font 1: face c is in the chain twice; the second is never used");
+	}
 };
