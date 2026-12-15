@@ -33,12 +33,27 @@ namespace Graphics {
 
 class HiResFiles;
 
+class HiResFaceCache;
+
 /** The map a game draws hi-res text with. */
 struct HiResPick {
-	HiResPick() : kind(kHiResFontAuto) {}
+	HiResPick() : kind(kHiResFontAuto), target(kHiResTargetAuto), blend(kHiResBlendAuto) {}
 	Common::Path path;
 	HiResFontKind kind;  ///< auto: named by hires_text_map
-	HiResMap map;
+	HiResMap map;        ///< loaded with the target's sections (the query's target, or the one resolved for this map)
+	HiResRenderTarget target; ///< the screen this map draws on (P10 3.5), resolved from the map read without target sections
+	HiResBlend blend;         ///< hires_text_blend, else the untargeted map's blend
+};
+
+/**
+ * What the pick needs to know about the screen (P10 3.5): the targets the backend offers, whether the text goes to the FM-Towns text
+ * layer, and the face cache that probes a face's coverage (null: no probe; the query must then carry its target, as AGI's does).
+ */
+struct HiResPickContext {
+	HiResPickContext() : offered(0), textLayer(false), faces(nullptr) {}
+	uint32 offered;
+	bool textLayer;
+	HiResFaceCache *faces;
 };
 
 /**
@@ -49,7 +64,7 @@ struct HiResPick {
  * line in @p notes. False when no map is left (or hires_text is off).
  */
 bool pickHiResMap(const HiResOptions &options, const Common::Path &gameDir, const Common::String &langFolder,
-                  const HiResMapQualifiers &qualifiers, HiResFiles &files, HiResPick &out,
+                  const HiResMapQualifiers &qualifiers, const HiResPickContext &context, HiResFiles &files, HiResPick &out,
                   Common::Array<Common::String> &notes);
 
 /** Whether a value names no file (only original) or one @p files locates. */

@@ -138,8 +138,20 @@ HiResOptions readHiResOptions(Common::Array<Common::String> &warnings);
 const char *hiResFontKindName(HiResFontKind kind);
 /** HIRESVF.MAP, HIRESBIT.MAP, HIRESTTF.MAP. */
 const char *hiResFontKindMap(HiResFontKind kind);
-/** Whether this build draws @p kind's faces (P1: no TrueType). */
+/** Whether this build draws @p kind's faces (TrueType: hiResTtfBuilt()). */
 bool hiResFontKindBuilt(HiResFontKind kind);
+/**
+ * Whether this build can draw TrueType/OpenType faces: false without USE_FREETYPE2; with it, true unless hiResForceNoTtf() forced it
+ * false. The override can only force false (a forced true would claim TrueType where no face can be made).
+ */
+bool hiResTtfBuilt();
+/** Test override of hiResTtfBuilt(): true makes it false; false gives the build's own answer back. Restore it in tearDown(). */
+void hiResForceNoTtf(bool force);
+/**
+ * The one rule for where TrueType (8-bit coverage, anti-aliased only) can draw: the build has FreeType, the target is not clut8, the
+ * blend is not off (O-13) and the text is not on the FM-Towns text layer (@p textLayer). The pick, SCI, SCUMM and AGI all call it.
+ */
+bool hiResTtfDraws(HiResRenderTarget target, HiResBlend blend, bool textLayer);
 /** @p preferred first (unless auto), then SVF, bitmap, TrueType; kinds the build cannot draw left out. */
 Common::Array<HiResFontKind> hiResFontOrder(HiResFontKind preferred);
 

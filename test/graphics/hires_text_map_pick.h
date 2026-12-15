@@ -37,7 +37,7 @@ const char kOldMap[] = "[map]\nversion=2\n";
 class HiResTextMapPickTestSuite : public CxxTest::TestSuite {
 	bool pick(HiResTest::MemoryFiles &files, const Graphics::HiResOptions &o, Graphics::HiResPick &out,
 	          Common::Array<Common::String> &notes) {
-		return Graphics::pickHiResMap(o, Common::Path("game"), "ko", Graphics::HiResMapQualifiers(), files, out, notes);
+		return Graphics::pickHiResMap(o, Common::Path("game"), "ko", Graphics::HiResMapQualifiers(), Graphics::HiResPickContext(), files, out, notes);
 	}
 
 public:

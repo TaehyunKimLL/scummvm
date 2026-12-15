@@ -83,13 +83,13 @@ bool AgiHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	// The map is picked as before A1: with its [font:clut8] sections merged, so a map whose base chain is unusable but whose
 	// CLUT8 chain is fine is still used, and one whose CLUT8 chain is missing is not (the engine's map takes over).
 	q.target = Graphics::kHiResTargetClut8;
-	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, *_files, _pick, notes)) {
+	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes)) {
 		if (!options.enabled || (options.mapSet && options.map.empty()))
 			return false;
 		Graphics::HiResOptions fallback = options;
 		fallback.mapSet = true;
 		fallback.map = kDefaultMap;
-		if (!Graphics::pickHiResMap(fallback, gameDir, langFolder, q, *_files, _pick, notes))
+		if (!Graphics::pickHiResMap(fallback, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes))
 			return false;
 		notes.push_back(Common::String("using ") + kDefaultMap);
 	}

@@ -322,6 +322,17 @@ bool hiResFontKindBuilt(HiResFontKind kind) {
 	return kind == kHiResFontSvf || kind == kHiResFontBitmap;
 }
 
+bool hiResTtfBuilt() {
+	return false;
+}
+
+void hiResForceNoTtf(bool force) {
+}
+
+bool hiResTtfDraws(HiResRenderTarget target, HiResBlend blend, bool textLayer) {
+	return false;
+}
+
 Common::Array<HiResFontKind> hiResFontOrder(HiResFontKind preferred) {
 	Common::Array<HiResFontKind> order;
 	const HiResFontKind all[] = { preferred, kHiResFontSvf, kHiResFontBitmap, kHiResFontTtf };

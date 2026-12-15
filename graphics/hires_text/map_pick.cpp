@@ -67,7 +67,7 @@ bool loadPath(HiResFiles &files, const Common::Path &path, const Common::String 
 } // End of anonymous namespace
 
 bool pickHiResMap(const HiResOptions &options, const Common::Path &gameDir, const Common::String &langFolder,
-                  const HiResMapQualifiers &qualifiers, HiResFiles &files, HiResPick &out,
+                  const HiResMapQualifiers &qualifiers, const HiResPickContext &context, HiResFiles &files, HiResPick &out,
                   Common::Array<Common::String> &notes) {
 	if (!options.enabled) {
 		notes.push_back("hires_text is off");

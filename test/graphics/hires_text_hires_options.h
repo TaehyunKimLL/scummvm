@@ -29,6 +29,7 @@
 
 #include "graphics/hires_text/hires_defaults.h"
 #include "graphics/hires_text/hires_options.h"
+#include "graphics/hires_text/ttfface.h"
 
 #include "test/system/null_osystem.h"
 
@@ -52,6 +53,10 @@ Graphics::HiResOptions parseOptions(OptionKeys &keys, Common::Array<Common::Stri
 
 class HiResTextHiResOptionsTestSuite : public CxxTest::TestSuite {
 public:
+	void tearDown() override {
+		Graphics::hiResForceNoTtf(false);	// every test that forced the override leaves the build's own answer behind
+	}
+
 	void test_defaults() {
 		OptionKeys k;
 		Common::Array<Common::String> w;
@@ -141,7 +146,61 @@ public:
 		o = Graphics::hiResFontOrder(Graphics::kHiResFontBitmap);
 		TS_ASSERT_EQUALS(o[0], Graphics::kHiResFontBitmap);
 		TS_ASSERT_EQUALS(o[1], Graphics::kHiResFontSvf);
-		TS_ASSERT_EQUALS(Graphics::hiResFontOrder(Graphics::kHiResFontTtf).size(), 2u);
+		// TrueType preferred: its map first where this build draws TrueType, else nothing is moved (the kind is left out)
+		o = Graphics::hiResFontOrder(Graphics::kHiResFontTtf);
+		if (Graphics::TtfLibrary::isBuilt()) {
+			TS_ASSERT_EQUALS(o.size(), 3u);
+			TS_ASSERT_EQUALS(o[0], Graphics::kHiResFontTtf);
+			TS_ASSERT_EQUALS(o[1], Graphics::kHiResFontSvf);
+			TS_ASSERT_EQUALS(o[2], Graphics::kHiResFontBitmap);
+		} else {
+			TS_ASSERT_EQUALS(o.size(), 2u);
+		}
+	}
+
+	// P10 3.5 / 8.1: the FreeType build is tested in both states through the override, which can only force false.
+	void test_ttfBuiltAndTheOverride() {
+		const bool freetype = Graphics::TtfLibrary::isBuilt();
+		TS_ASSERT_EQUALS(Graphics::hiResTtfBuilt(), freetype);
+		TS_ASSERT_EQUALS(Graphics::hiResFontKindBuilt(Graphics::kHiResFontTtf), freetype);
+		Graphics::hiResForceNoTtf(true);
+		TS_ASSERT(!Graphics::hiResTtfBuilt());
+		TS_ASSERT(!Graphics::hiResFontKindBuilt(Graphics::kHiResFontTtf));
+		Graphics::hiResForceNoTtf(false);
+		TS_ASSERT_EQUALS(Graphics::hiResTtfBuilt(), freetype);	// no "true" without FreeType: the override has none
+	}
+
+	void test_fontOrderWithTheOverrideForcingFalse() {
+		Graphics::hiResForceNoTtf(true);
+		Common::Array<Graphics::HiResFontKind> o = Graphics::hiResFontOrder(Graphics::kHiResFontAuto);
+		TS_ASSERT_EQUALS(o.size(), 2u);
+		o = Graphics::hiResFontOrder(Graphics::kHiResFontTtf);
+		TS_ASSERT_EQUALS(o.size(), 2u);
+		TS_ASSERT_EQUALS(o[0], Graphics::kHiResFontSvf);
+	}
+
+	void test_fontOrderAutoEndsWithTtfOnAFreeTypeBuild() {
+		const Common::Array<Graphics::HiResFontKind> o = Graphics::hiResFontOrder(Graphics::kHiResFontAuto);
+		TS_ASSERT_EQUALS(o.size(), Graphics::TtfLibrary::isBuilt() ? 3u : 2u);
+		if (Graphics::TtfLibrary::isBuilt())
+			TS_ASSERT_EQUALS(o[2], Graphics::kHiResFontTtf);
+	}
+
+	// The one rule: FreeType, a target that is not clut8, a blend that is not off, no text layer.
+	void test_ttfDrawsRule() {
+		const bool ft = Graphics::TtfLibrary::isBuilt();
+		const Graphics::HiResRenderTarget rgb[] = { Graphics::kHiResTargetRgb565, Graphics::kHiResTargetRgb555, Graphics::kHiResTargetRgb888 };
+		for (uint i = 0; i < ARRAYSIZE(rgb); ++i) {
+			TS_ASSERT_EQUALS(Graphics::hiResTtfDraws(rgb[i], Graphics::kHiResBlendAuto, false), ft);
+			TS_ASSERT_EQUALS(Graphics::hiResTtfDraws(rgb[i], Graphics::kHiResBlendOn, false), ft);
+			TS_ASSERT(!Graphics::hiResTtfDraws(rgb[i], Graphics::kHiResBlendOff, false));	// O-13
+			TS_ASSERT(!Graphics::hiResTtfDraws(rgb[i], Graphics::kHiResBlendAuto, true));	// the FM-Towns text layer
+		}
+		TS_ASSERT(!Graphics::hiResTtfDraws(Graphics::kHiResTargetClut8, Graphics::kHiResBlendAuto, false));
+		TS_ASSERT(!Graphics::hiResTtfDraws(Graphics::kHiResTargetClut8, Graphics::kHiResBlendOn, false));
+		TS_ASSERT_EQUALS(Graphics::hiResTtfDraws(Graphics::kHiResTargetAuto, Graphics::kHiResBlendAuto, false), ft);
+		Graphics::hiResForceNoTtf(true);
+		TS_ASSERT(!Graphics::hiResTtfDraws(Graphics::kHiResTargetRgb565, Graphics::kHiResBlendAuto, false));
 	}
 
 	void test_targets() {

@@ -73,14 +73,14 @@ bool ScummHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOpt
 	_ownFiles = false;
 	Graphics::HiResMapQualifiers q;
 	q.engine = "scumm";
-	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, *_files, _pick, notes)) {
+	if (!Graphics::pickHiResMap(options, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes)) {
 		if (!options.enabled || (options.mapSet && options.map.empty()))
 			return false;
 		// No map of the game's own: the engine's (the last face of every chain is NEODG16A).
 		Graphics::HiResOptions fallback = options;
 		fallback.mapSet = true;
 		fallback.map = kDefaultMap;
-		if (!Graphics::pickHiResMap(fallback, gameDir, langFolder, q, *_files, _pick, notes))
+		if (!Graphics::pickHiResMap(fallback, gameDir, langFolder, q, Graphics::HiResPickContext(), *_files, _pick, notes))
 			return false;
 		notes.push_back(Common::String("using ") + kDefaultMap);
 	}
