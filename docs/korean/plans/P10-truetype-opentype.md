@@ -1,6 +1,6 @@
 # P10: TrueType / OpenType faces for the hi-res text (desktop, anti-aliased only)
 
-Status: **plan; T0 and T1 done** (branch `ko-2026.4-ttf-impl`, T1 final code `718605054c4`, notes `b9fd831a871`, reviewed GO), revision 6. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`),
+Status: **plan; T0, T1 and T2 done** (branch `ko-2026.4-ttf-impl`; T1 final code `718605054c4`, reviewed GO; T2 at `3ddb0382d19` after a two-lane review and its fixes), revision 7. Branch `ko-2026.4-ttf-plan` (worktree `~/work/scummvm-2026.4-ttf-plan`),
 rebased onto `ko-2026.4` at **`c95649b761c`**. Revision 1 (2026-12-08) was cross-reviewed by two lanes (Claude Fable:
 `~/work/tmp/p10-review/claude-fable.md`; agy: `~/work/scratch/review-lanes/p10-agy/out-r1.md`, section "Ranked Findings"); both said
 approve-with-changes. Revision 2 (2026-12-09) addressed every finding (section 15 is the review log, with the rev 3 re-review
@@ -11,7 +11,9 @@ citation against `c95649b761c`, which added the AGI RGB path (`engines/agi/rgb_s
 `file:line` at `c95649b761c`. Revision 4 (2026-12-15) addresses the rev 3 re-review (Claude Opus,
 `~/work/tmp/p10-review/r3-opus.md`, verdict READY; section 16). Revision 5 folds in the second rev 3 lane (opencode,
 verdict REVISE; section 17). Revision 6 folds in the T0 measurements and the T1 deviations and gate lessons
-(`docs/korean/plans/P10-notes.md` on `ko-2026.4-ttf-impl`; review `~/work/tmp/p10-review/t1-opus.md`; section 18). Lines in `docs/korean/hires-map-v3.md` were cited at an earlier commit and some have moved
+(`docs/korean/plans/P10-notes.md` on `ko-2026.4-ttf-impl`; review `~/work/tmp/p10-review/t1-opus.md`; section 18). Revision 7 records
+T2 and the coordinator's decisions on its four open points (section 19; reviews `~/work/tmp/p10-review/t2-opus.md`,
+`~/work/scratch/review-lanes/p10t2-ocd/out.md`). Lines in `docs/korean/hires-map-v3.md` were cited at an earlier commit and some have moved
 (`hiResFontKindBuilt` is now `hires_options.cpp:321-323`, not `:135`).
 
 Owner scoping (2026-12-08): the TrueType/OpenType path is for the **non-DOS ports** (Windows, Linux, macOS, and the other
@@ -290,7 +292,9 @@ the tests need it. The inspection accessors are pure virtual, so no TrueType ans
   are byte-identical. `getAdvance`/`getMissingAdvance` delegate to `SvfChain::getWidth()` of the code point, as now. An empty run
   is never added, so `getFaceCount() > 0` keeps its meaning.
 - **`TtfGlyphSource`** is one FreeType face at one pixel size. It is a thin view on a shared `TtfSizedFace` owned by the face cache
-  (3.3). It has no `#ifdef` in the header; without FreeType it cannot be created.
+  (3.3). It has no `#ifdef` in the header; without FreeType it cannot be created. **Its missing advance is 0**, like the SVF faces'
+  (`missing_advance` is 0 in every build, 1.1); the build wiring passes no other value (decided in rev 7). A code point no source of
+  a chain has therefore advances 0, whatever kind the last source is.
 - **`HiResSourceChain`** holds `Common::Array<HiResGlyphSource *>`:
   - `has(cp)` = any source has it.
   - `sourceFor(cp)` = the first source that has it (the `svf_chain` rule).
@@ -358,8 +362,11 @@ the tests need it. The inspection accessors are pure virtual, so no TrueType ans
   `~HiResFaceCache`. Sets die before the cache (already the contract, `font_set.h:111-112`); SCI's retired sets are deleted with
   the text object before its face cache.
 - **Glyph errors.** If `FT_Load_Glyph` or `FT_Render_Glyph` fails for a code point the cmap maps (read error, bad glyph, out of
-  memory), the glyph draws nothing and advances 0. The code point is remembered as failed and not retried, and one warning is given
-  per face. A glyph with an empty bitmap (space) is a valid cached entry. A pixel mode other than `FT_PIXEL_MODE_GRAY` is a failed
+  memory), or its outline box or bitmap is larger than `4 x px + 64` on a side (checked before FreeType allocates the bitmap; T2
+  review), the glyph is **failed**: it draws nothing and **advances the source's missing advance** (decision of rev 7, consistent
+  with the source contract of 3.1: `getAdvance` answers any code point, and a glyph that cannot be drawn is answered like one the
+  face lacks; rev 6 said "advances 0"; with decision (d) below the missing advance of a TrueType face is 0, so shipped maps see no
+  difference). The code point is remembered as failed and not retried, and one warning is given per face. A glyph with an empty bitmap (space) is a valid cached entry. A pixel mode other than `FT_PIXEL_MODE_GRAY` is a failed
   glyph. Negative pitch is handled as FreeType's own code does: `buffer` is the start of the memory in both flows; with a negative
   pitch the bottom row comes first, so the top row is at `buffer + (rows - 1) * |pitch|` and each next row down is `pitch` (signed,
   here negative) bytes further (`ftgrays.c:2018-2023`, `ftimage.h`: "the pitch is an offset to add to a bitmap pointer in order to
@@ -395,6 +402,9 @@ apply; `TTFFont`'s point and DPI path is not used. Section 3.4 gives how P is de
 **Metrics** (the same meaning as SVF, so one map syntax works). A sized face has P, height h, ascent a:
 
 - `h` is the cell height: `NAME.height` scaled (3.4), else P.
+- **Ranges** (rev 7, as built in T2): the **pixel size** P of a sized face is 4..255; the **cell height** h is 1..1024. The map keys
+  `NAME.px` and `NAME.height` take 4..255 (3.4 item 2); after the size rule's scaling P is clamped to 4..255 and h to 1..1024, so a
+  scaled cell may be taller than 255 while the rasterised size never is.
 - `a` is the ascent:
   - `NAME.ascent` scaled and clamped to `[1, h]`, else `chooseAscent(P, h)`.
   - `chooseAscent` is a port of `choose_ascent()`/`choose_ascent_from()` of mkfont at **`0a7f037`** (1.6, `mkfont.py:445-517`),
@@ -409,8 +419,14 @@ apply; `TTFFont`'s point and DPI path is not used. Section 3.4 gives how P is de
       none of those syllables), the box of the string `한글AQg` laid out with pen advances, missing characters drawn as glyph 0,
       as Pillow's `getbbox()` does. T0: raqm vs basic layout changes only the right edge of that box (+-1 px), never the top or
       bottom the rule uses (12 font/size cases).
-    - The Latin variant (`AQgjy`, capital top at the cell top) is used when the face maps none of `PROBE_HANGUL`. This is the
-      engine's rule; mkfont's `--latin` is a bake option, and Latin-only faces are baked with it.
+    - **A face with no Hangul box uses mkfont's `--latin` rule** (decided in rev 7; this replaces the "string box of `한글AQg`"
+      reading of the bullet above for that case): the box of `AQgjy` (Pillow's `getbbox()` of that string: the outlines' control
+      boxes in whole pixels, the baseline inside) with `latin = true`, so when the ink is taller than the cell the capital top goes
+      to the cell top (`ttf_ascent`, pinned by 18 rows dumped from mkfont `0a7f037` `choose_ascent(font, cell, latin=True)`).
+      mkfont without `--latin` would take the `한글AQg` string box with `.notdef` boxes; that reading is not implemented.
+    - **Recorded deviation from mkfont:** a face that has a Hangul box (some of `뷁꽃흙읾`) but whose `한글AQg` probe has no ink at all
+      (none of 한, 글, A, Q, g) keeps the Latin box; mkfont would take the string box with `.notdef`. No real font is like that; not
+      tested on purpose.
   - The result is clamped to `[1, h]`. End-to-end tests compare against values dumped from mkfont `0a7f037`'s `choose_ascent()`
     (task 11).
 - The descent is `h - a`.
@@ -497,7 +513,7 @@ Shipped maps do not use `[ttf]`.
    4. If `cell=glyph` and the engine's cell cannot grow (`fitLine > 0`), `needsFit(boxes, num, den, fitLine, fitWidth, align)` and
       `fitFactor` run as today on the boxes and may replace `r` (`font_set.cpp:188-200`). `needsFit` takes the map's `align` since
       rev 2 (`placement.cpp:63-72`): with `align=cell` only the ascent must fit, with `align=game`/`font` the whole line.
-   5. Each TTF: `P_j = max(4, round(P0_j x r))`, `h_j = round(h0_j x r)`. `a_j = clamp(round(a0_j x r), 1, h_j)` when `NAME.ascent`
+   5. Each TTF: `P_j = clamp(round(P0_j x r), 4, 255)`, `h_j = clamp(round(h0_j x r), 1, 1024)`. `a_j = clamp(round(a0_j x r), 1, h_j)` when `NAME.ascent`
       is given, else `chooseAscent(P_j, h_j)` measured at the final size, as a bake at that size would be. `round` here is
       **half up** in integer arithmetic (`(2 x v x num + den) / (2 x den)`), for P, h and a alike; a tie such as 17 x 3/2 = 25.5
       gives 26, and the tests use the same rule.
@@ -800,10 +816,10 @@ Every phase ends with:
 |---|---|---|---|
 | T0 | Spike, no engine commit. Checks: FreeType per build (Linux, Windows; macOS/Android/iOS where cheap); whether OpenGL offers rgb888 to SCI; Pillow 10.2.0 load flags, `PIXEL` rounding, raqm effect on the probe box, strikes; system vs Pillow FreeType build options (`ftoption.h`); a measured version pair for the golden tolerance; cold-glyph time at P and 2P (O-12); `Blend16` vs direct blend on 8-bit rows; test count before T1 | 1 | facts in P10-notes; tolerance numbers fixed (the owner decisions O-1..O-13 are already in, section 12) |
 | T1 | Seam (`HiResSourceChain`, `SvfRunSource`, accessors), `HiResFontSet` and the SCI, SCUMM and AGI engines moved, `hasCoverage`; no TTF | 3-4 | test sources change **only at the listed accessor lines** (four files, section 5); goldens and expected strings unchanged; the **text-level dump** (`test/graphics/hires_text_dump.h`) byte-identical between base `c95649b761c` and the new tree; native frames as a supporting check only; **DJGPP build compiles and links**, one QEMU smoke run of a Korean pack (O-11), DOS text timing under QEMU `-icount` at the base value. **Done** (`718605054c4`, review GO): dump md5 equal over 9360 configurations / 43.8 M draws, 1344 tests in both host builds, DJGPP exit 0, timing 1991-1993 ms vs base 1993-1996 ms |
-| T2 | `face_kind`, `ttf_ascent` (mkfont `0a7f037` rule), `TtfFace`/`TtfSizedFace`/`TtfGlyphSource` (with the source contract of 3.1 and the linear advance of 3.3) and their no-FreeType stubs, error paths, shared cache, the face-cache/build wiring (task 9b), the four other `PATCHES.md` objects, test font + fixture, unit tests | 3.5-4.5 | units green; ASan clean; the no-FreeType build links and skips; the text-level dump still byte-identical to base for every shipped SVF/bitmap map (task 9b touches `build()`) |
+| T2 (**done**, `3ddb0382d19`) | `face_kind`, `ttf_ascent` (mkfont `0a7f037` rule), `TtfFace`/`TtfSizedFace`/`TtfGlyphSource` (with the source contract of 3.1 and the linear advance of 3.3) and their no-FreeType stubs, error paths, shared cache, the face-cache/build wiring (task 9b), the four other `PATCHES.md` objects, test font + fixture, unit tests | 3.5-4.5 | units green; ASan clean; the no-FreeType build links and skips; the text-level dump still byte-identical to base for every shipped SVF/bitmap map (task 9b touches `build()`) |
 | T3a | Map: `[ttf]` keys and rules, `variant` keying, size rule (3.4 item 3) with the worked-case table as tests, the fit guard with both `align` rules, mixed chains | 2 | parser tests (each message exact); every worked case A-L a test; mapcheck over the 2 shipped HIRESTTF.MAP files (LB1, Camelot) and every other shipped map with no new warning |
 | T3b | Pick: context, per-candidate target/blend from the untargeted map, reload with target sections, usable predicate, AGI's fixed CLUT8 target, the `hires_text_map` branch and the default-map fallback, `ttfDraws`, `isCoverage`/`probeBpp`, re-pick on screen change, archive lookup, hinting setting + log | 3-3.5 | pick tests: TTF-only map passed over on CLUT8 / `blend=off` / Towns layer / no FreeType; `hires_text_map=HIRESTTF.MAP` on CLUT8 / `blend=off` / no FreeType refused, the engine falls back to its default map and draws (no empty set); the default-map path sets `out.target`/`out.blend`; the re-pick on a screen change takes the same path; mixed map on no-FreeType resolves to CLUT8; `[font:clut8]` alternative accepted; map `[render] target=clut8` passed over; `[render:rgb] blend=off` not consulted; unoffered rgb -> clut8 passed over; RGB -> CLUT8 screen change re-picks; AGI never picks a map whose CLUT8 chain is TTF-only; every shipped pack's pick and target unchanged |
-| T4 | Golden comparisons (8.2), compose speed fix if T0 asked for it, native runs, screenshots, RSS, timing | 2-3 | owner views screenshots beside the SVF AA runs; golden ran (not skipped); measurements in P10-notes |
+| T4 | Golden comparisons (8.2), compose speed fix if T0 asked for it, native runs, screenshots, RSS, timing | 2-3 | owner views screenshots beside the SVF AA runs; goldens ran: on the FreeType host `./test/runner > log 2>&1; rc=$?; test $rc = 0 && ! grep -q GOLDEN-SKIPPED log`, or with a `hires-test-fonts-required` file in the working directory so that a missing font or FreeType fails the test itself (the real fonts in `hires-test-fonts/`); measurements in P10-notes |
 | T5 | Windows build + run (required, O-11); the FreeType versions of the Windows (vcpkg), Android and iOS builds recorded (T0 could read them only from source); OpenGL rgb888 on a real GPU; macOS build if a host exists; docs | 1.5-2 | Windows run passed; versions recorded in P10-notes; docs review |
 | T6 (not scheduled, O-6) | `sys:` system fonts | 1.5-2 | only if the owner asks later |
 | T7 (optional, O-10) | variable fonts: `instance`, axes, `HRTESTVF` tests | 1.5-2 | starts when the owner calls it; same gates |
@@ -875,8 +891,39 @@ from the tasks above, all accepted (P10-notes "Deviations"):
     `--ascent`). Written in T2; executed with the fonts present in T4 (they skip when the fonts are absent, and the T4 gate
     requires that they ran).
 
+T2 is **done** (`c3d63d5f316` .. `3fd01aac72f`, review fixes `f4bcf9b645d`, `25aa00ab294`, `29004d67dfc`, notes `3ddb0382d19`).
+Gates (P10-notes "T2"): host `make test` OK on the FreeType and `--disable-freetype2` builds (0 `GOLDEN-SKIPPED` with the fonts
+present; the 3 expected `... no FreeType` lines without FreeType); the text-level dump byte-identical to base `c95649b761c` (md5
+`706162fe9674796a24996ac003816680`, after the review fixes too); ASan 0 lines on the TTF, wiring, font-set and real-font suites; DJGPP
+sci/agi/scumm link without FreeType; `chooseAscent` equal to mkfont `0a7f037` on 8 real-font rows and the test fonts; NG16P and
+GowunBatang 17 advances equal the linear rule (replacing it by the hinted advance fails 70 assertions); the mutation table of the
+review (every mutant caught or shown equivalent/unobservable). Recorded T2 deviations, all accepted: skipping tests `return` after
+`TS_SKIP` (no exceptions); `.notdef` = glyph index 0; probe ink measured with the face's own flags; ascent measured only when the line
+does not fit; ranges 4..255 / 1..1024; missing advance 0; `hiResTtfBuilt()` = compile-time for now (the override comes in T3b); the
+extension rule applies to the ref's file name, and `get()` reads 4 magic bytes to refuse a TrueType file as SVF; the
+`SvfRunSource` exception for non-scalar values (0 where the run lacks U+FFFD, kept for byte-identity); provisional sizing in
+`build()` until T3a; `probeBpp`/`isCoverage` for TTF refs, surfacing `TtfLibrary::takeWarnings()` and `[preload]` move to T3b.
+
+**T2 must not reach a release without T3b**: until `ttfDraws` (T3b) exists, a TrueType map picked on an 8-bit (CLUT8) target builds
+TrueType chains there, which the AA-only rule forbids. Merging T2 into a release branch waits for T3b.
+
+**Review lesson (T2):** the first ascent code called the rule with the Latin flag false for a face without Hangul; the 68-row
+table test of the pure function passed, because the bug was in the caller's flag, not in the function (28 of 47 rows wrong on
+DejaVuSans). From T3a on, **mutation testing is the standard**: each task's report lists the mutants tried against its own code
+(flipped flags, dropped calls, off-by-one ranges, a skipped cache touch) and shows each caught, or argues why it is equivalent or
+unobservable, as the T2 review table does.
+
 **T3a: map**
 
+11b. **Failed glyph advances the missing advance** (decision of rev 7, 3.2). T2 code returns 0: `TtfSizedFace::getAdvance`
+    (`graphics/hires_text/ttfface.cpp:426-441` on `ko-2026.4-ttf-impl`) answers 0 for a failed glyph and `TtfGlyphSource::getAdvance`
+    (`ttf_glyph_source.cpp:52-58`) passes it on. Change: `TtfGlyphSource::getAdvance` returns `_missing` when the sized face reports
+    the glyph failed (a small accessor `TtfSizedFace::isFailed(cp)`, or a negative return mapped by the source; a few lines, not
+    one). Rule for consistency: an advance once answered for a glyph does not change, so a render failure found after the advance
+    was answered draws nothing but keeps that advance (measure and draw must agree within a line; today the failed check comes
+    before the advance cache, `ttfface.cpp:428`, so the order is swapped). Test: a source with a non-zero
+    missing advance (set in the test) and a glyph made to fail at load (bad glyph in a fixture) and at render (over the size cap)
+    advances the missing advance and draws nothing; the dump stays byte-identical (no shipped map has a TrueType source).
 12. `[ttf]` parse: keys, ranges, clamp warnings, tags, T7 keys reserved, inline faces untouched; `variant` in `key()`; two options
     of one `.ttc` are two faces in cache, `sameChain` and the duplicate warning.
 13. Size rule in `build()`: every worked case A-L of 3.4 as a test (fixture TTF + NG16 SVF fixtures); `scale=1` (`m = 2`,
@@ -1200,4 +1247,17 @@ Rev 3 review, second lane (lane **OC** = opencode, `~/work/scratch/review-lanes/
   (3.3, 8.2); tolerance 0 for FreeType 2.13.2 vs 2.13.3 (8.2); cold-glyph times (3.3); `Blend16` about 3x slower on missing 8-bit rows,
   the "about 40x" withdrawn (3.9); OpenGL 4-byte format seen under llvmpipe only (3.7); Windows, Android and iOS FreeType versions
   are T5 items (1.4, T5 row).
+
+## 19. Changes in revision 7 (after T2)
+
+- **T2 done** (`3ddb0382d19`): status line, T2 phase row and a T2 block in section 7 with commits, gates and the recorded deviations.
+- **Decisions on the four T2 open points** (coordinator as plan owner; the owner may overrule):
+  - (a) a face without a Hangul box uses mkfont `--latin` (`AQgjy` box, `latin = true`); a face with a Hangul box whose `한글AQg`
+    probe has no ink keeps the Latin box, a recorded deviation from mkfont (3.3).
+  - (b) pixel size 4..255, cell height 1..1024; the map keys stay 4..255 (3.3, 3.4 step 5).
+  - (c) a failed glyph (load or render error, or over the `4 x px + 64` cap) advances the missing advance and draws nothing (3.2);
+    T2 code advances 0, so T3a task 11b changes it, with a test.
+  - (d) a TrueType face's missing advance is 0, like SVF; the wiring passes none (3.1).
+- **T2 review lessons:** mutation testing is the standard for T3a onwards; the T4 gate greps for `GOLDEN-SKIPPED` or uses the
+  `hires-test-fonts-required` marker file; T2 must not reach a release without T3b (8-bit targets would build TrueType maps).
 
