@@ -21,11 +21,30 @@
 
 #include "graphics/hires_text/ttf_ascent.h"
 
+#include "common/util.h"
+
 namespace Graphics {
 
 int hiResChooseAscentFrom(int ascent, int descent, int inkTop, int inkBottom, int cellH, bool latin, bool hasHangulBox,
                           int hangulTop, int hangulBottom) {
-	return 0;
+	// mkfont.py:466-482, line by line. All the operands of the divisions are non-negative, so C's truncation is Python's floor.
+	if (ascent + descent <= cellH)
+		return ascent;
+	if (!latin && hasHangulBox && hangulBottom > hangulTop) {
+		const int top = MIN(inkTop, hangulTop), bottom = MAX(inkBottom, hangulBottom);
+		if (bottom - top <= cellH)
+			return -top + (cellH - (bottom - top)) / 2;
+		const int hangulH = hangulBottom - hangulTop;
+		if (hangulH <= cellH)
+			return -hangulTop + (cellH - hangulH) / 2;
+		return MAX(1, MIN(cellH, -hangulTop));
+	}
+	const int inkH = inkBottom - inkTop;
+	if (inkH > 0 && inkH <= cellH)
+		return -inkTop + (cellH - inkH) / 2;
+	if (latin && inkH > 0)
+		return MAX(1, MIN(cellH, -inkTop));
+	return MAX(1, cellH - descent);
 }
 
 } // End of namespace Graphics
