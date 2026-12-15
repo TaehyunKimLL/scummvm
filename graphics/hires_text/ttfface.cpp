@@ -784,6 +784,7 @@ bool TtfSizedFace::draw(uint32 cp, int x, int yBaseline, int w, int h, void (*pl
 	return false;
 }
 uint32 TtfSizedFace::getCachedBytes() const { return 0; }
+HiResHinting TtfSizedFace::getHinting() const { return kHiResHintNormal; }
 
 bool TtfLibrary::isBuilt() { return false; }
 TtfLibrary::TtfLibrary(uint32 rasterBudget) : _impl(nullptr) {}
