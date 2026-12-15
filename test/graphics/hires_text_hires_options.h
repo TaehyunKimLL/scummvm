@@ -140,7 +140,7 @@ public:
 
 	void test_fontOrder() {
 		Common::Array<Graphics::HiResFontKind> o = Graphics::hiResFontOrder(Graphics::kHiResFontAuto);
-		TS_ASSERT_EQUALS(o.size(), 2u);
+		TS_ASSERT_EQUALS(o.size(), Graphics::TtfLibrary::isBuilt() ? 3u : 2u);
 		TS_ASSERT_EQUALS(o[0], Graphics::kHiResFontSvf);
 		TS_ASSERT_EQUALS(o[1], Graphics::kHiResFontBitmap);
 		o = Graphics::hiResFontOrder(Graphics::kHiResFontBitmap);

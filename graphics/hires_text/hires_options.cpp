@@ -21,6 +21,7 @@
 
 #include "graphics/hires_text/hires_options.h"
 #include "graphics/hires_text/hires_defaults.h"
+#include "graphics/hires_text/ttfface.h"
 
 #include "common/config-manager.h"
 #include "common/textconsole.h"
@@ -319,18 +320,21 @@ const char *hiResFontKindMap(HiResFontKind kind) {
 }
 
 bool hiResFontKindBuilt(HiResFontKind kind) {
-	return kind == kHiResFontSvf || kind == kHiResFontBitmap;
+	return kind == kHiResFontSvf || kind == kHiResFontBitmap || (kind == kHiResFontTtf && hiResTtfBuilt());
 }
 
+static bool g_forceNoTtf = false;
+
 bool hiResTtfBuilt() {
-	return false;
+	return TtfLibrary::isBuilt() && !g_forceNoTtf;
 }
 
 void hiResForceNoTtf(bool force) {
+	g_forceNoTtf = force;
 }
 
 bool hiResTtfDraws(HiResRenderTarget target, HiResBlend blend, bool textLayer) {
-	return false;
+	return hiResTtfBuilt() && target != kHiResTargetClut8 && blend != kHiResBlendOff && !textLayer;
 }
 
 Common::Array<HiResFontKind> hiResFontOrder(HiResFontKind preferred) {
