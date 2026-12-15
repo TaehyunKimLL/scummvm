@@ -159,9 +159,14 @@ is at the base value. The plan's "one extra has() pass" (3.1) was already an und
 
 ### Deviations and ambiguities (T2)
 1. TS_SKIP only throws with exceptions enabled: every skipping test has `return` after it (`NEEDS_FREETYPE()` in the TTF suite).
-2. No Hangul box: the plan says both "the box of the string `한글AQg` laid out with pen advances, glyph 0 drawn for a missing character" and "the Latin variant (`AQgjy`) when the
-   face maps none of PROBE_HANGUL". Implemented: the Latin variant, by the outlines' control boxes in whole pixels with the baseline in the box (Pillow's `getbbox()`). The first
-   reading would put `.notdef` boxes of 한 and 글 into the probe box.
+2. No Hangul box: the plan says both "the box of the string `한글AQg` laid out with pen advances, glyph 0 drawn for a missing character" (3.3, Metrics, second
+   bullet) and "the Latin variant (`AQgjy`, capital top at the cell top) when the face maps none of PROBE_HANGUL" (third bullet). The first T2 code took the box of
+   `AQgjy` but still called the rule with `latin=false`, which is neither reading (the review found it, measured 28 of 47 rows wrong on DejaVuSans). Now: the box of `AQgjy`
+   by the outlines' control boxes in whole pixels with the baseline in it (Pillow's `getbbox()` of that string) **and** `latin=true` (`hiResChooseAscentFrom(..., !hasBox, ...)`),
+   i.e. mkfont `--latin`: when the ink is taller than the cell the capital top goes to the cell top. The first reading (mkfont without `--latin`, the `한글AQg` string box with
+   `.notdef` for 한 and 글) is not implemented. **Decision wanted from the owner / plan author**: keep the Latin variant (what the plan's 3.3 third bullet and 3.2's "Latin-only
+   faces are baked with --latin" say), or port the string box. Pinned by `test_aFaceWithoutHangulUsesTheLatinRule` (18 rows dumped from mkfont `0a7f037`
+   `choose_ascent(font, cell, latin=True)` on HRLATIN.ttf).
 3. mkfont skips a character whose image equals `.notdef`'s; the engine skips glyph index 0 (`FT_Get_Char_Index() == 0`), as the plan says. A font that maps a real glyph that
    looks like its `.notdef` would differ; none of the faces measured does.
 4. The ink of the probe characters is measured with the face's own load flags and render mode (hinting normal/light/none, no strikes), as the plan says "the same AA
@@ -184,3 +189,40 @@ is at the base value. The plan's "one extra has() pass" (3.1) was already an und
     because the code existed, and are shown to bite by the mutation above.
 14. Not done in T2 (belong to T3b): TTF refs in `probeBpp()`/`isCoverage()` (still 0 / false for a TrueType ref), surfacing `TtfLibrary::takeWarnings()` (a failed glyph's
     warning) to the engines, `[preload]` for TrueType faces.
+
+### T2 review round (Opus and opencode: REVISE)
+Commits: f4bcf9b645d (red tests), 25aa00ab294 (code), 29004d67dfc (HRPART rows).
+- Fixed: the Latin ascent rule (above); a glyph whose outline box or bitmap is wider or taller than `4 px + 64` is a failed glyph, checked before FreeType allocates the
+  bitmap (`renderRaw`); `getTtf()` refuses a file whose magic is not TrueType/OpenType (WOFF, Type 1, junk) with `not an SVF v3 face or a TrueType/OpenType font`
+  (an SVF file keeps its own message).
+- Mutation results (the T2 suites: `HiResTextTtfTestSuite`, `...TtfWiringTestSuite`, `...TtfFontsTestSuite`; "before" is the Opus run on 17df2a67801, "after" is mine on 29004d67dfc):
+
+  | mutant | before | after |
+  |---|---|---|
+  | M7 probe does not skip glyph 0 (.notdef) | survives | caught (22 assertion lines) |
+  | M8 Latin flag false for a face without Hangul | survives | caught (18) |
+  | M9 no `FT_Activate_Size` in `renderRaw` | survives | caught (2) |
+  | M10 no `FT_Activate_Size` in `loadAdvance` | survives | caught (3) |
+  | M11 `pixelOf` floors instead of rounding half up | survives | **survives, equivalent** (see below) |
+  | M17 CJK probe ink replaced by the Hangul box | survives | caught (12) |
+  | M23 a cache hit does not `touch` (LRU becomes FIFO) | survives | caught (2) |
+  | M24 `light` loads with `FT_LOAD_DEFAULT` | survives | caught (1) |
+  | M26c bitmap size cap removed (both checks) | no test | caught (5) |
+  | M26d only the pre-render outline-box check removed | no test | survives, not observable (see below) |
+  | M27 unknown magic not refused | no test | caught (2) |
+  M5, M6, M12-M16, M18-M22, M25 were killed before and are untouched.
+- M11 is an equivalent mutant: FreeType returns `size->metrics.ascender` and `descender` already rounded to whole pixels (multiples of 64: `FT_PIX_CEIL`/`FT_PIX_ROUND` in
+  `FT_Request_Metrics` and `tt_size_reset`), so `pixelOf` has nothing to round. Rows at 13 and 15 px (line 11.375 and 4.6875 px) were added all the same
+  (`test_chosenAscentAtSizesWithAFractionalLine`); they pin FreeType's ceil/round against mkfont's numbers, not `pixelOf`.
+- M26d: the pre-render check exists so that FreeType never allocates a hostile glyph's bitmap; the post-render check alone gives the same observable result for the 320 px
+  test square, and a test cannot observe an allocation that did not happen. Not worth a test.
+- Not tested, on purpose: a Hangul box whose CJK probe has no ink at all (the face maps some of 뷁꽃흙읾 but none of 한 글 A Q g): the engine takes the Latin box, mkfont would
+  take the box of the string `한글AQg` (notdef boxes). No real font is like that; recorded in `chooseAscent`.
+- Notes for the plan author: (a) the Latin-variant ambiguity above; (b) the plan's "4..255 and not more than 1024" (size and height as implemented); (c) a failed glyph
+  advances 0, not the missing advance (3.2 "advances 0"), which `glyph_source.h` now says in the contract only for "no glyph"; (d) whether a TrueType face's missing advance is 0.
+- T4 gate for the real-font tests (`test/graphics/hires_text_ttf_fonts.h`): they read `hires-test-fonts/` in the working directory (NanumGothic-Bold.ttf, GowunBatang-Bold.ttf,
+  NotoSansKR-Bold.otf, BMJUA_ttf.ttf). A test that cannot run prints one line `GOLDEN-SKIPPED: <test>: <why>`. The gate on a FreeType host:
+  `./test/runner > log 2>&1; rc=$?; test $rc = 0 && ! grep -q GOLDEN-SKIPPED log` (a skipped golden fails the gate); or `touch hires-test-fonts-required` in the working
+  directory before the run: then a missing font or FreeType fails the test itself. On a host without FreeType the three `GOLDEN-SKIPPED: ...: no FreeType` lines are the
+  expected output. With the fonts present all three tests ran here: 8 ascent rows, every NG16P code point (more than 150 compared, 0 differing) and the 95 ASCII advances
+  of GowunBatang-Bold 17 px, with no `GOLDEN-SKIPPED` line (and none in the whole-runner log).
