@@ -36,12 +36,14 @@ MODULE_OBJS := \
 	hires_text/map_pick.o \
 	hires_text/placement.o \
 	hires_text/source_chain.o \
-	hires_text/ttf_ascent.o \
 	hires_text/svfchain.o \
 	hires_text/svfface.o \
 	hires_text/text_compose.o \
 	hires_text/text_layout.o \
 	hires_text/text_plane.o \
+	hires_text/ttf_ascent.o \
+	hires_text/ttf_glyph_source.o \
+	hires_text/ttfface.o \
 	hires_text/unicode_props.o \
 	hires_text/unicode_ranges.o \
 	hotspot_renderer.o \

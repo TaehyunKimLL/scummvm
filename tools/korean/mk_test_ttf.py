@@ -35,6 +35,7 @@ Glyphs (name: code point; advance in units; ink as x0 y0 x1 y1 in units, y up fr
   □      U+25A1         advance 1600  100 0 1500 1400
   ◌́      U+0301         advance 0     -300 1300 200 1500   (a combining mark)
   U+FFFD                advance 1600  100 0 1500 1400
+  —      U+2014         advance 3200  0 500 3200 700    (twice the em: max_advance must not be the cell width)
 HRTEST.ttc holds two faces whose 'A' differs (face 1: x 100..300), so that a face index can be told apart.
 """
 import argparse
@@ -77,6 +78,7 @@ GLYPHS = [
     ("uni25A1", 0x25A1, 1600, [(100, 0, 1500, 1400)]),
     ("uni0301", 0x0301, 0, [(-300, 1300, 200, 1500)]),
     ("uniFFFD", 0xFFFD, 1600, [(100, 0, 1500, 1400)]),
+    ("uni2014", 0x2014, 3200, [(0, 500, 3200, 700)]),
 ]
 
 
@@ -127,7 +129,7 @@ def build(kind, variant=0):
     fb.setupHorizontalHeader(ascent=ASCENDER, descent=DESCENDER)
     fb.setupNameTable({"familyName": "HR Test", "styleName": "Regular" if variant == 0 else "Second"})
     fb.setupOS2(sTypoAscender=ASCENDER, sTypoDescender=DESCENDER, sTypoLineGap=0, usWinAscent=ASCENDER, usWinDescent=-DESCENDER)
-    fb.setupPost()
+    fb.setupPost(keepGlyphNames=False)   # format 3: no glyph names, so FreeType cannot synthesise a Unicode charmap from them
     fb.setupHead(unitsPerEm=UPM, created=CREATED, modified=CREATED)
     fb.font["head"].created = CREATED
     fb.font["head"].modified = CREATED
