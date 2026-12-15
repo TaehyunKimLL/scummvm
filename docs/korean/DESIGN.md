@@ -59,7 +59,7 @@ lazy audio maps, Tremor), and dev tooling (debug socket 2,100 lines in `gui/` + 
   `missing=`, `advance=`, `range.<spec>=`, `[load]`, `[preload]`, `[glyphs]`, `[shadow]`, qualifiers
   `[S:engine]`, `[S:clut8|rgb]`). `compileIdPlan()` (`id_plan.cpp`) makes one `HiResIdPlan` per engine
   font id. `pickHiResMap()` (`map_pick.cpp`) looks for `HIRESTTF.MAP`, `HIRESVF.MAP`, `HIRESBIT.MAP` in the
-  language folder (`ko/`) then the game folder, order TTF -> SVF -> BIT unless `hires_text_font` says otherwise.
+  language folder (`ko/`) then the game folder, order SVF -> BIT -> TTF unless `hires_text_font` says otherwise (P10: TrueType last; the order the design below recommends, not `jamo`'s).
 - Layout: `TextLayout::fitLine/breakLines` (`text_layout.cpp`, 831) with `BreakRules` (Hangul word|any,
   kinsoku, Thai) over `unicode_props.cpp` (652). Engine-neutral, unit-tested.
 - Planes and compositing helpers: `TextCompose` (expand coverage, `composeSpan`, `stampSpan`),
@@ -321,6 +321,15 @@ RECOMMENDATION: **SVF primary everywhere; TTF optional on FreeType builds only, 
 inverts `jamo`'s TTF-first order: the owner's workflow makes the 1-bpp jamo face the base every target falls
 back to, then an AA face, then TTF (`per-game-font-workflow`).
 
+**Status (P10, `docs/korean/ttf.md`, `plans/P10-truetype-opentype.md`):** the optional TTF path exists, behind the seam
+`HiResGlyphSource`/`HiResSourceChain` (`graphics/hires_text/glyph_source.h`, `source_chain.cpp`). `ttfface.{h,cpp}` is a private
+FreeType library per face cache (not `Graphics::loadTTFFont`: no DPI or point size, `FT_Set_Pixel_Sizes` in plane pixels, hinting
+per face, one shared raster cache), `ttf_glyph_source.cpp` adapts a sized face to a source. It is anti-aliased only and is used
+where the screen is RGB, blend is not `off` and the build has FreeType 2.9 or newer (`hiResTtfDraws`); CLUT8 and DOS never use it.
+`auto` keeps SVF -> BIT -> TTF, and nothing is enabled by default (owner O-8): the two shipped `HIRESTTF.MAP` files (LB1, Camelot)
+are read only when no SVF or bitmap map is usable or when `hires_text_font=ttf` says so. The map syntax is in
+`hires-map-v3.md` (`[ttf]`, the size rule), the settings in the key table below.
+
 What the C renderer guarantees (from `svf.h`, verified by its own `make -C c check`): file validation at open
 (every table, record, JSET/JMAP block; fuzzed, safe with user files unless `SVF_JSET_TRUSTED`), mapped and
 streamed faces with an LRU block cache, `svf_has`, `svf_metrics_of`, `svf_glyph`/`svf_compose` (jamo
@@ -425,7 +434,8 @@ Keys (ConfMan, engine-neutral; `jamo`'s `sci_hangul_*`/`agi_hangul_*` renamed):
 | Key | Values | Default | Read by |
 |---|---|---|---|
 | `hires_text` | bool | true | hires core |
-| `hires_text_font` | auto, svf, bitmap, ttf | auto (svf -> bitmap -> ttf) | `pickHiResMap` |
+| `hires_text_font` | auto, svf, bitmap, ttf | auto (svf -> bitmap -> ttf; ttf only on a FreeType 2.9+ build) | `pickHiResMap` |
+| `hires_text_ttf_hinting` | auto, normal, light, none | auto (= normal) | the hinting of TrueType faces whose map gives no `[ttf] NAME.hinting` (P10) |
 | `hires_text_scale` | auto, 1, 2 | auto (2 at 320x200) | engine |
 | `hires_text_blend` | auto, on, off | auto | compositor |
 | `render_target` | auto, clut8, rgb565, rgb555, rgb888 | auto (DOS: clut8, decision 19) | engine driver choice |
