@@ -333,4 +333,51 @@ public:
 		TS_ASSERT(f && f->getAscent() <= 11);
 		TS_ASSERT(f && f->getPixelSize() <= 13);
 	}
+
+	// [ttf] hinting= reaches the sized face: a name with hinting=none is a different sized face of the same file.
+	void test_hintingOptionSelectsTheSizedFace() {
+		NEEDS_FT();
+		Rig r("[fonts]\nkon=data:fx/HRTEST.ttf\nkol=data:fx/HRTEST.ttf\n[ttf]\nkon.hinting=none\nkol.hinting=light\n"
+		      "[font]\nface=ko\n[font.1]\nface=kon\n[font.2]\nface=kol\n");
+		Graphics::HiResFontSet a, n, l;
+		TS_ASSERT(r.build(0, a));
+		TS_ASSERT(r.build(1, n));
+		TS_ASSERT(r.build(2, l));
+		TS_ASSERT(ttf(a, 0) != ttf(n, 0));
+		TS_ASSERT(ttf(a, 0) != ttf(l, 0));
+		TS_ASSERT(ttf(n, 0) != ttf(l, 0));
+		Graphics::TtfFace *face = r.cache->getTtf(r.map.faces["ko"], Graphics::kHiResLoadAuto, r.warnings);
+		TS_ASSERT(face != nullptr);
+		TS_ASSERT(ttf(a, 0) == r.cache->getTtfLibrary()->sizedFace(face, 16, Graphics::kHiResHintNormal, 16, 0));
+		TS_ASSERT(ttf(n, 0) == r.cache->getTtfLibrary()->sizedFace(face, 16, Graphics::kHiResHintNone, 16, 0));
+		TS_ASSERT(ttf(l, 0) == r.cache->getTtfLibrary()->sizedFace(face, 16, Graphics::kHiResHintLight, 16, 0));
+		// and still after a guard step (the stepped face keeps its hinting)
+		Rig g("[fonts]\nkon=data:fx/HRTEST.ttf\n[ttf]\nkon.px=8\nkon.hinting=none\n[font]\nface=kon\nsize=13\ncell=glyph\nalign=cell\n");
+		Graphics::HiResFontSet gs;
+		TS_ASSERT(g.build(0, gs, 1, 11));
+		Graphics::TtfFace *gf = g.cache->getTtf(g.map.faces["kon"], Graphics::kHiResLoadAuto, g.warnings);
+		const Graphics::TtfSizedFace *gt = ttf(gs, 0);
+		TS_ASSERT(gt && gt == g.cache->getTtfLibrary()->sizedFace(gf, gt->getPixelSize(), Graphics::kHiResHintNone, gt->getCellHeight(), 0));
+		TS_ASSERT(gt && gt->getPixelSize() < 13);	// the guard stepped
+	}
+
+	// An ascent above the cell height (px and height unset at parse time) is clamped to h when the size is known.
+	void test_ascentAboveTheCellIsClampedAtBuild() {
+		NEEDS_FT();
+		Rig r("[ttf]\nko.ascent=20\n[font]\nface=ko\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set));
+		TS_ASSERT_EQUALS(ttf(set, 0)->getCellHeight(), 16);
+		TS_ASSERT_EQUALS(ttf(set, 0)->getAscent(), 16);
+	}
+
+	// The width of a TrueType box counts in the fit: a 16 px face (16 wide) at 24 does not fit a 16 wide cell.
+	void test_widthOfTheTtfBoxIsFitted() {
+		NEEDS_FT();
+		Rig r("[font]\nface=ko\nsize=24\ncell=glyph\nalign=cell\n");
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(0, set, 1, 40, 16));
+		checkTtf(set, 0, 16, 16);
+		TS_ASSERT(ttf(set, 0)->getMaxCellWidth() <= 16);
+	}
 };

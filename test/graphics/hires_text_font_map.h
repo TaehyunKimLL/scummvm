@@ -275,6 +275,10 @@ public:
 		TS_ASSERT_EQUALS(m.warnings.size(), 1u);
 		TS_ASSERT_EQUALS(m.warnings[0], "T.MAP:7: 'ko.ascent' 20 is above the cell height 16; clamped");
 		TS_ASSERT_EQUALS(m.ttf["ko"].ascent, 16);
+		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[ttf]\nko.px=16\nko.ascent=17\n", m));
+		TS_ASSERT_EQUALS(m.warnings.size(), 1u);
+		TS_ASSERT_EQUALS(m.warnings[0], "T.MAP:7: 'ko.ascent' 17 is above the cell height 16; clamped");
+		TS_ASSERT_EQUALS(m.ttf["ko"].ascent, 16);
 		TS_ASSERT(load("[map]\nversion=3\n[fonts]\nko=data:K.ttf\n[ttf]\nko.px=16\nko.height=18\nko.ascent=17\n", m));
 		TS_ASSERT(m.warnings.empty());
 		TS_ASSERT_EQUALS(m.ttf["ko"].ascent, 17);
