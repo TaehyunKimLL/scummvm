@@ -740,6 +740,10 @@ uint32 TtfLibrary::getBudget() const {
 	return _impl->budget;
 }
 
+uint TtfLibrary::getSizedFaceCount() const {
+	return _impl->sizedFaces.size();
+}
+
 uint32 TtfLibrary::getRasterBytes() const {
 	return _impl->bytes;
 }
@@ -806,6 +810,7 @@ TtfFace *TtfLibrary::openFace(Common::SeekableReadStream *stream, const Common::
 TtfSizedFace *TtfLibrary::sizedFace(TtfFace *face, int px, HiResHinting hinting, int height, int ascent) { return nullptr; }
 uint32 TtfLibrary::getBudget() const { return 0; }
 uint32 TtfLibrary::getRasterBytes() const { return 0; }
+uint TtfLibrary::getSizedFaceCount() const { return 0; }
 void TtfLibrary::setBudget(uint32 bytes) {}
 void TtfLibrary::takeWarnings(Common::Array<Common::String> &out) {}
 void TtfLibrary::takeLogLines(Common::Array<Common::String> &out) {}

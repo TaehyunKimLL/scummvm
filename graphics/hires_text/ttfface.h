@@ -168,6 +168,8 @@ public:
 	/** The budget and what the cached glyphs of every sized face hold now (3.3). */
 	uint32 getBudget() const;
 	uint32 getRasterBytes() const;
+	/** The sized faces made so far (they are never freed while the library lives); measured in T4. */
+	uint getSizedFaceCount() const;
 	void setBudget(uint32 bytes);
 	/** The warnings sized faces gave (one per face for a failed glyph) since the last call. */
 	void takeWarnings(Common::Array<Common::String> &out);
