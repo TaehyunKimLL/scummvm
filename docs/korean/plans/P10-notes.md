@@ -69,13 +69,64 @@ So OpenGL offers a 4-byte format and SCI classifies it as the rgb888 target. Rea
 ## 8. Test count before T1
 1320 (host, FreeType and `--disable-freetype2`, exit 0 both). After T1: 1340 both, exit 0 both.
 
-## T1 gate evidence
-- Host `make test`: FreeType build 1340 tests exit 0; `--disable-freetype2` build 1340 tests exit 0. `python3 -I tools/korean/test_agi_golden.py`: 18 tests OK.
-- DJGPP: new-sci, new-agi, new-scumm and (baseline) base-sci link; irqcheck exit 0 for all. scummvm.exe sci: base 7,933,094 B, new 7,943,632 B (+10,538).
-- QEMU smoke (own rig copy `~/work/tmp/p10-impl-qemu`, Pentium CPU, KQ1 Korean pack, new SCI.EXE): title menu draws Korean text correctly.
-- DOS text timing: QEMU `-icount shift=4,sleep=off` (deterministic): loading-screen "text" phase base 1994, 1996 ms vs new 2001 ms (run-to-run 2 ms; +0.3 %).
-  Not a real 486 measurement.
-- Native frame diffs (`~/work/tmp/p10-impl-frames`): KQ1, LB1, MI1 and LSL1 AGI, clut8 and rgb565, 3 frames each, base run twice for the noise floor.
-  Every difference between new and a base run lies inside the region that also differs between the two base runs (animated scene pixels);
-  text regions are identical. This is weaker than byte identity of a text-level dump (the old P8 dump program is not preserved). The byte-level
-  claim rests on the `HiResSourceChain` one-run == bare `SvfChain` tests (ChainPJ, ChainLPJ, golden line, scaled/unscaled, missing advance 0/6).
+## T1 gate evidence (after the review of 61a48c12f64; final code 718605054c4)
+
+### Text-level dump: byte-identical (the P8 dump, redone)
+Tool: `test/graphics/hires_text_dump.h` (developer aid; does nothing unless a `hires-dump` folder is in the working directory). Run on
+base c95649b761c and on 718605054c4, both host builds without `--enable-debug` (`-O2`), FreeType build, same inputs:
+- 57 map files (every `*.map` of the 25 shipped game zips, the DOS engine-fonts zip's DATA maps and the repo's `dists/engine-data/hires_text/maps`;
+  `RESOURCE.MAP` and `message.map` left out). Faces: the maps' own folders plus the font packs and the engine's NEODG16A as `data:` roots.
+- Per map: engine section sci, scumm, agi x target clut8, rgb565 = 342 map loads (0 refused); every font id of the map (and id 0);
+  5 build-parameter sets (multiplier 1/0/0, 2/0/0, 1 with fitLine 16, 1 with fitLine 24, 1 with fitLine 16 and fitWidth 16) = 9360 configurations;
+  8910 built, 450 did not build in both trees (the 360 `hiresttf.map` and 90 bitmap/vf configurations whose TTF or face files are not in the zips).
+- Per built configuration: chain count, ascent, descent, shift, the notes, and for 2457 code points (ASCII, the 2350 KS X 1001 syllables, U+FFFD, U+10FFF0 (nobody
+  has it), U+0301 (combining), U+E000, U+3131, U+D7A3, U+25A1, U+00A0, 0, 0x7F, and the invalid U+D800 and U+110000): `route`, `getAdvance` with no original
+  font and with two stub original fonts, and `drawChar` (return value and the whole coverage plane, index and coverage, at a fixed pen, unclipped and clipped), plus
+  `measure()` of a mixed line.
+- Result: 43,783,740 draws (27,426,486 non-empty), 9361 lines each; the two dumps are byte-for-byte equal (`diff` exit 0, md5 706162fe9674796a24996ac003816680
+  both). 414 distinct hashes, so the dump does tell configurations apart. Files: `~/work/tmp/p10-impl-t0/dump-evidence/`.
+- The first review round measured the old and new path differing for U+D800, U+DFFF and U+110000 (10 vs 0); with M1/M2 below they are equal (these
+  code points are in the dump above). The dump was not run on 61a48c12f64 itself.
+- Not covered: what only a TTF source can do (T2 and later); a chain of several SVF runs is covered only by unit tests (the engines build one run per chain).
+
+### Native frame diffs: what they establish
+KQ1, LB1, MI1, LSL1 AGI, clut8 and rgb565, three frames each, base run twice. The runs are not frame-synchronised: animated pixels (walking Larry,
+KQ1 sparkles, MI1 title) differ between any two runs, so new-vs-base boxes can reach past the base-vs-base boxes (lsl1agi-rgb565 frame c, lsl1agi-clut8 c,
+kq1-clut8 c, mi1-rgb565 c do). The earlier wording "every difference lies inside the region that also differs between the two base runs" was false and is withdrawn.
+What is established: in the frames that carry text (KQ1 b, LB1 b and c, MI1 clut8 a-c, the LSL1 AGI status line in a) the new frame equals one of the base frames pixel for pixel;
+KQ1 clut8 frames a and c carry no text (empty menu buttons) and say nothing about text. Every difference seen was looked at in the sheets and is animation. This is a
+thin check (a few dozen glyphs, one size per game); the byte-identity claim rests on the dump above and on the unit tests (one-run chain == bare `SvfChain`).
+
+### Tests, builds
+- Host `make test` (final code): FreeType build 1344 tests exit 0; `--disable-freetype2` build 1344 tests exit 0 (1320 before T1; the 24 added are in
+  hires_text_source_chain.h, hires_text_font_set.h and the dump suite, which is one test that returns at once without a `hires-dump` folder).
+- `python3 -I tools/korean/test_agi_golden.py`: 18 tests OK, exit 0. Native `agi_golden.py check`: not run.
+- DJGPP (sci, agi, scumm) rebuilt on 718605054c4 with `build-dos.sh`, exit 0, irqcheck included. scummvm.exe sci 7,943,632 B (base 7,933,094).
+- QEMU smoke (own rig copy, Pentium, KQ1 Korean pack): the title menu draws Korean text.
+
+### DOS text timing (QEMU `-icount shift=4,sleep=off`, KQ1 loading screen "text" phase; deterministic, not a 486)
+| build | text phase |
+|---|---|
+| base c95649b761c | 1994, 1996, 1993 ms |
+| 61a48c12f64 (first T1) | 2001, 2008 ms |
+| 718605054c4 (one-source fast path) | 1991, 1993 ms |
+The first T1 commit cost +5 to +12 ms over a 2-3 ms spread (+0.3 to +0.6 %): not noise. Cause (found by the reviewer): two extra `has()` passes per drawn
+character, in `HiResSourceChain::drawCoverage` and `getAdvance` (source_chain.cpp:123, 164 of that commit). The one-source fast path removes them; the final build
+is at the base value. The plan's "one extra has() pass" (3.1) was already an undercount (two per `drawChar`) and, with the fast path, is zero for a pure-SVF chain.
+
+## Deviations from the plan (T1)
+1. `isCoverage(ref)` is in task 4 but SCI and SCUMM `anyCoverageFace` still use `_faces->get()->getBpp()`; the plan moves them into the pick in T3b and a
+   second file open now would cost more than it saves. AGI uses `isCoverage()`.
+2. `HiResGlyphSource` gained `getFaceCount`, `getFaceBpp`, `getFaceStatus` (pure virtual after the review: no TrueType answer baked into the base class) and
+   `getSvfRun()` (default nullptr); `SvfRunSource` is declared in `glyph_source.h`, not in `source_chain.cpp`, because the font set and the tests need it. Both
+   classes are NonCopyable.
+3. Invalid code points (surrogates, above U+10FFFF): the first T1 commit advanced the missing advance and drew nothing (old path: U+FFFD where a face has it, else 0).
+   Fixed: `HiResFontSet::substitute()` maps them to U+FFFD where the chain has it, and a chain of one source is asked directly (restores the walker's handling); pinned by
+   tests over one and over two sources. No engine reaches this (all decoders reject such values).
+4. The engine changes could not be a commit of their own: the build breaks between the font-set change and the engine loops.
+5. "DOS text-draw timing within noise" needs deterministic timing; QEMU without `-icount` means nothing; the figures above are from `-icount`, not a real 486.
+6. The old P8 golden dump is not preserved; `hires_text_dump.h` replaces it (section above).
+7. The PATCHES row for `source_chain.o` is in T1 (plan: T5 task 21).
+8. Pillow's default layout engine is raqm; "advance = font equals mkfont round(getlength)" must say which advance (see section 2: the rounded linear advance, which
+   differs from the hinted `horiAdvance` by 1 px on some Latin glyphs of GowunBatang).
+9. TDD: the tests and the code of each T1 commit were committed together; the tests use the new types, so the only red state was a compile failure and was not run separately.
