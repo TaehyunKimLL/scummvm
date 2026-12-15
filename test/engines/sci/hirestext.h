@@ -636,11 +636,10 @@ public:
 		addTtfFace(files);
 		Sci::SciHiResText t;
 		Common::Array<Common::String> notes;
-		const bool ft = Graphics::TtfLibrary::isBuilt();
+		if (!Graphics::TtfLibrary::isBuilt())
+			return;	// without FreeType the map is refused and the engine map (not in this fixture) would be used
 		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
-		TS_ASSERT_EQUALS(t.getPick().kind, ft ? Graphics::kHiResFontTtf : Graphics::kHiResFontAuto);	// without FreeType: the default map
-		if (!ft)
-			return;
+		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
 		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb888);
 		TS_ASSERT(firstSourceIsTtf(t.getFontSet(0)));
 	}
