@@ -115,6 +115,8 @@ private:
 	friend class TtfLibrary;
 	struct Impl;
 	TtfSizedFace(int px, int height);
+	/** Remembers glyph @p glyph as failed (FreeType error @p err): counted, not retried, one warning per face. */
+	void fail(uint32 glyph, int err);
 
 	int _px, _height, _ascent, _maxWidth;
 	uint32 _renders, _advanceLoads, _failed;

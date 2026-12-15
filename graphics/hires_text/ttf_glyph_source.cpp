@@ -30,31 +30,36 @@ TtfGlyphSource::TtfGlyphSource(TtfSizedFace *face, int missingAdvance) : _face(f
 }
 
 bool TtfGlyphSource::has(uint32 cp) const {
-	return false;
+	return _face->has(cp);
 }
 
 int TtfGlyphSource::getAscent() const {
-	return 0;
+	return _face->getAscent();
 }
 
 int TtfGlyphSource::getDescent() const {
-	return 0;
+	return _face->getDescent();
 }
 
 int TtfGlyphSource::getCellHeight() const {
-	return 0;
+	return _face->getCellHeight();
 }
 
 int TtfGlyphSource::getMaxCellWidth() const {
-	return 0;
+	return _face->getMaxCellWidth();
 }
 
 int TtfGlyphSource::getAdvance(uint32 cp) const {
-	return 0;
+	if (Unicode::isCombining(cp))
+		return 0;	// a mark does not advance the pen, as the SVF renderer's
+	if (!_face->has(cp))
+		return _missing;	// glyph 0 (.notdef) and a code point outside the cmap: never loaded
+	return _face->getAdvance(cp);
 }
 
 void TtfGlyphSource::drawCoverage(uint32 cp, int x, int yBaseline, int w, int h, SvfChain::PlotFunc plot, void *ctx,
                                   const Common::Rect *clip) const {
+	_face->draw(cp, x, yBaseline, w, h, plot, ctx, clip);
 }
 
 } // End of namespace Graphics
