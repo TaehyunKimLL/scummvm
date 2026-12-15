@@ -1,0 +1,226 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include <cxxtest/TestSuite.h>
+
+#include "common/memstream.h"
+
+#include "graphics/hires_text/font_set.h"
+#include "graphics/hires_text/id_plan.h"
+#include "graphics/hires_text/ttf_glyph_source.h"
+#include "graphics/hires_text/ttfface.h"
+
+#include "test/graphics/hires_support.h"
+#include "test/graphics/hires_ttf_fixture.h"
+#include "test/graphics/svf_fixture_aa.h"
+
+// Task 9b of the P10 plan: HiResFaceCache opens TrueType faces and HiResFontSet::build() makes sources of them.
+namespace {
+
+const char kWiringMap[] =
+	"[map]\nversion=3\n"
+	"[fonts]\nttf=data:fx/HRTEST.ttf\nng16p=data:fx/NG16P.SVF\nnoext=data:fx/HRFONT\nfake=data:fx/FAKE.ttf\njunk=data:fx/JUNK.ttf\n"
+	"gone=data:fx/GONE.ttf\n"
+	"[font]\nface=ttf,ng16p\n"
+	"[font.2]\nface=ttf\n"
+	"[font.3]\nface=ttf\nsize=24\n"
+	"[font.4]\nface=ng16p,ttf\nsize=32\n"
+	"[font.5]\nface=noext\n"
+	"[font.6]\nface=fake\n"
+	"[font.7]\nface=junk,ttf\n"
+	"[font.8]\nface=gone\n"
+	"[font.9]\nface=ng16p\n";
+
+}
+
+class HiResTextTtfWiringTestSuite : public CxxTest::TestSuite {
+	struct Rig {
+		HiResTest::MemoryFiles files;
+		Graphics::HiResMap map;
+		Graphics::HiResFaceCache *cache;
+		Common::Array<Common::String> warnings;
+		Rig() : cache(nullptr) {
+			files.addBytes("data/fx/HRTEST.ttf", kHrTestTTF, sizeof(kHrTestTTF));
+			files.addBytes("data/fx/NG16P.SVF", kSvfAaNG16P, sizeof(kSvfAaNG16P));
+			files.addBytes("data/fx/HRFONT", kHrTestTTF, sizeof(kHrTestTTF));	// a TrueType file with no font extension
+			files.addBytes("data/fx/FAKE.ttf", kSvfAaNG16P, sizeof(kSvfAaNG16P));	// an SVF file named .ttf
+			files.addText("data/fx/JUNK.ttf", "this is not a font at all");
+			Common::MemoryReadStream s((const byte *)kWiringMap, strlen(kWiringMap));
+			TS_ASSERT(Graphics::HiResFontMap::load(s, "WIRING.MAP", Common::Path("game"), Graphics::HiResMapQualifiers(), map));
+			cache = new Graphics::HiResFaceCache(files);
+		}
+		~Rig() { delete cache; }
+		bool build(int id, Graphics::HiResFontSet &set, int multiplier = 1) {
+			Common::Array<Common::String> w;
+			const Graphics::HiResIdPlan plan = Graphics::compileIdPlan(map, id, w);
+			Graphics::HiResBuildParams params;
+			params.multiplier = multiplier;
+			const bool ok = set.build(plan, map, *cache, warnings, params);
+			return ok;
+		}
+		bool warned(const char *what) const {
+			for (uint i = 0; i < warnings.size(); ++i)
+				if (warnings[i].contains(what))
+					return true;
+			return false;
+		}
+	};
+
+	static const Graphics::TtfGlyphSource *ttfSource(const Graphics::HiResFontSet &set, uint chain, uint source) {
+		const Graphics::HiResGlyphSource *s = set.getChain(chain)->getSource(source);
+		return s->getSvfRun() ? nullptr : static_cast<const Graphics::TtfGlyphSource *>(s);
+	}
+
+public:
+	void test_aChainOfATtfAndAnSvfFaceBuildsTwoSourcesInOrder() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(1, set));
+		TS_ASSERT(r.warnings.empty());
+		const Graphics::HiResSourceChain *c = set.getChain(0);
+		TS_ASSERT_EQUALS(c->getSourceCount(), 2u);
+		TS_ASSERT(c->getSource(0)->getSvfRun() == nullptr);
+		TS_ASSERT(c->getSource(0)->isCoverage());
+		TS_ASSERT(c->getSource(1)->getSvfRun() != nullptr);
+		TS_ASSERT_EQUALS(c->getFaceCount(), 2u);	// the TrueType face and the one SVF face
+		TS_ASSERT(set.hasCoverage());
+		// 'A' is in both faces: the first source draws it. A syllable the test font lacks falls to the SVF face.
+		TS_ASSERT(c->sourceFor('A') == c->getSource(0));
+		TS_ASSERT(c->sourceFor(0xAC01) == c->getSource(1));
+		// The TrueType face is sized to the chain's tallest SVF cell (no size=).
+		TS_ASSERT_EQUALS(ttfSource(set, 0, 0)->getSizedFace()->getPixelSize(), c->getSource(1)->getCellHeight());
+	}
+
+	void test_theTtfFaceFollowsTheChainsTextSizeAndTheMultiplier() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet plain, sized, svfFirst, doubled;
+		TS_ASSERT(r.build(2, plain));	// a TrueType-only chain, no size=: 16
+		TS_ASSERT_EQUALS(ttfSource(plain, 0, 0)->getSizedFace()->getPixelSize(), 16);
+		TS_ASSERT(r.build(3, sized));	// size=24: 24 px, no 1..16 cap on the factor
+		TS_ASSERT_EQUALS(ttfSource(sized, 0, 0)->getSizedFace()->getPixelSize(), 24);
+		TS_ASSERT_EQUALS(ttfSource(sized, 0, 0)->getCellHeight(), 24);
+		TS_ASSERT(r.build(4, svfFirst));	// size=32 on a 16 px SVF face: the TrueType face is 32 px too
+		TS_ASSERT_EQUALS(svfFirst.getChain(0)->getSourceCount(), 2u);
+		TS_ASSERT(svfFirst.getChain(0)->getSource(0)->getSvfRun() != nullptr);
+		TS_ASSERT_EQUALS(ttfSource(svfFirst, 0, 1)->getSizedFace()->getPixelSize(), 32);
+		TS_ASSERT(r.build(2, doubled, 2));	// scale=1 draws the face doubled: multiplier 2
+		TS_ASSERT_EQUALS(ttfSource(doubled, 0, 0)->getSizedFace()->getPixelSize(), 32);
+		TS_ASSERT(r.warnings.empty());
+	}
+
+	void test_twoSetsShareOneFaceAndOneSizedFace() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet a, b;
+		TS_ASSERT(r.build(2, a));
+		TS_ASSERT(r.build(2, b));
+		TS_ASSERT(ttfSource(a, 0, 0)->getSizedFace() == ttfSource(b, 0, 0)->getSizedFace());
+		TS_ASSERT_EQUALS(r.files.opens, 1);	// the file was opened once
+	}
+
+	void test_aTrueTypeFileWithoutAFontExtensionIsRefused() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet set;
+		TS_ASSERT(!r.build(5, set));
+		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
+		TS_ASSERT(r.warned("the file is TrueType/OpenType but its name has no font extension"));
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 0u);
+		// Asked again, the refusal is remembered: no second warning.
+		Graphics::HiResFontSet again;
+		r.build(5, again);
+		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
+	}
+
+	void test_anSvfFileNamedTtfIsRefused() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet set;
+		TS_ASSERT(!r.build(6, set));
+		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
+		TS_ASSERT(r.warned("the file is an SVF face but its name has a font extension"));
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 0u);
+	}
+
+	void test_aBrokenAndAMissingFontWarnAndTheRestOfTheChainDraws() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("no FreeType");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet set, gone;
+		TS_ASSERT(r.build(7, set));	// junk.ttf is refused, ttf draws
+		TS_ASSERT_EQUALS(r.warnings.size(), 1u);
+		TS_ASSERT(r.warned("junk"));
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 1u);
+		TS_ASSERT_EQUALS(set.getAdvance('A'), 8);
+		TS_ASSERT(!r.build(8, gone));
+		TS_ASSERT(r.warned("gone"));
+		TS_ASSERT(r.warned("not found"));
+	}
+
+	void test_withoutFreeTypeATtfFaceIsOneNoteAndNoSource() {
+		if (Graphics::TtfLibrary::isBuilt()) {
+			TS_SKIP("FreeType is built");
+			return;
+		}
+		Rig r;
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(1, set));	// the SVF face still draws
+		TS_ASSERT(r.warnings.empty());
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 1u);
+		TS_ASSERT(set.getChain(0)->getSource(0)->getSvfRun() != nullptr);
+		TS_ASSERT_EQUALS(set.getNotes().size(), 1u);
+		TS_ASSERT_EQUALS(set.getNotes()[0], "font 1: face ttf is TrueType; this build has no FreeType");
+		Graphics::HiResFontSet only;
+		TS_ASSERT(!r.build(2, only));
+		TS_ASSERT_EQUALS(only.getChain(0)->getSourceCount(), 0u);
+		TS_ASSERT_EQUALS(only.getNotes().size(), 1u);
+		TS_ASSERT_EQUALS(r.files.opens, 1);	// the TrueType file was never opened
+	}
+
+	void test_aPureSvfChainHasNoTtfLibrary() {
+		Rig r;
+		Graphics::HiResFontSet set;
+		TS_ASSERT(r.build(9, set));
+		TS_ASSERT_EQUALS(set.getChain(0)->getSourceCount(), 1u);
+		TS_ASSERT(set.getChain(0)->getSource(0)->getSvfRun() != nullptr);
+		TS_ASSERT(r.warnings.empty());
+		TS_ASSERT(set.getNotes().empty());
+	}
+};
