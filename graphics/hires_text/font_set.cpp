@@ -257,6 +257,7 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 			Segment() : run(nullptr), ttf(nullptr), px0(0), h0(0), a0(0), hinting(kHiResHintNormal) {}
 			SvfChain *run;
 			TtfFace *ttf;
+			Common::String name;	// the chain's name for the TrueType face (two names may share one file)
 			int px0, h0, a0;	// [ttf] px/height/ascent resolved at the face's own size (3.4 item 3, steps 1-2)
 			HiResHinting hinting;
 		};
@@ -277,6 +278,7 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				if (ttf) {
 					Segment s;
 					s.ttf = ttf;
+					s.name = ref.name;
 					if (map.ttf.contains(ref.name)) {
 						const HiResTtfOptions &o = map.ttf[ref.name];
 						s.px0 = o.px;
@@ -316,6 +318,12 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				sg.h0 = sg.px0;
 			haveTtf = true;
 			T = MAX(T, sg.h0);
+			if (sg.a0 > sg.h0) {	// parse time could not judge it (neither px nor height set); sizedFace clamps it
+				const Common::String w = Common::String::format("font %d: face %s: ascent %d is above the cell height %d; clamped",
+				                                                plan.id, sg.name.c_str(), sg.a0, sg.h0);
+				if (Common::find(warnings.begin(), warnings.end(), w) == warnings.end())
+					warnings.push_back(w);
+			}
 			const TtfSizedFace *own = faces.getTtfLibrary()->sizedFace(sg.ttf, sg.px0, sg.hinting, sg.h0, sg.a0);
 			if (own)
 				boxes.push_back(HiResPlacement::FaceBox(own->getAscent(), own->getCellHeight(), own->getMaxCellWidth()));
@@ -391,7 +399,7 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 				}
 				if (!sized) {
 					warnings.push_back(Common::String::format("font %d: face %s cannot be sized at %d px", plan.id,
-					                                          sg.ttf->getName().c_str(), P));
+					                                          sg.name.c_str(), P));
 					continue;
 				}
 				if (steps) {
@@ -399,7 +407,7 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 					one.push_back(HiResPlacement::FaceBox(sized->getAscent(), sized->getCellHeight(), sized->getMaxCellWidth()));
 					const bool still = HiResPlacement::needsFit(one, 1, 1, params.fitLine, params.fitWidth, plan.align);
 					const Common::String note = Common::String::format("font %d: face %s is %d px, %d below its rounded size, to fit "
-					                                                   "the engine's %d px cell%s", plan.id, sg.ttf->getName().c_str(),
+					                                                   "the engine's %d px cell%s", plan.id, sg.name.c_str(),
 					                                                   P, steps, params.fitLine, still ? "; it still overruns" : "");
 					if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
 						_notes.push_back(note);

@@ -625,6 +625,15 @@ bool load(Common::SeekableReadStream &stream, const Common::String &name, const 
 	}
 
 	Common::HashMap<Common::String, int, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> ascentLine;
+	// The names that are font files in the base [fonts] (no qualifier applies), for the check above.
+	Common::HashMap<Common::String, bool, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> baseFontFiles;
+	{
+		const Common::Array<const Section *> base = loader.select(sections, "fonts", HiResMapQualifiers());
+		for (uint i = 0; i < base.size(); ++i)
+			for (uint k = 0; k < base[i]->keys.size(); ++k)
+				if (hiResHasFontExtension(resolveFace(base[i]->keys[k].value, mapDir).path.baseName()))
+					baseFontFiles[base[i]->keys[k].key] = true;
+	}
 	list = loader.select(sections, "ttf", qualifiers);
 	for (uint i = 0; i < list.size(); ++i) {
 		for (uint k = 0; k < list[i]->keys.size(); ++k) {
@@ -637,7 +646,10 @@ bool load(Common::SeekableReadStream &stream, const Common::String &name, const 
 				continue;
 			}
 			if (!hiResHasFontExtension(out.faces[face].path.baseName())) {
-				loader.warn(kv.line, "[ttf] names '" + face + "', which is not a TrueType or OpenType face");
+				// A target section ([fonts:clut8] ko=K.SVF) may turn a font file into an SVF face: meant, so silent when the
+				// face is a font file in the base [fonts]. The options stay unread (no entry), so the SVF face is untouched.
+				if (!baseFontFiles.contains(face))
+					loader.warn(kv.line, "[ttf] names '" + face + "', which is not a TrueType or OpenType face");
 				continue;
 			}
 			HiResTtfOptions &o = out.ttf[face];
