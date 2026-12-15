@@ -78,10 +78,7 @@ bool SciHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 	for (uint i = 0; i < _pick.map.warnings.size(); ++i)
 		notes.push_back(_pick.map.warnings[i]);
 
-	// scale=: the plane is kScale times the game (the upscaled driver); a text scale of 1 draws each face pixel as a game pixel.
-	_textScale = CLIP<int>(Graphics::resolveScale(options, &_pick.map, 320, 200), 1, (int)kScale);
-	if (_textScale != kScale)
-		notes.push_back(Common::String::format("text scale %d: faces drawn %d times", _textScale, (int)kScale / _textScale));
+	resolveTextScale(options, notes);
 	_breakRules = _pick.map.layout.apply(Graphics::BreakRules());
 	_hangulBreakSet = options.hangulBreakSet;
 	_hangulBreak = options.hangulBreak;
@@ -89,6 +86,13 @@ bool SciHiResText::setup(Graphics::HiResFiles *files, const Graphics::HiResOptio
 		_breakRules.hangul = _hangulBreak;
 	_active = true;
 	return true;
+}
+
+void SciHiResText::resolveTextScale(const Graphics::HiResOptions &options, Common::Array<Common::String> &notes) {
+	// scale=: the plane is kScale times the game (the upscaled driver); a text scale of 1 draws each face pixel as a game pixel.
+	_textScale = CLIP<int>(Graphics::resolveScale(options, &_pick.map, 320, 200), 1, (int)kScale);
+	if (_textScale != kScale)
+		notes.push_back(Common::String::format("text scale %d: faces drawn %d times", _textScale, (int)kScale / _textScale));
 }
 
 bool SciHiResText::pickMap(const Graphics::HiResOptions &options, uint32 offered, Graphics::HiResPick &out,
@@ -135,8 +139,11 @@ void SciHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common::
 		_blend = next.blend;
 		for (uint i = 0; i < _pick.map.warnings.size(); ++i)
 			notes.push_back(_pick.map.warnings[i]);
+		resolveTextScale(again, notes);	// the scale belongs to the map
 	} else {
 		notes.push_back("no map for the new screen; the old map stays");
+		warning("Hi-res text: no map for the %s screen; the old map stays and its TrueType faces are not drawn there",
+		        Graphics::HiResFontMap::targetName(got));
 	}
 	_target = got;
 	// The old sets are kept: GfxFontHiRes objects of the font cache hold references to them. They are deleted with the object;

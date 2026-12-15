@@ -137,6 +137,8 @@ void ScummHiResText::setScreenFormat(const Graphics::PixelFormat &format, Common
 			notes.push_back(_pick.map.warnings[i]);
 	} else {
 		notes.push_back("no map for the new screen; the old map stays");
+		warning("Hi-res text: no map for the %s screen; the old map stays and its TrueType faces are not drawn there",
+		        Graphics::HiResFontMap::targetName(got));
 	}
 	_target = got;
 	dropSets();

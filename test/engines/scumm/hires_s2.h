@@ -1021,5 +1021,24 @@ public:
 		TS_ASSERT_EQUALS(t.getFontSet(0)->getChain(0)->getSourceCount(), 1u);
 		TS_ASSERT(t.getFontSet(0)->getChain(0)->getSource(0)->getSvfRun() != nullptr);
 	}
-};
 
+	// No map for the new screen: the old TrueType map stays, and nothing TrueType is built for the CLUT8 screen.
+	void test_noMapForTheNewScreenDrawsNoTtf() {
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");
+			return;
+		}
+		HiResTest::MemoryFiles files;
+		files.addText("game/ko/HIRESTTF.MAP", "[map]\nversion=3\n[fonts]\nko=data:fx/HRTEST.ttf\n[font]\nface=ko\n");
+		files.addBytes("data/fx/HRTEST.ttf", kHrTestTTF, sizeof(kHrTestTTF));	// no engine map
+		Scumm::ScummHiResText t;
+		Common::Array<Common::String> notes;
+		const uint32 offered = (1 << Graphics::kHiResTargetClut8) | (1 << Graphics::kHiResTargetRgb565);
+		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", offered, notes));
+		t.setScreenFormat(Graphics::PixelFormat::createFormatCLUT8(), notes);
+		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
+		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetClut8);
+		const Graphics::HiResFontSet *set = t.getFontSet(0);
+		TS_ASSERT(set == nullptr || !firstSourceIsTtf(set));
+	}
+};
