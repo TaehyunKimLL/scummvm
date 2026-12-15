@@ -41,6 +41,8 @@ class HiResFiles;
 class SvfChain;
 class SvfFace;
 class TextPlane;
+class TtfFace;
+class TtfLibrary;
 
 /**
  * The game's own font: its metrics (advance=game) and glyphs (code points a map leaves to it, range.<spec>=original).
@@ -79,6 +81,14 @@ public:
 
 	/** The face @p ref names; nullptr, with one warning, when it cannot be opened. */
 	SvfFace *get(const HiResFaceRef &ref, HiResLoadMode mode, Common::Array<Common::String> &warnings);
+	/**
+	 * The TrueType/OpenType face @p ref names (index 0), opened once, owned by this cache's TtfLibrary; nullptr, with one warning,
+	 * when it cannot be opened, is an SVF face, or is not a font. nullptr without a warning in a build without FreeType (the caller
+	 * notes it). @p mode whole reads the file into memory; auto and stream read on demand.
+	 */
+	TtfFace *getTtf(const HiResFaceRef &ref, HiResLoadMode mode, Common::Array<Common::String> &warnings);
+	/** The FreeType library of this cache, made on first use. */
+	TtfLibrary *getTtfLibrary();
 	uint getCount() const { return _faces.size(); }
 	/**
 	 * The bits per pixel of the face @p ref names, read through a streamed open that is closed again: nothing is cached or
@@ -101,6 +111,8 @@ private:
 	uint32 _wholeLimit;
 	Common::HashMap<Common::String, SvfFace *> _faces; ///< by HiResFaceRef::key(); nullptr: failed
 	Common::HashMap<Common::String, bool> _warmed;     ///< faces whose [preload] list was read
+	TtfLibrary *_ttf;                                  ///< made on first use; owns every TtfFace and sized face
+	Common::HashMap<Common::String, TtfFace *> _ttfFaces; ///< by HiResFaceRef::key(); nullptr: failed
 };
 
 /**

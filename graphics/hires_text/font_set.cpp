@@ -26,20 +26,67 @@
 #include "common/stream.h"
 #include "common/util.h"
 
+#include "graphics/hires_text/face_kind.h"
 #include "graphics/hires_text/hires_files.h"
 #include "graphics/hires_text/placement.h"
 #include "graphics/hires_text/svfchain.h"
 #include "graphics/hires_text/text_plane.h"
+#include "graphics/hires_text/ttf_glyph_source.h"
+#include "graphics/hires_text/ttfface.h"
 #include "graphics/hires_text/unicode_props.h"
 
 namespace Graphics {
 
-HiResFaceCache::HiResFaceCache(HiResFiles &files, uint32 wholeLimit) : _files(files), _wholeLimit(wholeLimit) {
+HiResFaceCache::HiResFaceCache(HiResFiles &files, uint32 wholeLimit) : _files(files), _wholeLimit(wholeLimit), _ttf(nullptr) {
 }
 
 HiResFaceCache::~HiResFaceCache() {
 	for (Common::HashMap<Common::String, SvfFace *>::iterator it = _faces.begin(); it != _faces.end(); ++it)
 		delete it->_value;
+	delete _ttf;	// its sized faces, faces and library, in that order; the font sets are gone already
+}
+
+namespace {
+
+// The kind of the file @p stream holds by its first bytes; the stream is back at its start.
+HiResFaceKind peekKind(Common::SeekableReadStream *stream) {
+	byte magic[4] = { 0, 0, 0, 0 };
+	const uint32 n = stream->read(magic, 4);
+	stream->seek(0, SEEK_SET);
+	return hiResFaceKindOfMagic(magic, n);
+}
+
+} // End of anonymous namespace
+
+TtfLibrary *HiResFaceCache::getTtfLibrary() {
+	if (!_ttf)
+		_ttf = new TtfLibrary();
+	return _ttf;
+}
+
+TtfFace *HiResFaceCache::getTtf(const HiResFaceRef &ref, HiResLoadMode mode, Common::Array<Common::String> &warnings) {
+	if (!TtfLibrary::isBuilt())
+		return nullptr;
+	const Common::String key = ref.key();
+	if (_ttfFaces.contains(key))
+		return _ttfFaces[key];
+	TtfFace *face = nullptr;
+	const Common::Path path = _files.locate(ref);
+	Common::SeekableReadStream *stream = path.empty() ? nullptr : _files.open(path);
+	if (!stream) {
+		warnings.push_back(Common::String::format("face %s (%s): not found", ref.name.c_str(), key.c_str()));
+	} else if (peekKind(stream) == kHiResFaceSvf) {
+		delete stream;
+		warnings.push_back(Common::String::format("face %s (%s): the file is an SVF face but its name has a font extension",
+		                                          ref.name.c_str(), key.c_str()));
+	} else {
+		Common::String error;
+		face = getTtfLibrary()->openFace(stream, ref.name, 0, mode == kHiResLoadWhole, error);
+		if (!face)
+			warnings.push_back(Common::String::format("face %s (%s): %s", ref.name.c_str(), key.c_str(), error.c_str()));
+	}
+	_ttfFaces[key] = face;
+	return face;
 }
 
 SvfFace *HiResFaceCache::get(const HiResFaceRef &ref, HiResLoadMode mode, Common::Array<Common::String> &warnings) {
@@ -51,6 +98,10 @@ SvfFace *HiResFaceCache::get(const HiResFaceRef &ref, HiResLoadMode mode, Common
 	Common::SeekableReadStream *stream = path.empty() ? nullptr : _files.open(path);
 	if (!stream) {
 		warnings.push_back(Common::String::format("face %s (%s): not found", ref.name.c_str(), key.c_str()));
+	} else if (peekKind(stream) == kHiResFaceTtf) {
+		delete stream;
+		warnings.push_back(Common::String::format("face %s (%s): the file is TrueType/OpenType but its name has no font extension",
+		                                          ref.name.c_str(), key.c_str()));
 	} else {
 		face = new SvfFace();
 		bool ok;
@@ -180,14 +231,41 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 	_notes.clear();
 	_plan = plan;
 	for (uint c = 0; c < plan.chains.size(); ++c) {
-		SvfChain *chain = new SvfChain();
+		// The faces in order: consecutive SVF faces are one run (one SvfChain), each TrueType face is a source of its own.
+		struct Segment {
+			Segment() : run(nullptr), ttf(nullptr) {}
+			SvfChain *run;
+			TtfFace *ttf;
+		};
+		Common::Array<Segment> segments;
 		Common::Array<HiResPlacement::FaceBox> boxes;
 		int tallest = 0;
 		for (uint f = 0; f < plan.chains[c].faces.size(); ++f) {
 			const HiResFaceRef &ref = plan.chains[c].faces[f];
+			if (hiResHasFontExtension(ref.path.baseName())) {
+				if (!TtfLibrary::isBuilt()) {
+					const Common::String note = Common::String::format("font %d: face %s is TrueType; this build has no FreeType",
+					                                                   plan.id, ref.name.c_str());
+					if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
+						_notes.push_back(note);
+					continue;
+				}
+				TtfFace *ttf = faces.getTtf(ref, map.loadModeFor(ref), warnings);
+				if (ttf) {
+					Segment s;
+					s.ttf = ttf;
+					segments.push_back(s);
+				}
+				continue;
+			}
 			SvfFace *face = faces.get(ref, map.loadModeFor(ref), warnings);
 			faces.warm(face, ref, map, warnings);
-			if (face && chain->addFace(face)) {
+			if (segments.empty() || !segments.back().run) {
+				Segment s;
+				s.run = new SvfChain();
+				segments.push_back(s);
+			}
+			if (face && segments.back().run->addFace(face)) {
 				tallest = MAX<int>(tallest, face->getCellHeight());
 				boxes.push_back(HiResPlacement::FaceBox(face->getAscent(), face->getCellHeight(), face->getCellWidth()));
 			}
@@ -211,11 +289,37 @@ bool HiResFontSet::build(const HiResIdPlan &plan, const HiResMap &map, HiResFace
 			if (Common::find(_notes.begin(), _notes.end(), note) == _notes.end())
 				_notes.push_back(note);
 		}
-		if (tallest && num != den)
-			chain->setScale(num, den);
-		if (chain->getFaceCount())
-			chain->setSyllableCache(kSyllableCacheSlots);
-		addChain(chain, plan.chains[c].original, DisposeAfterUse::YES);
+
+		// The pixel size of a TrueType source: the chain's text size times the multiplier (a provisional rule, 3.4: P0 is the
+		// tallest SVF cell of the chain, 16 without one; a chain with SVF faces follows their scale).
+		int px;
+		if (tallest)
+			px = (int)(((uint)tallest * num + den / 2) / den);
+		else
+			px = (plan.size > 0 ? plan.size : 16) * MAX(1, params.multiplier);
+
+		HiResSourceChain *sources = new HiResSourceChain();
+		for (uint i = 0; i < segments.size(); ++i) {
+			if (segments[i].run) {
+				SvfChain *run = segments[i].run;
+				if (!run->getFaceCount()) {
+					delete run;	// an empty run is never a source
+					continue;
+				}
+				if (tallest && num != den)
+					run->setScale(num, den);
+				run->setSyllableCache(kSyllableCacheSlots);
+				sources->addSource(new SvfRunSource(run, DisposeAfterUse::YES), DisposeAfterUse::YES);
+			} else {
+				TtfSizedFace *sized = faces.getTtfLibrary()->sizedFace(segments[i].ttf, px, kHiResHintNormal);
+				if (!sized)
+					warnings.push_back(Common::String::format("font %d: face %s cannot be sized at %d px", plan.id,
+					                                          segments[i].ttf->getName().c_str(), px));
+				else
+					sources->addSource(new TtfGlyphSource(sized), DisposeAfterUse::YES);
+			}
+		}
+		addChain(sources, plan.chains[c].original);
 	}
 	return !_chains.empty() && (_chains[0]->getFaceCount() || _original[0]);
 }
