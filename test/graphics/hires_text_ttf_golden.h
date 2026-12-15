@@ -119,7 +119,12 @@ class HiResTextTtfGoldenTestSuite : public CxxTest::TestSuite {
 			return;
 		Common::ScopedPtr<Graphics::SvfRunSource> svf(svfSource(svfData, svfSize));
 		Graphics::TtfGlyphSource ttf(s);
-		uint compared = 0, exactAsserted = 0, cutEqual = 0, cutDiffer = 0, movedEqual = 0, movedDiffer = 0;
+		// Plan 8.2: pixel equality is asserted on FreeType 2.13.x (the version the SVF faces were baked with); on any other
+		// version the run only reports.
+		const Common::String ver = lib.getVersion();
+		const bool strict = ver.hasPrefix("2.13.");
+		uint compared = 0, exactAsserted = 0, exactDiffer = 0, cutEqual = 0, cutDiffer = 0, movedEqual = 0, movedDiffer = 0;
+		Common::String movedList;
 		for (uint32 cp = 0x21; cp < 0xD7A4; ++cp) {
 			if (!svf->has(cp) || !ttf.has(cp))
 				continue;
@@ -147,7 +152,10 @@ class HiResTextTtfGoldenTestSuite : public CxxTest::TestSuite {
 				for (int i = 0; i < kBuf * kBuf && equal; ++i)
 					equal = a.v[i] == b.v[i];
 				++exactAsserted;
-				TSM_ASSERT(what.c_str(), equal);
+				if (!equal)
+					++exactDiffer;
+				if (strict)
+					TSM_ASSERT(what.c_str(), equal);
 			} else if (aIn && !bIn) {
 				// The TrueType ink leaves the cell and mkfont cut it (--clip-cell): the pixels inside the cell are compared.
 				bool equal = true;
@@ -168,18 +176,20 @@ class HiResTextTtfGoldenTestSuite : public CxxTest::TestSuite {
 					++movedEqual;
 				else
 					++movedDiffer;
-				if (_said.size() < 40)
-					_said.push_back(what);
+				movedList += " " + what;
 			}
 		}
 		TS_ASSERT(compared > (quantize ? 150u : 10u));	// NG16P: ASCII and 103 syllables; NG16P8: a few glyphs
-		TS_ASSERT(exactAsserted > 0u);
-		Common::String movedList;
-		for (uint i = 0; i < _said.size(); ++i)
-			if (_said[i].hasPrefix("U+"))
-				movedList += " " + _said[i];
-		TS_WARN(Common::String::format("GOLDEN-INFO %s: compared %u, exact-asserted %u; cut by the cell: %u equal inside the cell, %u differ; moved or different: %u equal after aligning the ink boxes, %u differ:%s",
-		                               test, compared, exactAsserted, cutEqual, cutDiffer, movedEqual, movedDiffer, movedList.c_str()).c_str());
+		if (strict) {
+			// The classes are pinned: 178 exact (17 for NG16P8), every cut glyph equal inside the cell, the only moved glyph U+005C.
+			TS_ASSERT_EQUALS(exactDiffer, 0u);
+			TS_ASSERT_EQUALS(cutDiffer, 0u);
+			TS_ASSERT_EQUALS(movedDiffer, 0u);
+			TS_ASSERT(exactAsserted >= (quantize ? 178u : 17u));
+			TS_ASSERT_EQUALS(movedList, quantize ? Common::String(" U+005C") : Common::String());
+		}
+		TS_WARN(Common::String::format("GOLDEN-INFO %s (FreeType %s, %s): compared %u, exact-asserted %u (%u differ); cut by the cell: %u equal inside the cell, %u differ; moved or different: %u equal after aligning the ink boxes, %u differ:%s",
+		                               test, ver.c_str(), strict ? "asserted" : "report only", compared, exactAsserted, exactDiffer, cutEqual, cutDiffer, movedEqual, movedDiffer, movedList.c_str()).c_str());
 	}
 
 public:
