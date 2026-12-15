@@ -341,6 +341,7 @@ public:
 		Lib l;
 		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
 		l.face->setFileName("HRTEST.ttf");
+		l.lib.setKeepLogLines(true);
 		Common::Array<Common::String> lines;
 		l.lib.takeLogLines(lines);
 		TS_ASSERT(lines.empty());	// opening a face is not a sized face
@@ -360,6 +361,17 @@ public:
 		sized(l, 16, Graphics::kHiResHintNone, 18, 15);	// another hinting: another sized face
 		l.lib.takeLogLines(lines);
 		TS_ASSERT_EQUALS(lines.size(), 1u);
+	}
+
+	// Production keeps no log lines: they only go to debug().
+	void test_theLogLinesAreNotKeptUnlessAskedFor() {
+		NEEDS_FREETYPE();
+		Lib l;
+		TS_ASSERT(l.open(kHrTestTTF, sizeof(kHrTestTTF)));
+		TS_ASSERT(sized(l, 16) != nullptr);
+		Common::Array<Common::String> lines;
+		l.lib.takeLogLines(lines);
+		TS_ASSERT(lines.empty());
 	}
 
 	// The library warns about a glyph that fails at draw time, after any build; HiResFaceCache::takeTtfWarnings hands the line out

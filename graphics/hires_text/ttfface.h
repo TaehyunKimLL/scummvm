@@ -176,6 +176,8 @@ public:
 	 * "Hi-res text: face ko = NanumGothic-Bold.ttf #0 18 px (normal hinting, ascent 15, height 18, FreeType 2.13.2)".
 	 */
 	void takeLogLines(Common::Array<Common::String> &out);
+	/** Whether the library keeps the sized-face log lines for takeLogLines() (tests only; off: they go to debug() and are not stored). */
+	void setKeepLogLines(bool keep);
 
 private:
 	friend class TtfSizedFace;

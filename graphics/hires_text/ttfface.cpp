@@ -754,6 +754,9 @@ void TtfLibrary::takeWarnings(Common::Array<Common::String> &out) {
 	_impl->warnings.clear();
 }
 
+void TtfLibrary::setKeepLogLines(bool keep) {
+}
+
 void TtfLibrary::takeLogLines(Common::Array<Common::String> &out) {
 	for (uint i = 0; i < _impl->logLines.size(); ++i)
 		out.push_back(_impl->logLines[i]);
@@ -804,6 +807,7 @@ uint32 TtfLibrary::getRasterBytes() const { return 0; }
 void TtfLibrary::setBudget(uint32 bytes) {}
 void TtfLibrary::takeWarnings(Common::Array<Common::String> &out) {}
 void TtfLibrary::takeLogLines(Common::Array<Common::String> &out) {}
+void TtfLibrary::setKeepLogLines(bool keep) {}
 
 #endif // HIRES_TTF_HAVE_FT
 
