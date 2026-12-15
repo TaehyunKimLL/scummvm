@@ -636,8 +636,10 @@ public:
 		addTtfFace(files);
 		Sci::SciHiResText t;
 		Common::Array<Common::String> notes;
-		if (!Graphics::TtfLibrary::isBuilt())
-			return;	// without FreeType the map is refused and the engine map (not in this fixture) would be used
+		if (!Graphics::TtfLibrary::isBuilt()) {
+			TS_WARN("TEST-SKIPPED-NOFT");	// the map is refused without FreeType and the engine map is not in this fixture
+			return;
+		}
 		TS_ASSERT(t.setup(&files, Graphics::HiResOptions(), Common::Path("game"), "ko", allTargets(), notes));
 		TS_ASSERT_EQUALS(t.getPick().kind, Graphics::kHiResFontTtf);
 		TS_ASSERT_EQUALS(t.getTarget(), Graphics::kHiResTargetRgb888);
@@ -679,7 +681,7 @@ public:
 	// RGB -> CLUT8 screen: the pick runs again, the TrueType map gives way to the engine's map (no Hangul-less game font).
 	void test_screenChangeToClut8RepicksTheEngineMap() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;
@@ -704,7 +706,7 @@ public:
 	// RGB -> another RGB screen keeps the TrueType map (it draws there), with the new target's sections.
 	void test_screenChangeToAnotherRgbKeepsTheTtfMap() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;
@@ -723,7 +725,7 @@ public:
 	// A chain with a 1 bpp alternative on a CLUT8 screen: the TrueType face is left out of the build (params.ttfDraws).
 	void test_ttfFaceInAChainIsLeftOutOnClut8() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;

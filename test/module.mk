@@ -105,6 +105,9 @@ ifeq ($(ENABLE_TWINE), STATIC_PLUGIN)
 	TEST_LIBS += engines/twine/libtwine.a
 endif
 
+# graphics/hires_text/hires_files.cpp reads font archives with makeZipArchive(); the libraries above come before it in the link order.
+TEST_LIBS += common/compression/libcompression.a common/libcommon.a
+
 #
 TEST_FLAGS   := --runner=StdioPrinter --no-std --no-eh
 TEST_CFLAGS  := $(CFLAGS) -I$(srcdir)/test/cxxtest

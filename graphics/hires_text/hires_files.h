@@ -29,6 +29,7 @@
 #include "graphics/hires_text/font_map.h"
 
 namespace Common {
+class Archive;
 class SeekableReadStream;
 }
 
@@ -50,11 +51,15 @@ public:
  * The file system: find() lists @p dir; locate() takes a data: reference in
  * each of the extrapaths (command line, game, application), then DATA_PATH,
  * then the roots given to addDataRoot(), and finally SearchMan (the path
- * then starts with "searchman:").
+ * then starts with "searchman:"). A font file (.ttf .otf .ttc .otc) that is nowhere
+ * else is looked for, when TrueType can be drawn, in the members of fonts.dat and
+ * fonts-cjk.dat, each opened lazily and on its own (the path then starts with
+ * "archive:fonts.dat/" or "archive:fonts-cjk.dat/").
  */
 class HiResDiskFiles : public HiResFiles {
 public:
 	HiResDiskFiles();
+	~HiResDiskFiles() override;
 	void addDataRoot(const Common::Path &dir) { _roots.push_back(dir); }
 	const Common::Array<Common::Path> &getDataRoots() const { return _roots; }
 
@@ -66,10 +71,16 @@ public:
 	static bool isSafeDataPath(const Common::Path &relative);
 
 	/** How many font archives (fonts.dat, fonts-cjk.dat) were opened so far; they open lazily. */
-	uint openedArchiveCount() const { return 0; }
+	uint openedArchiveCount() const;
 
 private:
+	enum { kArchiveCount = 2 };	// fonts.dat, fonts-cjk.dat
 	Common::Array<Common::Path> _roots;
+	Common::Archive *_archives[kArchiveCount];
+	bool _archiveTried[kArchiveCount];
+
+	/** The font archive @p index, opened on the first call (roots, then SearchMan); nullptr if there is none. */
+	Common::Archive *getArchive(uint index);
 };
 
 /**

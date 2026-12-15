@@ -181,7 +181,7 @@ public:
 
 	void test_ttfMapPassedOverWhereItCannotDraw() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;
@@ -291,7 +291,7 @@ public:
 	// A [font:clut8] alternative makes the map usable on clut8: the target sections are merged before the check.
 	void test_clut8AlternativeIsAccepted() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;

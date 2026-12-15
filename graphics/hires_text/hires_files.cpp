@@ -24,12 +24,18 @@
 #include "common/archive.h"
 #include "common/config-manager.h"
 #include "common/fs.h"
+#include "common/compression/unzip.h"
+
+#include "graphics/hires_text/face_kind.h"
+#include "graphics/hires_text/hires_options.h"
 
 namespace Graphics {
 
 namespace {
 
 const char *const kSearchManPrefix = "searchman:";
+const char *const kArchivePrefix = "archive:";
+const char *const kArchiveNames[] = { "fonts.dat", "fonts-cjk.dat" };
 
 void addRoot(Common::Array<Common::Path> &roots, const Common::Path &p) {
 	if (p.empty())
@@ -43,6 +49,10 @@ void addRoot(Common::Array<Common::Path> &roots, const Common::Path &p) {
 } // End of anonymous namespace
 
 HiResDiskFiles::HiResDiskFiles() {
+	for (uint i = 0; i < kArchiveCount; ++i) {
+		_archives[i] = nullptr;
+		_archiveTried[i] = false;
+	}
 	if (ConfMan.hasKey("extrapath", Common::ConfigManager::kTransientDomain))
 		addRoot(_roots, ConfMan.getPath("extrapath", Common::ConfigManager::kTransientDomain));
 	if (!ConfMan.getActiveDomainName().empty() && ConfMan.hasKey("extrapath", ConfMan.getActiveDomainName()))
@@ -52,6 +62,34 @@ HiResDiskFiles::HiResDiskFiles() {
 #ifdef DATA_PATH
 	addRoot(_roots, Common::Path(DATA_PATH));
 #endif
+}
+
+HiResDiskFiles::~HiResDiskFiles() {
+	for (uint i = 0; i < kArchiveCount; ++i)
+		delete _archives[i];
+}
+
+uint HiResDiskFiles::openedArchiveCount() const {
+	uint n = 0;
+	for (uint i = 0; i < kArchiveCount; ++i)
+		n += _archives[i] ? 1 : 0;
+	return n;
+}
+
+Common::Archive *HiResDiskFiles::getArchive(uint index) {
+	if (_archiveTried[index])
+		return _archives[index];
+	_archiveTried[index] = true;
+#ifdef USE_ZLIB
+	for (uint i = 0; i < _roots.size() && !_archives[index]; ++i) {
+		const Common::FSNode node(_roots[i].join(kArchiveNames[index]));
+		if (node.exists() && !node.isDirectory())
+			_archives[index] = Common::makeZipArchive(node);
+	}
+	if (!_archives[index] && SearchMan.hasFile(Common::Path(kArchiveNames[index], Common::Path::kNoSeparator)))
+		_archives[index] = Common::makeZipArchive(SearchMan.createReadStreamForMember(Common::Path(kArchiveNames[index], Common::Path::kNoSeparator)));
+#endif
+	return _archives[index];
 }
 
 bool HiResDiskFiles::isSafeDataPath(const Common::Path &relative) {
@@ -96,6 +134,14 @@ Common::Path HiResDiskFiles::locate(const HiResFaceRef &ref) {
 	}
 	if (SearchMan.hasFile(ref.path))
 		return Common::Path(kSearchManPrefix).appendInPlace(ref.path);
+	// Members of the font archives: font files only, and only where TrueType can be drawn (3.6).
+	if (hiResTtfBuilt() && hiResHasFontExtension(ref.path.baseName())) {
+		for (uint i = 0; i < kArchiveCount; ++i) {
+			Common::Archive *a = getArchive(i);
+			if (a && a->hasFile(ref.path))
+				return Common::Path(Common::String(kArchivePrefix) + kArchiveNames[i] + "/" + ref.path.toString('/'), '/');
+		}
+	}
 	return Common::Path();
 }
 
@@ -103,6 +149,17 @@ Common::SeekableReadStream *HiResDiskFiles::open(const Common::Path &path) {
 	const Common::String s = path.toString('/');
 	if (s.hasPrefix(kSearchManPrefix))
 		return SearchMan.createReadStreamForMember(Common::Path(s.c_str() + strlen(kSearchManPrefix), '/'));
+	if (s.hasPrefix(kArchivePrefix)) {
+		const Common::String rest = s.substr(strlen(kArchivePrefix));
+		for (uint i = 0; i < kArchiveCount; ++i) {
+			const Common::String name = Common::String(kArchiveNames[i]) + "/";
+			if (rest.hasPrefix(name)) {
+				Common::Archive *a = getArchive(i);
+				return a ? a->createReadStreamForMember(Common::Path(rest.substr(name.size()), '/')) : nullptr;
+			}
+		}
+		return nullptr;
+	}
 	Common::FSNode node(path);
 	return node.exists() && !node.isDirectory() ? node.createReadStream() : nullptr;
 }

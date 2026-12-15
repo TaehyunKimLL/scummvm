@@ -117,7 +117,7 @@ public:
 	static bool skipNoFt() {
 		if (Graphics::hiResTtfBuilt())
 			return false;
-		warning("TEST-SKIPPED-NOFT: archive lookup");
+		TS_WARN("TEST-SKIPPED-NOFT");
 		return true;
 	}
 

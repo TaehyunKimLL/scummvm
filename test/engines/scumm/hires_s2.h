@@ -988,7 +988,7 @@ public:
 
 	void test_screenChangeToClut8RepicksTheEngineMap() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;
@@ -1007,7 +1007,7 @@ public:
 	// The text layer with a chain that has a 1 bpp alternative: the TrueType face is left out of the build (params.ttfDraws).
 	void test_textLayerChainLeavesTheTtfFaceOut() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;

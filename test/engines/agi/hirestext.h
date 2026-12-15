@@ -855,7 +855,7 @@ public:
 	// A TrueType face in a chain that has a usable alternative: used on an RGB build, left out (with its note) on CLUT8.
 	void test_ttfFaceInAChainIsUsedOnRgbAndLeftOutOnClut8() {
 		if (!Graphics::TtfLibrary::isBuilt()) {
-			TS_SKIP("no FreeType");
+			TS_WARN("TEST-SKIPPED-NOFT");
 			return;
 		}
 		HiResTest::MemoryFiles files;
